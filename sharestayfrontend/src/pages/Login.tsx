@@ -17,7 +17,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useAuth } from "../auth/useAuth";
 import { Link as RouterLink } from "react-router-dom";
 
-const GOOGLE_OAUTH2_URL = `${(import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "")}/oauth2/authorization/google`;
+const GOOGLE_OAUTH2_URL = `${(import.meta.env.VITE_BASE_URL ?? "").replace(/\/$/, "")}/oauth2/authorization/google`;
 
 const schema = z.object({
   username: z
