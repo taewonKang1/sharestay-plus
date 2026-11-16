@@ -225,6 +225,7 @@ public class SecurityConfig {
                         // 🔹 방 조회/지도/통계는 GET은 누구나 가능
                         .requestMatchers(HttpMethod.GET,
                                 "/api/rooms/**",
+                                "/api/files/**",
                                 "/api/map/**",
                                 "/uploads/**",
                                 "/api/statistics/**"

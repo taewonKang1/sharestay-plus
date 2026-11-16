@@ -30,17 +30,28 @@ public class FirebaseService {
         return !FirebaseApp.getApps().isEmpty();
     }
 
-    /** Firebase 미설정 시 로컬 디스크에 저장하고 /uploads/... 경로를 반환 */
+    private final com.example.sharestay.repository.StoredFileRepository storedFileRepository;
+
+    public FirebaseService(com.example.sharestay.repository.StoredFileRepository storedFileRepository) {
+        this.storedFileRepository = storedFileRepository;
+    }
+
+    private static final java.util.Map<String, String> ALLOWED_TYPES = java.util.Map.of(
+            "image/jpeg", ".jpg", "image/png", ".png", "image/gif", ".gif",
+            "image/webp", ".webp", "image/avif", ".avif");
+
+    /** Firebase 미설정 시 DB에 저장하고 /api/files/{id} 경로를 반환 */
     private String uploadLocal(MultipartFile file) throws IOException {
-        String fileName = generateFileName(file.getOriginalFilename());
-        Path dir = Paths.get(uploadDir, "rooms").toAbsolutePath().normalize();
-        Files.createDirectories(dir);
-        Path target = dir.resolve(fileName).normalize();
-        if (!target.startsWith(dir)) {
-            throw new IOException("Invalid file name");
+        String type = file.getContentType() == null ? "" : file.getContentType().toLowerCase();
+        if (!ALLOWED_TYPES.containsKey(type)) {
+            throw new IllegalArgumentException("이미지 파일(jpg, png, gif, webp, avif)만 업로드할 수 있습니다.");
         }
-        file.transferTo(target);
-        return "/uploads/rooms/" + fileName;
+        if (file.getSize() > 5L * 1024 * 1024) {
+            throw new IllegalArgumentException("이미지는 5MB 이하만 업로드할 수 있습니다.");
+        }
+        String id = UUID.randomUUID().toString().replace("-", "") + ALLOWED_TYPES.get(type);
+        storedFileRepository.save(new com.example.sharestay.entity.StoredFile(id, type, file.getBytes()));
+        return "/api/files/" + id;
     }
 
     /*
@@ -87,6 +98,10 @@ public class FirebaseService {
      */
     public void deleteFile(String fileUrl) {
         if (fileUrl == null) return;
+        if (fileUrl.startsWith("/api/files/")) {
+            storedFileRepository.deleteById(fileUrl.substring("/api/files/".length()));
+            return;
+        }
         if (fileUrl.startsWith("/uploads/rooms/")) {
             try {
                 Path dir = Paths.get(uploadDir, "rooms").toAbsolutePath().normalize();
