@@ -21,6 +21,7 @@ spring:
     open-in-view: false
     properties:
       hibernate.format_sql: false
+      hibernate.default_batch_fetch_size: 500
   servlet:
     multipart:
       max-file-size: 5MB
