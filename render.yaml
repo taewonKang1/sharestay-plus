@@ -1,0 +1,34 @@
+# Render Blueprint (free plan). Secrets are set in the Render dashboard (sync: false).
+services:
+  - type: web
+    name: sharestay-api
+    runtime: docker
+    plan: free
+    rootDir: sharestaybackend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: OAUTH2_SUCCESS_REDIRECT_URL
+        sync: false
+      - key: SEED_DEMO_DATA
+        value: "true"
+      - key: SEED_USER_PASSWORD
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
+        sync: false
+      - key: FIREBASE_CREDENTIALS_BASE64
+        sync: false

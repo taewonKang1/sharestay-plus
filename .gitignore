@@ -1,0 +1,26 @@
+# secrets
+.env
+.env.*
+!.env.example
+*firebase-adminsdk*.json
+*serviceAccount*.json
+# build/IDE
+node_modules/
+dist/
+build/
+.gradle/
+.idea/
+.vscode/
+*.iml
+.DS_Store
+# local runtime data
+sharestaybackend/uploads/
+# transfer/plan scratch
+_inbox/
+# stray temp files
+sharestayfrontend/temp.txt
+sharestayfrontend/tmp_kor.txt
+sharestaybackend/test.txt
+sharestaybackend/patch.diff
+package-lock 2.json
+_plan/

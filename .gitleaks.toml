@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Firebase Storage public download tokens for demo images (read-only, intentionally public)"
+regexTarget = "line"
+regexes = ['''firebasestorage\.googleapis\.com/v0/b/[^"]+alt=media&token=[0-9a-f-]{36}''']
