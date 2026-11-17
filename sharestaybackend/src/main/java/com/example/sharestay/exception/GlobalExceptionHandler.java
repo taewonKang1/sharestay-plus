@@ -79,7 +79,9 @@ public class GlobalExceptionHandler {
     /** 내부 예외 메시지(SQL, 스택 등)가 그대로 노출되지 않도록 한국어 사용자 메시지만 통과 */
     private static String safe(String message, String fallback) {
         if (message == null || message.isBlank() || message.length() > 200
-                || message.contains("Exception") || message.contains("could not") || message.contains("SQL")) {
+                || message.contains("Exception") || message.contains("could not") || message.contains("SQL")
+                || message.contains("java.") || message.contains("com.") || message.contains("Cannot invoke")
+                || message.contains("null")) {
             return fallback;
         }
         return message;

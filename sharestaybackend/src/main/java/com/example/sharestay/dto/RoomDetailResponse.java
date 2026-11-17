@@ -25,8 +25,8 @@ public class RoomDetailResponse {
 
     private List<String> lifestyle;
     private List<String> options;
-    private double latitude;
-    private double longitude;
+    private Double latitude;
+    private Double longitude;
     private List<String> imageUrls;
 //    private String shareLinkUrl;
 
