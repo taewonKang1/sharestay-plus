@@ -69,10 +69,12 @@ function FooterLink({ to, children }: { to: string; children: ReactNode }) {
   );
 }
 
-export default function SiteFooter() {
+/** hideCta: 자체 안내 띠가 있는 페이지(홈)에서는 하단 안내 띠를 숨긴다 */
+export default function SiteFooter({ hideCta = false }: { hideCta?: boolean }) {
   return (
     <Box component="footer" sx={{ bgcolor: "#030b24", color: "rgba(255,255,255,0.72)" }}>
       {/* 안내 띠 */}
+      {!hideCta && (
       <Box
         sx={{
           background: "linear-gradient(100deg, #0c51ff 0%, #3a6dff 55%, #6f8dff 100%)",
@@ -132,6 +134,7 @@ export default function SiteFooter() {
           </Stack>
         </Container>
       </Box>
+      )}
 
       <Container maxWidth="lg" sx={{ pt: { xs: 5, md: 7 }, pb: 4 }}>
         <Grid container spacing={{ xs: 4, md: 6 }}>
@@ -239,8 +242,7 @@ export default function SiteFooter() {
               </Box>
             </Stack>
             <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.45)", maxWidth: 520 }}>
-              지역 안전도 출처: 행정안전부 지역안전지수, 경찰청 범죄 통계, 행정안전부 주민등록 인구 (공공누리 제1유형) · Powered
-              by Readdy
+              지역 안전도 출처: 행정안전부 지역안전지수, 경찰청 범죄 통계, 행정안전부 주민등록 인구 (공공누리 제1유형)
             </Typography>
           </Stack>
         </Box>
