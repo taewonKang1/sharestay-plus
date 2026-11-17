@@ -6,26 +6,40 @@ import {
   Button,
   Chip,
   CircularProgress,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   IconButton,
+  InputAdornment,
   MenuItem,
   Paper,
   Select,
   Snackbar,
   Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import EditIcon from "@mui/icons-material/Edit";
+import SearchIcon from "@mui/icons-material/Search";
+import RefreshIcon from "@mui/icons-material/Refresh";
+import KeyIcon from "@mui/icons-material/Key";
+import LockIcon from "@mui/icons-material/Lock";
+import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
+import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
+import { banState, banStateChip, normalizeBan, remainingText, type BanRecord } from "../lib/adminBans";
 import { api } from "../lib/api";
 import { apiErrorMessage } from "../lib/community";
 import { useAuth } from "../auth/useAuth";
@@ -273,39 +287,102 @@ export default function AdminUsers() {
     }
   };
 
-  const rows = useMemo(() => users, [users]);
+  // ---------- 목록 보기: 검색·필터·정렬·페이지 ----------
+  const [bans, setBans] = useState<BanRecord[]>([]);
+  const [query, setQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"ALL" | Roles | "BANNED">("ALL");
+  const [hideDemo, setHideDemo] = useState(true);
+  const [sort, setSort] = useState<"recent" | "name">("recent");
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [expanded, setExpanded] = useState<number | null>(null);
+
+  useEffect(() => {
+    api
+      .get<BanRecord[]>("/bans")
+      .then(({ data }) => setBans(data.map(normalizeBan)))
+      .catch(() => setBans([]));
+  }, [users]);
+
+  const banByUser = useMemo(() => {
+    const m = new Map<number, BanRecord>();
+    for (const b of bans) {
+      const prev = m.get(b.userId);
+      if (!prev || b.banId > prev.banId) m.set(b.userId, b);
+    }
+    return m;
+  }, [bans]);
+
+  const isDemo = (u: AdminUser) => u.username.endsWith("@sharestay.demo");
+  const isBanned = (u: AdminUser) => ["active", "permanent"].includes(banState(banByUser.get(Number(u.id))));
+
+  const baseUsers = useMemo(() => (hideDemo ? users.filter((u) => !isDemo(u)) : users), [users, hideDemo]);
+  const counts = useMemo(() => {
+    const c = { ALL: baseUsers.length, GUEST: 0, HOST: 0, ADMIN: 0, BANNED: 0 };
+    for (const u of baseUsers) {
+      const r = (u.roles[0] ?? "GUEST") as "GUEST" | "HOST" | "ADMIN";
+      if (r in c) c[r]++;
+      if (isBanned(u)) c.BANNED++;
+    }
+    return c;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseUsers, banByUser]);
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = baseUsers.filter((u) => {
+      if (roleFilter === "BANNED" ? !isBanned(u) : roleFilter !== "ALL" && (u.roles[0] ?? "GUEST") !== roleFilter) return false;
+      if (!q) return true;
+      return [u.username, u.nickname, u.phoneNumber, u.address].some((v) => v?.toLowerCase().includes(q));
+    });
+    return [...list].sort((a, b) =>
+      sort === "name"
+        ? (a.nickname ?? a.username).localeCompare(b.nickname ?? b.username, "ko")
+        : new Date(b.signupDate ?? 0).getTime() - new Date(a.signupDate ?? 0).getTime() || Number(b.id) - Number(a.id)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseUsers, query, roleFilter, sort, banByUser]);
+
+  useEffect(() => setPage(0), [query, roleFilter, hideDemo, sort]);
+  const pageRows = rows.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
+
+  const roleColor: Record<string, string> = { GUEST: "#5b6475", HOST: "#0c51ff", ADMIN: "#7b2ff7" };
+  const filterChips: { key: "ALL" | Roles | "BANNED"; label: string }[] = [
+    { key: "ALL", label: "전체" },
+    { key: "GUEST", label: "게스트" },
+    { key: "HOST", label: "호스트" },
+    { key: "ADMIN", label: "관리자" },
+    { key: "BANNED", label: "정지 중" },
+  ];
 
   return (
     <>
       <Paper sx={{ p: { xs: 2, md: 3 }, borderRadius: 3, boxShadow: 4 }}>
-        <Stack
-          direction="row"
-          justifyContent="space-between"
-          alignItems="center"
-          mb={3}
-        >
+        {/* 제목 + 동작 */}
+        <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ sm: "center" }} spacing={1.5} mb={2.5}>
           <Box>
-            <Typography variant="h5" fontWeight={700}>
+            <Typography variant="h5" fontWeight={800}>
               회원 관리
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              전체 회원 정보를 조회하고 프로필과 권한(게스트·호스트·관리자)을 바꿀 수 있습니다. 권한 변경은 바로 적용됩니다.
+              역할은 표에서 바로 바꿀 수 있습니다. 바꿀 때 권한 변경 비밀번호(숫자 4자리)를 확인합니다.
             </Typography>
           </Box>
           <Stack direction="row" spacing={1}>
             {pinStatus?.canManage && (
               <Button
-                variant="contained"
+                variant="outlined"
+                startIcon={<KeyIcon />}
                 onClick={() => {
                   setPinForm({ current: "", next: "", confirm: "" });
                   setPinFormError(null);
                   setPinDialog(true);
                 }}
               >
-                {pinStatus.configured ? "권한 변경 비밀번호 변경" : "권한 변경 비밀번호 설정"}
+                {pinStatus.configured ? "비밀번호 변경" : "비밀번호 설정"}
               </Button>
             )}
-            <Button variant="outlined" onClick={fetchUsers} disabled={loading}>
+            <Button variant="outlined" onClick={fetchUsers} disabled={loading} startIcon={<RefreshIcon />}>
               새로고침
             </Button>
           </Stack>
@@ -316,115 +393,203 @@ export default function AdminUsers() {
           </Alert>
         )}
 
+        {/* 필터 */}
+        <Stack direction="row" flexWrap="wrap" useFlexGap gap={1} mb={2} role="group" aria-label="회원 구분">
+          {filterChips.map((f) => (
+            <Chip
+              key={f.key}
+              clickable
+              onClick={() => setRoleFilter(f.key)}
+              color={roleFilter === f.key ? (f.key === "BANNED" ? "error" : "primary") : "default"}
+              variant={roleFilter === f.key ? "filled" : "outlined"}
+              label={`${f.label} ${counts[f.key as keyof typeof counts]}`}
+              aria-pressed={roleFilter === f.key}
+            />
+          ))}
+        </Stack>
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }} mb={2}>
+          <TextField
+            size="small"
+            placeholder="닉네임, 이메일, 연락처로 찾기"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            sx={{ flex: 1, maxWidth: { md: 420 } }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+            }}
+            inputProps={{ "aria-label": "회원 검색" }}
+          />
+          <Select size="small" value={sort} onChange={(e) => setSort(e.target.value as "recent" | "name")} inputProps={{ "aria-label": "정렬" }} sx={{ minWidth: 140 }}>
+            <MenuItem value="recent">최근 가입순</MenuItem>
+            <MenuItem value="name">이름순</MenuItem>
+          </Select>
+          <FormControlLabel
+            control={<Switch checked={hideDemo} onChange={(e) => setHideDemo(e.target.checked)} />}
+            label={`데모 계정 숨기기 (${users.filter(isDemo).length})`}
+          />
+        </Stack>
+
         {loading ? (
           <Box display="grid" sx={{ placeItems: "center" }} minHeight={200}>
             <CircularProgress />
           </Box>
         ) : error ? (
-          <Typography color="error">{error}</Typography>
+          <Alert severity="error">{error}</Alert>
         ) : rows.length === 0 ? (
-          <Typography>등록된 회원이 없습니다.</Typography>
+          <Typography color="text.secondary" sx={{ py: 4, textAlign: "center" }}>
+            조건에 맞는 회원이 없습니다.
+          </Typography>
         ) : (
-          <Box sx={{ overflowX: "auto" }}>
-            <Table>
-              <TableHead>
-                <TableRow>
-                  <TableCell>회원</TableCell>
-                  <TableCell>닉네임</TableCell>
-                  <TableCell>역할</TableCell>
-                  <TableCell>연락처</TableCell>
-                  <TableCell>주소 (선택)</TableCell>
-                  <TableCell>라이프스타일 (선택)</TableCell>
-                  <TableCell>호스트 소개</TableCell>
-                  <TableCell>가입일</TableCell>
-                  <TableCell align="right">관리</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {rows.map((user) => (
-                  <TableRow key={user.id} hover>
-                    <TableCell>
-                      <Stack direction="row" spacing={1.5} alignItems="center">
-                        <Avatar sx={{ bgcolor: "primary.main" }}>
-                          {user.nickname?.slice(0, 1)?.toUpperCase() ??
-                            user.username.slice(0, 1).toUpperCase()}
-                        </Avatar>
-                        <Box>
-                          <Typography fontWeight={600}>
-                            {user.username}
-                          </Typography>
-                          {user.email && (
-                            <Typography
-                              variant="caption"
-                              color="text.secondary"
-                            >
-                              {user.email}
-                            </Typography>
-                          )}
-                        </Box>
-                      </Stack>
-                    </TableCell>
-                    <TableCell>{user.nickname ?? "-"}</TableCell>
-                    <TableCell>
-                      {isOwnerRow(user) ? (
-                        <Chip label="관리자 (고정)" size="small" color="primary" />
-                      ) : me?.email === user.username || me?.username === user.username ? (
-                        <Chip label={`${ROLE_LABELS[user.roles[0]] ?? user.roles[0]} (나)`} size="small" color="secondary" />
-                      ) : (
-                        <Stack direction="row" spacing={1} alignItems="center">
-                          <Select
-                            size="small"
-                            value={user.roles[0] ?? "GUEST"}
-                            onChange={(e) => handleRoleChange(user, e.target.value as Roles)}
-                            disabled={roleSaving === Number(user.id)}
-                            inputProps={{ "aria-label": `${user.username} 권한` }}
-                            sx={{ minWidth: 110 }}
-                          >
-                            <MenuItem value="GUEST">게스트</MenuItem>
-                            <MenuItem value="HOST">호스트</MenuItem>
-                            <MenuItem value="ADMIN">관리자</MenuItem>
-                          </Select>
-                          {roleSaving === Number(user.id) && <CircularProgress size={18} />}
-                        </Stack>
-                      )}
-                    </TableCell>
-                    <TableCell>{user.phoneNumber ?? "-"}</TableCell>
-                    <TableCell>{user.address ?? "-"}</TableCell>
-                    <TableCell>
-                      <Typography
-                        variant="body2"
-                        sx={{ whiteSpace: "pre-wrap" }}
-                      >
-                        {user.lifeStyle ?? "-"}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Typography
-                        variant="body2"
-                        sx={{ whiteSpace: "pre-wrap" }}
-                      >
-                        {user.hostIntroduction ?? "-"}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      {user.signupDate
-                        ? new Date(user.signupDate).toLocaleDateString()
-                        : "-"}
-                    </TableCell>
-                    <TableCell align="right">
-                      <IconButton
-                        aria-label="회원 정보 수정"
-                        onClick={() => handleOpenDialog(user)}
-                        disabled={isOwnerRow(user) && !pinStatus?.canManage}
-                      >
-                        <EditIcon />
-                      </IconButton>
+          <>
+            <TableContainer sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
+              <Table size="small" aria-label="회원 목록">
+                <TableHead sx={{ bgcolor: "#f6f8fc" }}>
+                  <TableRow>
+                    <TableCell sx={{ width: 40 }} />
+                    <TableCell sx={{ fontWeight: 700 }}>회원</TableCell>
+                    <TableCell sx={{ fontWeight: 700, width: 170 }}>역할</TableCell>
+                    <TableCell sx={{ fontWeight: 700, width: 110 }}>상태</TableCell>
+                    <TableCell sx={{ fontWeight: 700, display: { xs: "none", md: "table-cell" } }}>연락처</TableCell>
+                    <TableCell sx={{ fontWeight: 700, display: { xs: "none", sm: "table-cell" } }}>가입일</TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 700, width: 64 }}>
+                      수정
                     </TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Box>
+                </TableHead>
+                <TableBody>
+                  {pageRows.map((user) => {
+                    const id = Number(user.id);
+                    const ban = banByUser.get(id);
+                    const state = banStateChip(ban);
+                    const mine = me?.email === user.username || me?.username === user.username;
+                    const open = expanded === id;
+                    const role = user.roles[0] ?? "GUEST";
+                    return (
+                      <Fragment key={user.id}>
+                        <TableRow hover sx={{ "& > td": { borderBottom: open ? "none" : undefined } }}>
+                          <TableCell>
+                            <IconButton size="small" aria-label={open ? "상세 접기" : "상세 보기"} aria-expanded={open} onClick={() => setExpanded(open ? null : id)}>
+                              {open ? <KeyboardArrowUpIcon fontSize="small" /> : <KeyboardArrowDownIcon fontSize="small" />}
+                            </IconButton>
+                          </TableCell>
+                          <TableCell>
+                            <Stack direction="row" spacing={1.5} alignItems="center">
+                              <Avatar sx={{ width: 36, height: 36, fontSize: 15, bgcolor: roleColor[role] ?? "primary.main" }}>
+                                {(user.nickname ?? user.username).slice(0, 1).toUpperCase()}
+                              </Avatar>
+                              <Box sx={{ minWidth: 0 }}>
+                                <Stack direction="row" spacing={0.75} alignItems="center">
+                                  <Typography fontWeight={700} noWrap>
+                                    {user.nickname ?? "-"}
+                                  </Typography>
+                                  {mine && <Chip label="나" size="small" sx={{ height: 20 }} />}
+                                  {isDemo(user) && <Chip label="데모" size="small" variant="outlined" sx={{ height: 20 }} />}
+                                </Stack>
+                                <Typography variant="caption" color="text.secondary" noWrap component="div">
+                                  {user.username}
+                                </Typography>
+                              </Box>
+                            </Stack>
+                          </TableCell>
+                          <TableCell>
+                            {isOwnerRow(user) ? (
+                              <Chip icon={<LockIcon />} label="관리자 (고정)" size="small" color="primary" />
+                            ) : mine ? (
+                              <Chip label={ROLE_LABELS[role] ?? role} size="small" />
+                            ) : (
+                              <Stack direction="row" spacing={1} alignItems="center">
+                                <Select
+                                  size="small"
+                                  value={role}
+                                  onChange={(e) => handleRoleChange(user, e.target.value as Roles)}
+                                  disabled={roleSaving === id}
+                                  inputProps={{ "aria-label": `${user.username} 권한` }}
+                                  sx={{ minWidth: 110, fontSize: 14 }}
+                                >
+                                  <MenuItem value="GUEST">게스트</MenuItem>
+                                  <MenuItem value="HOST">호스트</MenuItem>
+                                  <MenuItem value="ADMIN">관리자</MenuItem>
+                                </Select>
+                                {roleSaving === id && <CircularProgress size={18} />}
+                              </Stack>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Tooltip title={ban && banState(ban) !== "none" ? `${ban.reason} · ${remainingText(ban)}` : ""}>
+                              <Chip size="small" label={state.label} color={state.color} variant={state.color === "success" ? "outlined" : "filled"} />
+                            </Tooltip>
+                          </TableCell>
+                          <TableCell sx={{ display: { xs: "none", md: "table-cell" }, whiteSpace: "nowrap" }}>{user.phoneNumber ?? "-"}</TableCell>
+                          <TableCell sx={{ display: { xs: "none", sm: "table-cell" }, whiteSpace: "nowrap" }}>
+                            {user.signupDate ? new Date(user.signupDate).toLocaleDateString("ko-KR") : "-"}
+                          </TableCell>
+                          <TableCell align="right">
+                            <IconButton
+                              size="small"
+                              aria-label="회원 정보 수정"
+                              onClick={() => handleOpenDialog(user)}
+                              disabled={isOwnerRow(user) && !pinStatus?.canManage}
+                            >
+                              <EditIcon fontSize="small" />
+                            </IconButton>
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell colSpan={7} sx={{ py: 0, bgcolor: "#fafbfd" }}>
+                            <Collapse in={open} timeout="auto" unmountOnExit>
+                              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, gap: 2, py: 2, px: 1 }}>
+                                {[
+                                  { label: "주소", value: user.address },
+                                  { label: "연락처", value: user.phoneNumber },
+                                  { label: "라이프스타일", value: user.lifeStyle },
+                                  { label: "호스트 소개", value: user.hostIntroduction },
+                                  {
+                                    label: "이용 정지",
+                                    value:
+                                      ban && banState(ban) !== "none"
+                                        ? `${state.label} · ${ban.reason} (${remainingText(ban)})`
+                                        : "없음",
+                                  },
+                                  { label: "회원 번호", value: `#${user.id}` },
+                                ].map((f) => (
+                                  <Box key={f.label}>
+                                    <Typography variant="caption" color="text.secondary">
+                                      {f.label}
+                                    </Typography>
+                                    <Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>
+                                      {f.value || "-"}
+                                    </Typography>
+                                  </Box>
+                                ))}
+                              </Box>
+                            </Collapse>
+                          </TableCell>
+                        </TableRow>
+                      </Fragment>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+            <TablePagination
+              component="div"
+              count={rows.length}
+              page={page}
+              onPageChange={(_, p) => setPage(p)}
+              rowsPerPage={rowsPerPage}
+              onRowsPerPageChange={(e) => {
+                setRowsPerPage(Number(e.target.value));
+                setPage(0);
+              }}
+              rowsPerPageOptions={[10, 25, 50]}
+              labelRowsPerPage="페이지당"
+              labelDisplayedRows={({ from, to, count }) => `${count}명 중 ${from}–${to}`}
+            />
+          </>
         )}
       </Paper>
       <Dialog
