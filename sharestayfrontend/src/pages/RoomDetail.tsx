@@ -457,6 +457,8 @@ const isLiked = room
                         <Box
                           key={key}
                           component="img"
+                          loading="lazy"
+                          decoding="async"
                           src={thumbnail}
                           alt={room.title}
                           onClick={() => setActiveImage(thumbnail)}

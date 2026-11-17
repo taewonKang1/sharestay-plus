@@ -30,6 +30,7 @@ public class RoomService {
     private final FirebaseService firebaseService;
     private final FavoriteRepository favoriteRepository;
     private final com.example.sharestay.safety.SafetyDataService safetyDataService;
+    private final RoomListCache roomListCache;
     private final com.example.sharestay.repository.UserRepository userRepository;
     private final com.example.sharestay.repository.RoommateApplicationRepository applicationRepository;
     private final com.example.sharestay.repository.ChatMessageRepository chatMessageRepository;
@@ -149,6 +150,7 @@ public class RoomService {
     // 방 등록
     @Transactional
     public RoomResponse createRoom(RoomRequest request, List<MultipartFile> files) {
+        roomListCache.invalidate();
         Host host = resolveHost(request.getHostId());
 
         Room room = request.toEntity(host);
@@ -179,16 +181,19 @@ public class RoomService {
             Double minPrice, Double maxPrice,
             String option, String keyword
     ) {
-        List<Room> rooms = roomRepository.searchRooms(district, region, type, minPrice, maxPrice, option, keyword);
-
-        return rooms.stream()
+        String key = String.join("|", "search", String.valueOf(region), String.valueOf(district), String.valueOf(type),
+                String.valueOf(minPrice), String.valueOf(maxPrice), String.valueOf(option), String.valueOf(keyword));
+        return roomListCache.get(key, () -> roomRepository
+                .searchRooms(district, region, type, minPrice, maxPrice, option, keyword)
+                .stream()
                 .map(this::toResponse)
-                .collect(Collectors.toList());
+                .collect(Collectors.toList()));
     }
 
     // 이미지 수정용(위에 만든 공통 메서드 활용)
     @Transactional
     public void updateRoomImages(Long roomId, List<MultipartFile> files) {
+        roomListCache.invalidate();
         Room room = roomRepository.findById(roomId)
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다."));
         assertCanModify(room);
@@ -209,6 +214,7 @@ public class RoomService {
 
     @Transactional
     public RoomResponse updateRoom(Long roomId, RoomRequest request) {
+        roomListCache.invalidate();
         Room room = roomRepository.findById(roomId)
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다."));
         assertCanModify(room);
@@ -229,6 +235,7 @@ public class RoomService {
 
     @Transactional
     public void deleteRoom(Long roomId) {
+        roomListCache.invalidate();
         Room room = roomRepository.findById(roomId)
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다."));
         assertCanModify(room);
@@ -290,10 +297,10 @@ public class RoomService {
     // 그냥 전체 목록만 불러오기
     @Transactional(readOnly = true)
     public List<RoomResponse> getRoomList() {
-        return roomRepository.findAll()
+        return roomListCache.get("all", () -> roomRepository.findAll()
                 .stream()
                 .map(this::toResponse)
-                .collect(Collectors.toList());
+                .collect(Collectors.toList()));
     }
 
     @Transactional(readOnly = true)

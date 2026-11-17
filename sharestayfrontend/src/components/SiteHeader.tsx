@@ -1,4 +1,5 @@
 ﻿// src/components/SiteHeader.tsx
+import { startVisiblePolling } from "../lib/visiblePolling";
 import {
   AppBar,
   Badge,
@@ -62,10 +63,10 @@ export default function SiteHeader(_: Props) {
         .then((count) => !cancelled && setUnread(count))
         .catch(() => undefined);
     load();
-    const timer = window.setInterval(load, 30000);
+    const stop = startVisiblePolling(load, 60000);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      stop();
     };
   }, [user, location.pathname]);
 

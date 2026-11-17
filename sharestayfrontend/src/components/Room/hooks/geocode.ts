@@ -1,9 +1,10 @@
 // src/components/Room/hooks/geocode.ts
+import { loadKakaoMaps } from "../../../lib/kakaoMaps";
 
 export const geocode = (
   address: string
 ): Promise<{ lat: number; lng: number }> => {
-  return new Promise((resolve, reject) => {
+  return loadKakaoMaps().then(() => new Promise((resolve, reject) => {
     if (!window.kakao || !window.kakao.maps || !window.kakao.maps.services) {
       return reject(new Error("카카오맵 SDK가 로드되지 않았습니다."));
     }
@@ -21,5 +22,5 @@ export const geocode = (
         reject(new Error("주소 검색에 실패했습니다."));
       }
     });
-  });
+  }));
 };

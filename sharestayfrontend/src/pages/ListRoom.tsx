@@ -1,4 +1,5 @@
 // src/pages/ListRoom.tsx  방등록
+import { loadKakaoMaps } from "../lib/kakaoMaps";
 import Grid from "@mui/material/Unstable_Grid2";
 import {
   Alert,
@@ -239,7 +240,8 @@ export default function ListRoom() {
     }
 
     // 주소를 좌표로 변환하는 함수
-    const getCoordsFromAddress = (address: string): Promise<{ lat: number; lng: number } | null> => {
+    const getCoordsFromAddress = async (address: string): Promise<{ lat: number; lng: number } | null> => {
+      await loadKakaoMaps();
       return new Promise((resolve) => {
         if (!window.kakao || !window.kakao.maps) {
           resolve(null);

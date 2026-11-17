@@ -83,14 +83,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             User user = userOpt.get();
 
             // 활성 + 만료되지 않은 정지 여부 확인
-            if (banService.getActiveBanByUserId(user.getId()).isPresent()) {
+            if (banService.isBannedCached(user.getId())) {
                 response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                 response.setContentType("application/json");
                 response.getWriter().write("{\"message\":\"정지된 계정입니다.\"}");
                 return;
             }
 
-            UserDetails userDetails = this.userDetailsService.loadUserByUsername(userEmail);
+            // 위에서 이미 읽은 회원 정보로 권한을 만든다 (같은 회원을 DB에서 두 번 읽지 않도록)
+            UserDetails userDetails = this.userDetailsService.toUserDetails(user);
 
             if (jwtService.isTokenValid(jwt, userDetails)) {
                 log.debug("JWT valid for user {}", userDetails.getUsername());

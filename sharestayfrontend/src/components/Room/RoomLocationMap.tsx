@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useKakaoMaps } from "../../lib/kakaoMaps";
 import { Box, Typography } from "@mui/material";
 
 type Props = {
@@ -12,12 +13,13 @@ type Props = {
 export default function RoomLocationMap({ address, latitude, longitude, height = 280 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
+  const kakaoStatus = useKakaoMaps();
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    if (!window.kakao || !window.kakao.maps) {
-      setFailed(true);
+    if (kakaoStatus !== "ready") {
+      if (kakaoStatus === "error") setFailed(true);
       return;
     }
     let cancelled = false;
@@ -48,7 +50,7 @@ export default function RoomLocationMap({ address, latitude, longitude, height =
     return () => {
       cancelled = true;
     };
-  }, [address, latitude, longitude]);
+  }, [address, latitude, longitude, kakaoStatus]);
 
   if (failed) {
     return (

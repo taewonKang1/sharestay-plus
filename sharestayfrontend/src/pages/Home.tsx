@@ -569,6 +569,8 @@ export default function Home() {
                         {imageUrl ? (
                           <Box
                             component="img"
+                            loading="lazy"
+                            decoding="async"
                             src={imageUrl}
                             alt={room.title}
                             sx={{

@@ -62,6 +62,7 @@ public class BanService {
         }
 
         Ban savedBan = banRepository.save(target);
+        evictBanCache(userId);
         logHistory(savedBan, user, action, request);
         return BanResponse.from(savedBan);
     }
@@ -72,6 +73,7 @@ public class BanService {
                 .orElseThrow(() -> new EntityNotFoundException("해당 사용자에 활성 정지 기록이 없습니다. ID: " + userId));
         activeBan.deactivate();
         banRepository.save(activeBan);
+        evictBanCache(userId);
         logHistory(activeBan, activeBan.getUser(), "UNBAN", activeBan.getReason(), activeBan.getEndDate(), activeBan.getMemo());
     }
 
@@ -85,6 +87,7 @@ public class BanService {
         if (ban.isActive()) {
             ban.deactivate();
             banRepository.save(ban);
+            evictBanCache(ban.getUser().getId());
             logHistory(ban, ban.getUser(), "UNBAN", ban.getReason(), ban.getEndDate(), ban.getMemo());
         }
     }
@@ -112,6 +115,7 @@ public class BanService {
         }
 
         Ban saved = banRepository.save(ban);
+        evictBanCache(ban.getUser().getId());
         logHistory(saved, ban.getUser(), action, request);
         return BanResponse.from(saved);
     }
@@ -133,6 +137,28 @@ public class BanService {
                 .map(this::expireIfNeeded)
                 .map(BanResponse::from)
                 .collect(Collectors.toList());
+    }
+
+    private final java.util.Map<Long, long[]> bannedCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long BAN_CACHE_MS = 30_000;
+
+    /**
+     * 요청마다 쓰는 정지 확인. 30초 동안 결과를 보관해 DB 조회를 줄인다.
+     * 정지·수정·해제 때 해당 회원 캐시를 바로 지우므로 관리자 조치는 즉시 반영된다.
+     */
+    @Transactional
+    public boolean isBannedCached(Long userId) {
+        long now = System.currentTimeMillis();
+        long[] hit = bannedCache.get(userId);
+        if (hit != null && hit[1] > now) return hit[0] == 1;
+        boolean banned = getActiveBanByUserId(userId).isPresent();
+        if (bannedCache.size() > 5000) bannedCache.clear();
+        bannedCache.put(userId, new long[]{banned ? 1 : 0, now + BAN_CACHE_MS});
+        return banned;
+    }
+
+    private void evictBanCache(Long userId) {
+        if (userId != null) bannedCache.remove(userId);
     }
 
     @Transactional
@@ -174,12 +200,17 @@ public class BanService {
         }
     }
 
-    /** 정지 기간이 지난 회원을 1분마다 자동으로 해제한다 (이력은 AUTO_EXPIRE) */
-    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60_000, initialDelay = 20_000)
+    /**
+     * 정지 기간이 지난 회원을 5분마다 자동으로 해제한다 (이력은 AUTO_EXPIRE).
+     * 로그인·요청 때도 기간을 확인하므로 실제 이용 제한은 종료 시각에 바로 풀리고,
+     * 이 작업은 관리자 화면 목록을 정리하는 용도다.
+     */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 300_000, initialDelay = 20_000)
     @Transactional
     public int releaseExpiredBans() {
         int released = 0;
-        for (Ban ban : banRepository.findByIsActiveTrue()) {
+        // 기간이 끝난 활성 정지만 읽는다 (보통 0건이라 DB 부담이 거의 없음)
+        for (Ban ban : banRepository.findByIsActiveTrueAndEndDateBefore(LocalDateTime.now())) {
             boolean wasActive = ban.isActive();
             expireIfNeeded(ban);
             if (wasActive && !ban.isActive()) released++;
@@ -208,6 +239,7 @@ public class BanService {
                 ban.deactivate();
                 // 스케줄러와 로그인 확인이 동시에 해제해도 이력은 한 번만 남긴다
                 if (banRepository.deactivateIfActive(ban.getId()) == 1) {
+                    evictBanCache(ban.getUser().getId());
                     logHistory(ban, ban.getUser(), "AUTO_EXPIRE", ban.getReason(), ban.getEndDate(), ban.getMemo());
                 }
             }

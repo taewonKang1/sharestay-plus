@@ -1,4 +1,5 @@
 // src/components/Room/hooks/useMap.ts
+import { useKakaoMaps } from "../../../lib/kakaoMaps";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type { RoomSummary } from "../../../types/room";
 
@@ -21,9 +22,10 @@ export function useMap({ fetchRoomsNearby, rooms }: UseMapParams) {
   // -----------------------------
   // 1. 초기 지도 생성
   // -----------------------------
+  const kakaoStatus = useKakaoMaps();
   const initializeMap = useCallback(() => {
-    if (!window.kakao || !window.kakao.maps) {
-      setError("카카오맵 SDK를 불러오지 못했습니다.");
+    if (kakaoStatus !== "ready") {
+      if (kakaoStatus === "error") setError("카카오맵 SDK를 불러오지 못했습니다.");
       return;
     }
 
@@ -84,7 +86,7 @@ export function useMap({ fetchRoomsNearby, rooms }: UseMapParams) {
         createMap(new window.kakao.maps.LatLng(37.5665, 126.978), 5);
       }
     });
-  }, [fetchRoomsNearby]);
+  }, [fetchRoomsNearby, kakaoStatus]);
 
   useEffect(() => {
     initializeMap();

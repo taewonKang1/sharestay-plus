@@ -1,4 +1,5 @@
 ﻿﻿// src/pages/EditRoom.tsx
+import { loadKakaoMaps } from "../lib/kakaoMaps";
 import {
   Alert,
   Box,
@@ -346,7 +347,8 @@ export default function EditRoom() {
     }
 
     // 주소를 좌표로 변환하는 함수
-    const getCoordsFromAddress = (address: string): Promise<{ lat: number; lng: number } | null> => {
+    const getCoordsFromAddress = async (address: string): Promise<{ lat: number; lng: number } | null> => {
+      await loadKakaoMaps();
       return new Promise((resolve) => {
         if (!window.kakao || !window.kakao.maps) {
           resolve(null);

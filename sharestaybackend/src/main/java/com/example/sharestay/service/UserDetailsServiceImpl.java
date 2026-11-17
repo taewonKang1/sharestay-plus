@@ -27,8 +27,11 @@ public class UserDetailsServiceImpl implements UserDetailsService {
             throw new UsernameNotFoundException("User not found.");
         }
 
-        User currentUser = userOpt.get();
+        return toUserDetails(userOpt.get());
+    }
 
+    /** 이미 읽은 회원 엔티티로 UserDetails를 만든다 */
+    public UserDetails toUserDetails(User currentUser) {
         // ⭐ 핵심: 밴된 경우 인증 차단
         if (currentUser.isBanned()) {
             throw new DisabledException("User is banned.");

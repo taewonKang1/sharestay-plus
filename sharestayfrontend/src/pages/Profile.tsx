@@ -748,6 +748,8 @@ function HostRoomsSection({ rooms, loading, error, canRegister }: HostRoomsSecti
                       {imageUrl ? (
                         <Box
                           component="img"
+                          loading="lazy"
+                          decoding="async"
                           src={imageUrl}
                           alt={room.title}
                           sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
@@ -834,6 +836,8 @@ function FavoriteRoomCard({ room }: FavoriteRoomCardProps) {
       {imageUrl ? (
         <CardMedia
           component="img"
+          loading="lazy"
+          decoding="async"
           image={imageUrl}
           alt={room.roomName}
           sx={{ width: 140, height: "100%", objectFit: "cover" }}

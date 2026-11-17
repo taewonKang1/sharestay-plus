@@ -11,34 +11,42 @@
 // npm install --save firebase
 
 // src/App.tsx
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { GoogleOAuthProvider } from "@react-oauth/google";
-import { CssBaseline, ThemeProvider, createTheme } from "@mui/material";
+import { Box, CircularProgress, CssBaseline, ThemeProvider, createTheme } from "@mui/material";
 import Home from "./pages/Home";
-import Login from "./pages/Login";
-import Signup from "./pages/Signup";
-import Profile from "./pages/Profile";
-import Guide from "./pages/Guide";
-import Rooms from "./pages/Rooms";
-import RoomDetail from "./pages/RoomDetail";
-import ListRoom from "./pages/ListRoom";
-import EditRoom from "./pages/EditRoom";
-import ForgotPassword from "./pages/ForgotPassword";
-import Terms from "./pages/Terms";
-import Privacy from "./pages/Privacy";
-import LifestyleSetup from "./pages/LifestyleSetup";
-import LoginSuccess from "./pages/LoginSuccess";
+const Login = lazy(() => import("./pages/Login"));
+const Signup = lazy(() => import("./pages/Signup"));
+const Profile = lazy(() => import("./pages/Profile"));
+const Guide = lazy(() => import("./pages/Guide"));
+const Rooms = lazy(() => import("./pages/Rooms"));
+const RoomDetail = lazy(() => import("./pages/RoomDetail"));
+const ListRoom = lazy(() => import("./pages/ListRoom"));
+const EditRoom = lazy(() => import("./pages/EditRoom"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const Terms = lazy(() => import("./pages/Terms"));
+const Privacy = lazy(() => import("./pages/Privacy"));
+const LifestyleSetup = lazy(() => import("./pages/LifestyleSetup"));
+const LoginSuccess = lazy(() => import("./pages/LoginSuccess"));
 import ProtectedRoute from "./routes/ProtectedRoute";
-import RoomMap from "./pages/RoomMap";
-import SafetyRegions from "./pages/SafetyRegions";
-import ResetPassword from "./pages/ResetPassword";
+const RoomMap = lazy(() => import("./pages/RoomMap"));
+const SafetyRegions = lazy(() => import("./pages/SafetyRegions"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 import { AuthProvider } from "./auth/AuthContext";
-import AdminDashboard from "./pages/AdminDashboard";
-import ContactBoard from "./pages/ContactBoard";
-import Contact from "./pages/Contact";
-import Messages from "./pages/Messages";
-import About from "./pages/About";
-import NotFound from "./pages/NotFound";
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const ContactBoard = lazy(() => import("./pages/ContactBoard"));
+const Contact = lazy(() => import("./pages/Contact"));
+const Messages = lazy(() => import("./pages/Messages"));
+const About = lazy(() => import("./pages/About"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+
+// 홈 외의 페이지는 처음 열 때 받는다 (첫 화면 코드 크기를 줄이기 위해)
+const PageLoading = () => (
+  <Box sx={{ minHeight: "60vh", display: "grid", placeItems: "center" }}>
+    <CircularProgress aria-label="페이지 불러오는 중" />
+  </Box>
+);
 
 const theme = createTheme({
   palette: {
@@ -79,6 +87,7 @@ function App() {
         <ThemeProvider theme={theme}>
           <CssBaseline />
           <BrowserRouter>
+            <Suspense fallback={<PageLoading />}>
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/login" element={<Login />} />
@@ -157,6 +166,7 @@ function App() {
               />
               <Route path="*" element={<NotFound />} />
             </Routes>
+            </Suspense>
           </BrowserRouter>
         </ThemeProvider>
       </AuthProvider>

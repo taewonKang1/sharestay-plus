@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo,} from "react";
+import { useKakaoMaps } from "../lib/kakaoMaps";
 import { useNavigate } from "react-router-dom";
 import { Box, CircularProgress, Alert, Paper, Select, MenuItem, Slider, TextField, Button, Typography, List, ListItem, ListItemText, Divider, ListItemButton, Stack, Chip, Modal, IconButton, Fab } from "@mui/material";
 import SiteHeader from "../components/SiteHeader";
@@ -24,6 +25,7 @@ const fallbackImage = fallbackImageSrc;
 const RoomMap: React.FC = () => {
   const { user } = useAuth();
   const mapRef = useRef<HTMLDivElement>(null);
+  const kakaoStatus = useKakaoMaps();
   const mapInstanceRef = useRef<kakao.maps.Map | null>(null); // 지도 인스턴스를 저장할 ref
   const geocoderRef = useRef<kakao.maps.services.Geocoder | null>(null); // 지오코더 인스턴스를 저장할 ref
   const clustererRef = useRef<kakao.maps.MarkerClusterer | null>(null); // 클러스터러 인스턴스 ref
@@ -87,9 +89,11 @@ const RoomMap: React.FC = () => {
     loadFavorites();
   }, [user?.id]);
   useEffect(() => {
-    if (!window.kakao || !window.kakao.maps) {
-      setError("카카오맵 SDK를 불러오지 못했습니다.");
-      setIsLoading(false);
+    if (kakaoStatus !== "ready") {
+      if (kakaoStatus === "error") {
+        setError("카카오맵 SDK를 불러오지 못했습니다.");
+        setIsLoading(false);
+      }
       return;
     }
     const kakao = window.kakao;
@@ -161,7 +165,7 @@ const RoomMap: React.FC = () => {
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // 최초 렌더링 시에만 지도를 초기화합니다.
+  }, [kakaoStatus]); // SDK가 준비되면 한 번 지도를 초기화합니다.
 
   const fetchRoomsNearby = useCallback(
     async (lat: number, lng: number, level: number) => {
@@ -659,6 +663,8 @@ const RoomMap: React.FC = () => {
             {imageUrl && (
               <Box
                 component="img"
+                loading="lazy"
+                decoding="async"
                 src={imageUrl}
                 alt={room.title}
                 sx={{
@@ -872,6 +878,8 @@ const RoomMap: React.FC = () => {
                           >
                             <Box
                               component="img"
+                              loading="lazy"
+                              decoding="async"
                               src={room.images?.[0]?.imageUrl ?? fallbackImage}
                               alt={room.title}
                               onClick={() => setModalRoom(room)}

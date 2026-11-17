@@ -1,5 +1,6 @@
 // src/pages/Messages.tsx
 // 방 문의 1:1 메시지함 (게스트 ↔ 호스트)
+import { startVisiblePolling } from "../lib/visiblePolling";
 import {
   Alert,
   Badge,
@@ -102,8 +103,7 @@ export default function Messages() {
 
   useEffect(() => {
     loadList();
-    const timer = window.setInterval(() => loadList(true), LIST_POLL_MS);
-    return () => window.clearInterval(timer);
+    return startVisiblePolling(() => loadList(true), LIST_POLL_MS);
   }, [loadList]);
 
   useEffect(() => {
@@ -111,8 +111,7 @@ export default function Messages() {
     lastCountRef.current = 0;
     if (!activeId) return;
     loadThread();
-    const timer = window.setInterval(() => loadThread(true), THREAD_POLL_MS);
-    return () => window.clearInterval(timer);
+    return startVisiblePolling(() => loadThread(true), THREAD_POLL_MS);
   }, [activeId, loadThread]);
 
   // 새 메시지가 오면 맨 아래로 스크롤

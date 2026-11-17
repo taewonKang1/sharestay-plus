@@ -957,6 +957,8 @@ export default function Rooms() {
                             {/* ⭐️ 추가된 부분 */}
                               <Box
                                 component="img"
+                                loading="lazy"
+                                decoding="async"
                                 src={imageUrl}
                                 alt={room.title}
                                 sx={{
