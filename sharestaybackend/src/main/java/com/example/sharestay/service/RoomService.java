@@ -116,7 +116,9 @@ public class RoomService {
                 hostIntroduction,
                 hostNickname,
                 room.getHouseRules(),
-                safetyDataService.roomSafety(room.getAddress()).orElse(null)
+                safetyDataService.roomSafety(room.getAddress()).orElse(null),
+                (room.getHost() != null && room.getHost().getUser() != null)
+                        ? room.getHost().getUser().getProfileImageUrl() : null
         );
     }
 

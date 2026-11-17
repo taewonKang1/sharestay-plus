@@ -125,7 +125,7 @@ public class ConversationService {
                 c.getGuest().getId(), c.getGuest().getNickname(),
                 c.getHostUser().getId(), c.getHostUser().getNickname(),
                 other.getNickname(), iAmHost, c.getLastMessagePreview(), c.getLastMessageAt(),
-                unread, c.getCreatedAt());
+                unread, c.getCreatedAt(), other.getProfileImageUrl());
     }
 
     private static MessageResponse toMessage(ChatMessage m, User me) {

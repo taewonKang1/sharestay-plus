@@ -29,6 +29,7 @@ type BackendUser = {
   signupDate?: string;
   hostIntroduction?: string;
   hostTermsAgreed?: boolean;
+  profileImageUrl?: string | null;
 };
 
 type AuthContextType = {
@@ -88,6 +89,7 @@ function mapUser(dto: BackendUser): UserInfo {
     signupDate: dto.signupDate,
     hostIntroduction: dto.hostIntroduction,
     hostTermsAgreed: dto.hostTermsAgreed,
+    profileImageUrl: dto.profileImageUrl ?? null,
   };
 }
 

@@ -669,6 +669,8 @@ const isLiked = room
   <Stack spacing={1.5}>
     <Stack direction="row" spacing={2} alignItems="center">
       <Avatar
+        src={resolveRoomImageUrl(room.hostProfileImageUrl) ?? undefined}
+        alt={`${hostName} 프로필 사진`}
         sx={{
           width: 64,
           height: 64,

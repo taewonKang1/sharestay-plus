@@ -90,6 +90,7 @@ public class RoomReviewService {
     private static ReviewResponse toResponse(RoomReview r, User me) {
         return new ReviewResponse(r.getId(), r.getRoom().getId(), r.getAuthor().getId(),
                 r.getAuthor().getNickname(), r.getRating(), r.getContent(), r.getCreatedAt(),
-                me != null && r.getAuthor().getId().equals(me.getId()));
+                me != null && r.getAuthor().getId().equals(me.getId()),
+                r.getAuthor().getProfileImageUrl());
     }
 }

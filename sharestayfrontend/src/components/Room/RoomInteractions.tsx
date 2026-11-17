@@ -1,5 +1,6 @@
 // src/components/Room/RoomInteractions.tsx
 // 방 상세: 룸메이트 신청, 호스트 문의, 생활 규칙, 후기, 호스트 통계
+import UserAvatar from "../UserAvatar";
 import {
   Alert,
   Box,
@@ -489,6 +490,7 @@ export function RoomReviewsSection({ roomId }: { roomId: number }) {
           <Box key={r.id}>
             <Stack direction="row" justifyContent="space-between" alignItems="center">
               <Stack direction="row" spacing={1} alignItems="center">
+                <UserAvatar name={r.authorNickname} src={r.authorProfileImageUrl} size={28} />
                 <Typography fontWeight={700}>{r.authorNickname}</Typography>
                 <Rating value={r.rating} size="small" readOnly />
               </Stack>

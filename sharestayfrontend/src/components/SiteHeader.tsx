@@ -15,6 +15,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
+import UserAvatar from "./UserAvatar";
 import MenuIcon from "@mui/icons-material/Menu";
 import CloseIcon from "@mui/icons-material/Close";
 import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
@@ -178,9 +179,12 @@ export default function SiteHeader(_: Props) {
                 flexWrap="wrap"
                 justifyContent="flex-end"
               >
-                <Typography variant="body2" fontWeight={600}>
-                  {user.nickname ?? user.email ?? user.username}
-                </Typography>
+                <Stack direction="row" spacing={1} alignItems="center" component={RouterLink} to="/profile" sx={{ color: "inherit", textDecoration: "none" }}>
+                  <UserAvatar name={user.nickname ?? user.username} src={user.profileImageUrl} size={30} />
+                  <Typography variant="body2" fontWeight={600}>
+                    {user.nickname ?? user.email ?? user.username}
+                  </Typography>
+                </Stack>
                 <Tooltip title="메시지">
                   <IconButton component={RouterLink} to="/messages" color="inherit" aria-label="메시지">
                     <Badge color="error" badgeContent={unread} max={99}>
@@ -231,9 +235,12 @@ export default function SiteHeader(_: Props) {
       <Drawer anchor="right" open={drawerOpen} onClose={() => setDrawerOpen(false)}>
         <Box sx={{ width: 280 }} role="navigation" aria-label="모바일 메뉴">
           <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 2, py: 1.5 }}>
-            <Typography fontWeight={800}>
-              {user ? `${user.nickname ?? user.email ?? user.username}님` : "ShareStay+"}
-            </Typography>
+            <Stack direction="row" spacing={1.25} alignItems="center">
+              {user && <UserAvatar name={user.nickname ?? user.username} src={user.profileImageUrl} size={32} />}
+              <Typography fontWeight={800}>
+                {user ? `${user.nickname ?? user.email ?? user.username}님` : "ShareStay+"}
+              </Typography>
+            </Stack>
             <IconButton aria-label="메뉴 닫기" onClick={() => setDrawerOpen(false)}>
               <CloseIcon />
             </IconButton>

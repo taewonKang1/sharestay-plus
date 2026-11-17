@@ -50,6 +50,10 @@ public class User {
     @Column(name = "demo_account")
     private Boolean demoAccount;
 
+    /** 본인이 올린 프로필 사진 주소 (없으면 이니셜 표시) */
+    @Column(name = "profile_image_url", length = 500)
+    private String profileImageUrl;
+
     public boolean isDemo() {
         return Boolean.TRUE.equals(demoAccount)
                 || (username != null && username.endsWith("@sharestay.demo"));

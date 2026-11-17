@@ -2,7 +2,6 @@
 // 방 문의 1:1 메시지함 (게스트 ↔ 호스트)
 import {
   Alert,
-  Avatar,
   Badge,
   Box,
   Button,
@@ -27,6 +26,7 @@ import HomeWorkOutlinedIcon from "@mui/icons-material/HomeWorkOutlined";
 import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
+import UserAvatar from "../components/UserAvatar";
 import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
 import {
@@ -215,9 +215,11 @@ export default function Messages() {
                     >
                       <ListItemAvatar>
                         <Badge color="error" badgeContent={c.unreadCount} max={99}>
-                          <Avatar sx={{ bgcolor: c.iAmHost ? "secondary.main" : "primary.main" }}>
-                            {c.counterpartNickname?.slice(0, 1) ?? "?"}
-                          </Avatar>
+                          <UserAvatar
+                            name={c.counterpartNickname}
+                            src={c.counterpartProfileImageUrl}
+                            color={c.iAmHost ? "secondary.main" : "primary.main"}
+                          />
                         </Badge>
                       </ListItemAvatar>
                       <ListItemText

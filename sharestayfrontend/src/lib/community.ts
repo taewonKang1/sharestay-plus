@@ -32,6 +32,7 @@ export interface Conversation {
   hostUserId: number;
   hostNickname: string;
   counterpartNickname: string;
+  counterpartProfileImageUrl?: string | null;
   iAmHost: boolean;
   lastMessagePreview?: string | null;
   lastMessageAt?: string | null;
@@ -86,6 +87,7 @@ export interface Review {
   roomId: number;
   authorId: number;
   authorNickname: string;
+  authorProfileImageUrl?: string | null;
   rating: number;
   content: string;
   createdAt: string;

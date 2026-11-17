@@ -27,6 +27,7 @@ import BlockIcon from "@mui/icons-material/Block";
 import HistoryIcon from "@mui/icons-material/History";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
+import UserAvatar from "../components/UserAvatar";
 import { apiErrorMessage } from "../lib/community";
 import { banState, banStateChip, formatDateTime, remainingText, type BanRecord, normalizeBan } from "../lib/adminBans";
 
@@ -46,6 +47,7 @@ interface User {
   username: string;
   nickname?: string;
   role?: string;
+  profileImageUrl?: string | null;
 }
 
 type Duration = "1d" | "7d" | "30d" | "permanent" | "custom";
@@ -63,6 +65,7 @@ const ACTION_LABELS: Record<string, { label: string; color: "error" | "success" 
   REBAN: { label: "재정지", color: "error" },
   UNBAN: { label: "해제", color: "success" },
   UPDATE: { label: "수정", color: "warning" },
+  AUTO_EXPIRE: { label: "자동 해제", color: "success" },
 };
 
 const toLocalInput = (date: Date) =>
@@ -73,6 +76,7 @@ const OWNER = "admin@test.com";
 export default function AdminBans() {
   const [users, setUsers] = useState<User[]>([]);
   const [allBans, setAllBans] = useState<BanRecord[]>([]);
+  const [autoReleased, setAutoReleased] = useState<BanHistoryRecord[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   const [currentBan, setCurrentBan] = useState<BanRecord | null>(null);
   const [historyLog, setHistoryLog] = useState<BanHistoryRecord[]>([]);
@@ -94,17 +98,16 @@ export default function AdminBans() {
   const activeBans = useMemo(
     () =>
       allBans
-        .filter((b) => banState(b) !== "none")
+        .filter((b) => banState(b) === "active" || banState(b) === "permanent")
         .sort((a, b) => new Date(b.bannedAt).getTime() - new Date(a.bannedAt).getTime()),
     [allBans]
   );
   const counts = useMemo(() => {
-    const c = { active: 0, permanent: 0, expired: 0 };
+    const c = { active: 0, permanent: 0 };
     for (const b of allBans) {
       const s = banState(b);
       if (s === "active") c.active++;
       if (s === "permanent") c.permanent++;
-      if (s === "expired") c.expired++;
     }
     return c;
   }, [allBans]);
@@ -114,8 +117,11 @@ export default function AdminBans() {
     setUsers(data);
   };
   const fetchAllBans = async () => {
+    // 목록 조회 때 서버가 기간 지난 정지를 먼저 자동 해제하므로, 해제 목록은 그다음에 불러온다
     const { data } = await api.get<BanRecord[]>("/bans");
     setAllBans(data.map(normalizeBan));
+    const auto = await api.get<BanHistoryRecord[]>("/bans/auto-released", { params: { days: 30 } }).catch(() => ({ data: [] }));
+    setAutoReleased(auto.data);
   };
 
   const loadUser = async (userId: number) => {
@@ -241,7 +247,7 @@ export default function AdminBans() {
         {[
           { label: "기간 정지 중", value: counts.active, color: "#e6a100" },
           { label: "영구 정지", value: counts.permanent, color: "#d64545" },
-          { label: "기간 지남 (정리 필요)", value: counts.expired, color: "#8a93a6" },
+          { label: "자동 해제 (최근 30일)", value: autoReleased.length, color: "#1b9e5a" },
         ].map((s) => (
           <Grid key={s.label} xs={12} sm={4}>
             <Card variant="outlined" sx={{ p: 2, borderRadius: 3, borderLeft: `4px solid ${s.color}` }}>
@@ -310,6 +316,44 @@ export default function AdminBans() {
                 })}
               </List>
             )}
+            <Divider />
+            <Box sx={{ px: 2, pt: 1.5, pb: 0.5 }}>
+              <Typography fontWeight={800}>자동 해제 {autoReleased.length}건</Typography>
+              <Typography variant="caption" color="text.secondary">
+                정지 기간이 끝나면 1분 안에 자동으로 풀리고 여기에 남습니다 (최근 30일).
+              </Typography>
+            </Box>
+            {autoReleased.length === 0 ? (
+              <Typography color="text.secondary" sx={{ px: 2, pb: 2 }}>
+                최근 자동 해제된 회원이 없습니다.
+              </Typography>
+            ) : (
+              <List dense disablePadding sx={{ maxHeight: 300, overflowY: "auto" }}>
+                {autoReleased.map((h) => {
+                  const u = userById.get(h.userId);
+                  return (
+                    <ListItemButton
+                      key={h.historyId}
+                      selected={selectedUserId === h.userId}
+                      onClick={() => setSelectedUserId(h.userId)}
+                    >
+                      <ListItemAvatar sx={{ minWidth: 44 }}>
+                        <Avatar sx={{ width: 32, height: 32, bgcolor: "#1b9e5a", fontSize: 14 }}>
+                          {(u?.nickname ?? u?.username ?? "?").slice(0, 1)}
+                        </Avatar>
+                      </ListItemAvatar>
+                      <ListItemText
+                        primary={u ? userLabel(u) : `회원 #${h.userId}`}
+                        secondary={`${formatDateTime(h.createdAt)} 해제 · ${h.reason}`}
+                        primaryTypographyProps={{ fontWeight: 700, noWrap: true }}
+                        secondaryTypographyProps={{ noWrap: true }}
+                      />
+                      <Chip size="small" label="자동 해제" color="success" variant="outlined" sx={{ ml: 1 }} />
+                    </ListItemButton>
+                  );
+                })}
+              </List>
+            )}
           </Paper>
         </Grid>
 
@@ -330,9 +374,7 @@ export default function AdminBans() {
               {/* 상태 헤더 */}
               <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3 }}>
                 <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
-                  <Avatar sx={{ width: 48, height: 48, bgcolor: "primary.main" }}>
-                    {(selectedUser.nickname ?? selectedUser.username).slice(0, 1)}
-                  </Avatar>
+                  <UserAvatar name={selectedUser.nickname ?? selectedUser.username} src={selectedUser.profileImageUrl} size={48} />
                   <Box sx={{ flex: 1, minWidth: 180 }}>
                     <Typography variant="h6" fontWeight={800}>
                       {userLabel(selectedUser)}

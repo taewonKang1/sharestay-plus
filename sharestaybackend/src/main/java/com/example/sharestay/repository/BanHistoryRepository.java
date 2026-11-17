@@ -7,4 +7,6 @@ import java.util.List;
 
 public interface BanHistoryRepository extends JpaRepository<BanHistory, Long> {
     List<BanHistory> findByUserIdOrderByCreatedAtDesc(Long userId);
+
+    List<BanHistory> findByActionAndCreatedAtAfterOrderByCreatedAtDesc(String action, java.time.LocalDateTime after);
 }

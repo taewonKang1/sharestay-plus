@@ -69,6 +69,13 @@ public class BanController {
         return ResponseEntity.ok(banService.getBanHistoryLog(userId));
     }
 
+    /** 최근 n일 동안 정지 기간이 끝나 자동 해제된 기록 */
+    @GetMapping("/auto-released")
+    public ResponseEntity<List<com.example.sharestay.dto.BanHistoryResponse>> getAutoReleased(
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "30") int days) {
+        return ResponseEntity.ok(banService.getAutoReleased(days));
+    }
+
     /**
      * 전체 정지 기록 조회
      */

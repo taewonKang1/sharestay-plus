@@ -198,7 +198,8 @@ public class UserService {
                 host != null ? host.getId() : null,
                 host != null ? host.getIntroduction() : null,
                 host != null ? host.isTermsAgreed() : false,
-                user.isDemo()
+                user.isDemo(),
+                user.getProfileImageUrl()
         );
     }
 

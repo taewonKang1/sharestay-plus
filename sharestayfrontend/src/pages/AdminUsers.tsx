@@ -1,7 +1,6 @@
 // src/pages/AdminUsers.tsx
 import {
   Alert,
-  Avatar,
   Box,
   Button,
   Chip,
@@ -44,6 +43,7 @@ import { banState, banStateChip, normalizeBan, remainingText, type BanRecord } f
 import { api } from "../lib/api";
 import { apiErrorMessage } from "../lib/community";
 import { useAuth } from "../auth/useAuth";
+import UserAvatar from "../components/UserAvatar";
 import type { Roles, UserInfo } from "../auth/types";
 
 interface BackendUser {
@@ -59,6 +59,7 @@ interface BackendUser {
   hostIntroduction?: string;
   hostTermsAgreed?: boolean;
   demo?: boolean;
+  profileImageUrl?: string | null;
 }
 
 interface AdminUser extends UserInfo {
@@ -94,6 +95,7 @@ const mapBackendUser = (user: BackendUser): AdminUser => {
     hostIntroduction: user.hostIntroduction,
     hostTermsAgreed: user.hostTermsAgreed,
     demo: Boolean(user.demo),
+    profileImageUrl: user.profileImageUrl ?? null,
   };
 };
 
@@ -503,9 +505,7 @@ export default function AdminUsers() {
                           </TableCell>
                           <TableCell>
                             <Stack direction="row" spacing={1.5} alignItems="center">
-                              <Avatar sx={{ width: 36, height: 36, fontSize: 15, bgcolor: roleColor[role] ?? "primary.main" }}>
-                                {(user.nickname ?? user.username).slice(0, 1).toUpperCase()}
-                              </Avatar>
+                              <UserAvatar name={user.nickname ?? user.username} src={user.profileImageUrl} size={36} color={roleColor[role] ?? "primary.main"} />
                               <Box sx={{ minWidth: 0 }}>
                                 <Stack direction="row" spacing={0.75} alignItems="center">
                                   <Typography fontWeight={700} noWrap>

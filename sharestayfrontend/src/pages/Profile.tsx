@@ -1,7 +1,6 @@
 // src/pages/Profile.tsx
 import Grid from "@mui/material/Unstable_Grid2";
 import {
-  Avatar,
   Box,
   Button,
   Card,
@@ -41,6 +40,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useAuth } from "../auth/useAuth";
 import SiteHeader from "../components/SiteHeader";
+import ProfileImageEditor from "../components/Profile/ProfileImageEditor";
 import SiteFooter from "../components/SiteFooter";
 import { api } from "../lib/api";
 import { fetchFavoriteRooms } from "../lib/favorites";
@@ -349,18 +349,7 @@ export default function Profile() {
                 alignItems="center"
                 sx={{ position: "relative" }}
               >
-                <Avatar
-                  sx={{
-                    width: 84,
-                    height: 84,
-                    bgcolor: theme.palette.primary.light,
-                    color: theme.palette.primary.main,
-                    fontSize: 32,
-                  }}
-                >
-                  {user.nickname?.slice(0, 1)?.toUpperCase() ??
-                    user.username.slice(0, 1).toUpperCase()}
-                </Avatar>
+                <ProfileImageEditor size={96} />
                 <Stack spacing={0.5} alignItems="center">
                   <Typography variant="h6" fontWeight={700}>
                     {user.nickname || user.username}

@@ -15,6 +15,7 @@ export interface UserInfo {
   signupDate?: string;
   hostIntroduction?: string;
   hostTermsAgreed?: boolean;
+  profileImageUrl?: string | null;
 }
 
 export interface LoginResponse {

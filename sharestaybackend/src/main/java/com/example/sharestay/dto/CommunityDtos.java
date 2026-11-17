@@ -34,7 +34,8 @@ public final class CommunityDtos {
                                        Long hostUserId, String hostNickname,
                                        String counterpartNickname, boolean iAmHost,
                                        String lastMessagePreview, LocalDateTime lastMessageAt,
-                                       long unreadCount, LocalDateTime createdAt) {
+                                       long unreadCount, LocalDateTime createdAt,
+                                       String counterpartProfileImageUrl) {
     }
 
     public record MessageResponse(Long id, Long conversationId, Long senderId, String senderNickname,
@@ -61,7 +62,8 @@ public final class CommunityDtos {
     }
 
     public record ReviewResponse(Long id, Long roomId, Long authorId, String authorNickname,
-                                 int rating, String content, LocalDateTime createdAt, boolean mine) {
+                                 int rating, String content, LocalDateTime createdAt, boolean mine,
+                                 String authorProfileImageUrl) {
     }
 
     public record RoomReviewsResponse(double average, long count, List<ReviewResponse> reviews) {

@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@lombok.extern.slf4j.Slf4j
 @Transactional(readOnly = true)
 public class BanService {
 
@@ -134,6 +135,7 @@ public class BanService {
                 .collect(Collectors.toList());
     }
 
+    @Transactional
     public Optional<Ban> getActiveBanByUserId(Long userId) {
         Optional<Ban> activeBanOpt = banRepository.findFirstByUserIdAndIsActiveTrueOrderByIdDesc(userId);
         if (activeBanOpt.isEmpty()) return Optional.empty();
@@ -172,6 +174,30 @@ public class BanService {
         }
     }
 
+    /** 정지 기간이 지난 회원을 1분마다 자동으로 해제한다 (이력은 AUTO_EXPIRE) */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60_000, initialDelay = 20_000)
+    @Transactional
+    public int releaseExpiredBans() {
+        int released = 0;
+        for (Ban ban : banRepository.findByIsActiveTrue()) {
+            boolean wasActive = ban.isActive();
+            expireIfNeeded(ban);
+            if (wasActive && !ban.isActive()) released++;
+        }
+        if (released > 0) log.info("정지 기간이 지난 {}명을 자동 해제했습니다.", released);
+        return released;
+    }
+
+    /** 최근 n일 동안 자동 해제된 기록 (관리자 '자동 해제' 목록) */
+    public List<BanHistoryResponse> getAutoReleased(int days) {
+        int d = Math.max(1, Math.min(days, 365));
+        return banHistoryRepository
+                .findByActionAndCreatedAtAfterOrderByCreatedAtDesc("AUTO_EXPIRE", LocalDateTime.now().minusDays(d))
+                .stream()
+                .map(BanHistoryResponse::from)
+                .collect(Collectors.toList());
+    }
+
     /**
      * 만료된 정지는 자동 해제하고 저장까지 처리한다.
      */
@@ -180,8 +206,10 @@ public class BanService {
             LocalDateTime endDate = ban.getEndDate();
             if (endDate != null && endDate.isBefore(LocalDateTime.now())) {
                 ban.deactivate();
-                banRepository.save(ban);
-                logHistory(ban, ban.getUser(), "AUTO_EXPIRE", ban.getReason(), ban.getEndDate(), ban.getMemo());
+                // 스케줄러와 로그인 확인이 동시에 해제해도 이력은 한 번만 남긴다
+                if (banRepository.deactivateIfActive(ban.getId()) == 1) {
+                    logHistory(ban, ban.getUser(), "AUTO_EXPIRE", ban.getReason(), ban.getEndDate(), ban.getMemo());
+                }
             }
         }
         return ban;

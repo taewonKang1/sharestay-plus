@@ -31,6 +31,9 @@ public class SharestayApplication implements CommandLineRunner {
     private final SeedSettings seedSettings;
 
     public static void main(String[] args) {
+        // 서비스 시간은 한국 시간 기준 (정지 종료 시각, 메시지·후기 시각 등). APP_TIMEZONE으로 바꿀 수 있다
+        String zone = System.getenv().getOrDefault("APP_TIMEZONE", "Asia/Seoul");
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone));
         SpringApplication.run(SharestayApplication.class, args);
     }
 

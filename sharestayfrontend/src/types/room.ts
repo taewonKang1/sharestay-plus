@@ -51,6 +51,7 @@ export interface RoomSummary {
   images?: RoomImage[];
   shareLinkUrl?: string;
   safety?: RoomSafety | null;
+  hostProfileImageUrl?: string | null;
   hostIntroduction?: string;
   hostNickname?: string | null;
   houseRules?: string | null;
@@ -136,6 +137,7 @@ export interface RoomDetailApiResponse {
   hostNickname?: string | null;
   houseRules?: string | null;
   safety?: RoomSafety | null;
+  hostProfileImageUrl?: string | null;
 
   // ✅ 상세 API에도 옵션으로 붙을 수 있으니 같이 둠
   isFavorite?: boolean;
@@ -197,6 +199,7 @@ export const mapRoomFromApi = (
     shareLinkUrl,
     safety: room.safety ?? undefined,
     safetyScore: room.safety?.safetyScore,
+    hostProfileImageUrl: "hostProfileImageUrl" in room ? room.hostProfileImageUrl ?? null : null,
     isFavorite: "isFavorite" in room ? room.isFavorite : undefined,
     favoriteId: "favoriteId" in room ? room.favoriteId ?? undefined : undefined,
 
