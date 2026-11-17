@@ -148,6 +148,24 @@ public class UserService {
         return toResponse(userRepository.save(user));
     }
 
+    /** 관리자 전용: 데모 계정 지정·해제. @sharestay.demo 계정은 항상 데모이고, 최고 관리자는 지정할 수 없다 */
+    @org.springframework.transaction.annotation.Transactional
+    public UserProfileResponse setDemo(Long userId, boolean demo) {
+        if (!SecurityUtils.isAdmin()) {
+            throw new AccessDeniedException("관리자만 지정할 수 있습니다.");
+        }
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("회원을 찾을 수 없습니다."));
+        if (user.getUsername() != null && user.getUsername().endsWith("@sharestay.demo")) {
+            throw new IllegalArgumentException("자동 생성된 데모 계정은 항상 데모 계정입니다.");
+        }
+        if (demo && ownerPolicy.isOwner(user.getUsername())) {
+            throw new IllegalArgumentException(ownerPolicy.ownerUsername() + " 계정은 데모 계정으로 지정할 수 없습니다.");
+        }
+        user.setDemoAccount(demo ? Boolean.TRUE : null);
+        return toResponse(userRepository.save(user));
+    }
+
     private void handleHostUpdate(User user, UpdateUserRequest request) {
         if (request.getHostIntroduction() == null || request.getHostIntroduction().isBlank()) {
             return;
@@ -179,7 +197,8 @@ public class UserService {
                 user.getSignupDate(),
                 host != null ? host.getId() : null,
                 host != null ? host.getIntroduction() : null,
-                host != null ? host.isTermsAgreed() : false
+                host != null ? host.isTermsAgreed() : false,
+                user.isDemo()
         );
     }
 

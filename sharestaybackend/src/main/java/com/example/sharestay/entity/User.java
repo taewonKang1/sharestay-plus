@@ -46,6 +46,15 @@ public class User {
     @Column(name = "life_style")
     private String lifeStyle;
 
+    /** 관리자가 데모(시연용) 계정으로 지정한 경우 true. 회원 관리에서 '데모 계정 숨기기'로 숨긴다 */
+    @Column(name = "demo_account")
+    private Boolean demoAccount;
+
+    public boolean isDemo() {
+        return Boolean.TRUE.equals(demoAccount)
+                || (username != null && username.endsWith("@sharestay.demo"));
+    }
+
     @PrePersist
     public void prePersist() {
         if (this.signupDate == null) {

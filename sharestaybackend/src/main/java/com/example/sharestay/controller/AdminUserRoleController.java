@@ -22,6 +22,14 @@ public class AdminUserRoleController {
 
     public record PinChangeRequest(String currentPin, String newPin) {}
 
+    public record DemoRequest(Boolean demo) {}
+
+    /** 데모 계정 지정·해제 (회원 관리의 '데모 계정 숨기기' 대상) */
+    @PatchMapping("/{userId}/demo")
+    public UserProfileResponse setDemo(@PathVariable Long userId, @RequestBody DemoRequest body) {
+        return userService.setDemo(userId, body != null && Boolean.TRUE.equals(body.demo()));
+    }
+
     /** 권한 변경 전 4자리 비밀번호 확인 */
     @PatchMapping("/{userId}/role")
     public UserProfileResponse changeRole(@PathVariable Long userId, @RequestBody RoleChangeRequest body) {

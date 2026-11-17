@@ -22,4 +22,5 @@ public class UserProfileResponse {
     private Long hostId;
     private String hostIntroduction;
     private Boolean hostTermsAgreed;
+    private Boolean demo;
 }

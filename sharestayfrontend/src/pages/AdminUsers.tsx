@@ -11,6 +11,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
   FormControlLabel,
   IconButton,
   InputAdornment,
@@ -57,9 +58,12 @@ interface BackendUser {
   signupDate?: string;
   hostIntroduction?: string;
   hostTermsAgreed?: boolean;
+  demo?: boolean;
 }
 
-interface AdminUser extends UserInfo {}
+interface AdminUser extends UserInfo {
+  demo?: boolean;
+}
 
 const normalizeRole = (value: string): Roles =>
   value.toUpperCase() as Roles;
@@ -89,6 +93,7 @@ const mapBackendUser = (user: BackendUser): AdminUser => {
     signupDate: user.signupDate,
     hostIntroduction: user.hostIntroduction,
     hostTermsAgreed: user.hostTermsAgreed,
+    demo: Boolean(user.demo),
   };
 };
 
@@ -313,7 +318,27 @@ export default function AdminUsers() {
     return m;
   }, [bans]);
 
-  const isDemo = (u: AdminUser) => u.username.endsWith("@sharestay.demo");
+  const AUTO_DEMO = "@sharestay.demo";
+  const isDemo = (u: AdminUser) => Boolean(u.demo) || u.username.endsWith(AUTO_DEMO);
+  const [demoSaving, setDemoSaving] = useState<number | null>(null);
+
+  const toggleDemo = async (target: AdminUser, next: boolean) => {
+    setDemoSaving(Number(target.id));
+    try {
+      await api.patch(`/admin/users/${target.id}/demo`, { demo: next });
+      setUsers((prev) => prev.map((u) => (u.id === target.id ? { ...u, demo: next } : u)));
+      setToast(
+        next
+          ? `${target.nickname ?? target.username}님을 데모 계정으로 지정했습니다.${hideDemo ? " '데모 계정 숨기기'를 끄면 다시 보입니다." : ""}`
+          : `${target.nickname ?? target.username}님의 데모 계정 지정을 해제했습니다.`
+      );
+      if (next && hideDemo) setExpanded(null);
+    } catch (err) {
+      alert(apiErrorMessage(err, "데모 계정 지정을 바꾸지 못했습니다."));
+    } finally {
+      setDemoSaving(null);
+    }
+  };
   const isBanned = (u: AdminUser) => ["active", "permanent"].includes(banState(banByUser.get(Number(u.id))));
 
   const baseUsers = useMemo(() => (hideDemo ? users.filter((u) => !isDemo(u)) : users), [users, hideDemo]);
@@ -429,7 +454,7 @@ export default function AdminUsers() {
           </Select>
           <FormControlLabel
             control={<Switch checked={hideDemo} onChange={(e) => setHideDemo(e.target.checked)} />}
-            label={`데모 계정 숨기기 (${users.filter(isDemo).length})`}
+            label={`데모 계정 숨기기 (${users.filter(isDemo).length}명)`}
           />
         </Stack>
 
@@ -566,6 +591,27 @@ export default function AdminUsers() {
                                   </Box>
                                 ))}
                               </Box>
+                              <Divider />
+                              <Stack direction="row" alignItems="center" spacing={1} sx={{ py: 1, px: 1 }}>
+                                <FormControlLabel
+                                  control={
+                                    <Switch
+                                      size="small"
+                                      checked={isDemo(user)}
+                                      disabled={user.username.endsWith(AUTO_DEMO) || isOwnerRow(user) || demoSaving === id}
+                                      onChange={(e) => toggleDemo(user, e.target.checked)}
+                                    />
+                                  }
+                                  label="데모 계정으로 지정"
+                                />
+                                <Typography variant="caption" color="text.secondary">
+                                  {user.username.endsWith(AUTO_DEMO)
+                                    ? "자동 생성된 데모 계정이라 항상 데모로 표시됩니다."
+                                    : isOwnerRow(user)
+                                    ? "최고 관리자 계정은 지정할 수 없습니다."
+                                    : "지정하면 '데모 계정 숨기기'가 켜져 있을 때 목록에서 숨겨집니다."}
+                                </Typography>
+                              </Stack>
                             </Collapse>
                           </TableCell>
                         </TableRow>
