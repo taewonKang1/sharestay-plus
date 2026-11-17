@@ -76,6 +76,10 @@ public final class CommunityDtos {
     public record PasswordChangeRequest(String currentPassword, String newPassword) {
     }
 
+    /** 회원 탈퇴: 일반 계정은 password, Google 계정은 confirmText("탈퇴합니다") */
+    public record WithdrawRequest(String password, String confirmText) {
+    }
+
     public record HostStatsResponse(Long hostUserId, double ratingAverage, long reviewCount,
                                     Integer responseRate, Integer averageResponseMinutes,
                                     long conversationCount, long pendingApplications) {

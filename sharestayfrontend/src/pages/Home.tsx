@@ -1,6 +1,7 @@
 ﻿// src/pages/Home.tsx
 import Grid from "@mui/material/Unstable_Grid2";
 import {
+  Snackbar,
   Avatar,
   Box,
   Button,
@@ -125,6 +126,10 @@ const provinceDistrictMap: Record<string, string[]> = {
 export default function Home() {
   const { user, isLoading, logout } = useAuth();
   const navigate = useNavigate();
+  const [withdrawnToast, setWithdrawnToast] = useState(() => new URLSearchParams(window.location.search).has("withdrawn"));
+  useEffect(() => {
+    if (withdrawnToast) window.history.replaceState(null, "", "/");
+  }, [withdrawnToast]);
   const [heroKeyword, setHeroKeyword] = useState("");
   const [heroRegion, setHeroRegion] = useState("");
   const [heroDistrict, setHeroDistrict] = useState("");
@@ -835,6 +840,13 @@ export default function Home() {
           </Stack>
         </Container>
       </Box>
+      <Snackbar
+        open={withdrawnToast}
+        autoHideDuration={5000}
+        onClose={() => setWithdrawnToast(false)}
+        message="회원 탈퇴가 완료되었습니다. 그동안 ShareStay+를 이용해 주셔서 감사합니다."
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+      />
     </Box>
   );
 }

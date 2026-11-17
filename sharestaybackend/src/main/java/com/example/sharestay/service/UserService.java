@@ -73,8 +73,13 @@ public class UserService {
 
     public List<UserProfileResponse> getAllUser() {
         assertAdmin();
+        // 호스트 정보를 한 번에 읽어 회원 수만큼 DB를 왕복하지 않게 한다
+        java.util.Map<Long, Host> hosts = new java.util.HashMap<>();
+        for (Host h : hostRepository.findAll()) {
+            if (h.getUser() != null) hosts.put(h.getUser().getId(), h);
+        }
         return userRepository.findAll().stream()
-                .map(this::toResponse)
+                .map(u -> toResponse(u, hosts.get(u.getId())))
                 .collect(Collectors.toList());
     }
 
@@ -185,7 +190,10 @@ public class UserService {
     }
 
     private UserProfileResponse toResponse(User user) {
-        Host host = hostRepository.findByUser(user).orElse(null);
+        return toResponse(user, hostRepository.findByUser(user).orElse(null));
+    }
+
+    private UserProfileResponse toResponse(User user, Host host) {
         return new UserProfileResponse(
                 user.getId(),
                 user.getUsername(),

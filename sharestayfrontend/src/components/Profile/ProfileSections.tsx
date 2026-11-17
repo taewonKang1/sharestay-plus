@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   CircularProgress,
   Dialog,
@@ -13,6 +14,7 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  FormControlLabel,
   Stack,
   Tab,
   Tabs,
@@ -21,6 +23,8 @@ import {
 } from "@mui/material";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
+import { api, clearTokens } from "../../lib/api";
+import { useAuth } from "../../auth/useAuth";
 import {
   apiErrorMessage,
   applicationStatusColors,
@@ -389,7 +393,114 @@ export function SecuritySection() {
           </Typography>
         </Stack>
       </Box>
+      <WithdrawLink />
     </SectionCard>
+  );
+}
+
+/** 회원 탈퇴: 보안 설정 맨 아래 작은 글씨 */
+function WithdrawLink() {
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirmText, setConfirmText] = useState("");
+  const [agree, setAgree] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const isGoogle = Boolean(user?.username && !user.username.includes("@"));
+
+  const close = () => {
+    setOpen(false);
+    setPassword("");
+    setConfirmText("");
+    setAgree(false);
+    setError(null);
+  };
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.delete("/account", { data: isGoogle ? { confirmText } : { password } });
+      clearTokens();
+      window.location.href = "/?withdrawn=1";
+    } catch (err) {
+      setError(apiErrorMessage(err, "탈퇴를 처리하지 못했습니다."));
+      setBusy(false);
+    }
+  };
+
+  const ready = agree && (isGoogle ? confirmText.trim() === "탈퇴합니다" : password.length > 0);
+
+  return (
+    <>
+      <Box sx={{ mt: 6, textAlign: "right" }}>
+        <Typography
+          component="button"
+          type="button"
+          onClick={() => setOpen(true)}
+          sx={{
+            border: 0,
+            bgcolor: "transparent",
+            p: 0,
+            cursor: "pointer",
+            fontSize: 11,
+            color: "text.disabled",
+            textDecoration: "underline",
+            "&:hover": { color: "text.secondary" },
+          }}
+        >
+          회원 탈퇴
+        </Typography>
+      </Box>
+      <Dialog open={open} onClose={busy ? undefined : close} maxWidth="xs" fullWidth>
+        <DialogTitle fontWeight={800}>회원 탈퇴</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
+            <Typography variant="body2" color="text.secondary" component="div">
+              탈퇴하면 다음과 같이 처리되며 되돌릴 수 없습니다.
+              <Box component="ul" sx={{ pl: 2.5, my: 1 }}>
+                <li>이메일, 닉네임, 연락처, 주소, 프로필 사진이 삭제됩니다.</li>
+                <li>찜한 방이 삭제되고 대기 중인 입주 신청은 취소됩니다.</li>
+                <li>주고받은 메시지와 남긴 후기는 &lsquo;탈퇴한 회원&rsquo;으로 표시됩니다.</li>
+                <li>등록한 방이 있다면 먼저 방을 삭제해야 합니다.</li>
+              </Box>
+            </Typography>
+            {isGoogle ? (
+              <TextField
+                size="small"
+                label="확인을 위해 '탈퇴합니다'를 입력해 주세요"
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                autoComplete="off"
+              />
+            ) : (
+              <TextField
+                size="small"
+                type="password"
+                label="현재 비밀번호"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+            )}
+            <FormControlLabel
+              control={<Checkbox size="small" checked={agree} onChange={(e) => setAgree(e.target.checked)} />}
+              label={<Typography variant="body2">위 내용을 확인했으며 탈퇴에 동의합니다.</Typography>}
+            />
+            {error && <Alert severity="error">{error}</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={close} disabled={busy}>
+            취소
+          </Button>
+          <Button color="error" variant="contained" onClick={submit} disabled={!ready || busy}>
+            {busy ? <CircularProgress size={20} color="inherit" /> : "탈퇴하기"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </>
   );
 }
 

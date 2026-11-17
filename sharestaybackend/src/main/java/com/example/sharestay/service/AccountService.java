@@ -29,6 +29,73 @@ public class AccountService {
     private final ChatMessageRepository messageRepository;
     private final RoomReviewRepository reviewRepository;
     private final RoommateApplicationRepository applicationRepository;
+    private final com.example.sharestay.repository.UserRepository userRepository;
+    private final com.example.sharestay.repository.HostRepository hostRepository;
+    private final com.example.sharestay.repository.RoomRepository roomRepository;
+    private final com.example.sharestay.repository.FavoriteRepository favoriteRepository;
+    private final com.example.sharestay.passwordreset.PasswordResetTokenRepository resetTokenRepository;
+    private final com.example.sharestay.adminsettings.RoleChangePinService ownerPolicy;
+    private final FirebaseService firebaseService;
+
+    public static final String WITHDRAWN_DOMAIN = "@withdrawn.sharestay";
+    static final String GOOGLE_CONFIRM_TEXT = "탈퇴합니다";
+
+    /**
+     * 회원 탈퇴. 개인정보(이메일·닉네임·연락처·주소·사진·소개)를 지우고 계정을 '탈퇴한 회원'으로 바꾼다.
+     * 상대방의 대화·후기 기록이 깨지지 않도록 행 자체는 남기며, 이후 같은 이메일로 다시 가입할 수 있다.
+     * - 일반 계정은 비밀번호, Google 계정은 확인 문구가 필요하다
+     * - 등록한 방이 있으면 먼저 방을 삭제해야 한다
+     * - 최고 관리자 계정은 탈퇴할 수 없다
+     */
+    @Transactional
+    public void withdraw(com.example.sharestay.dto.CommunityDtos.WithdrawRequest req) {
+        User me = currentUser.require();
+        if (ownerPolicy.isOwner(me.getUsername())) {
+            throw new IllegalArgumentException("최고 관리자 계정은 탈퇴할 수 없습니다.");
+        }
+        if ("google".equalsIgnoreCase(me.getLoginType())) {
+            if (req == null || req.confirmText() == null || !GOOGLE_CONFIRM_TEXT.equals(req.confirmText().trim())) {
+                throw new IllegalArgumentException("'" + GOOGLE_CONFIRM_TEXT + "'를 정확히 입력해 주세요.");
+            }
+        } else if (req == null || req.password() == null || !passwordEncoder.matches(req.password(), me.getPassword())) {
+            throw new IllegalArgumentException("비밀번호가 올바르지 않습니다.");
+        }
+        var host = hostRepository.findByUser(me).orElse(null);
+        if (host != null) {
+            int rooms = roomRepository.findByHostId(host.getId()).size();
+            if (rooms > 0) {
+                throw new IllegalArgumentException("등록한 방 " + rooms + "개를 먼저 삭제해 주세요.");
+            }
+            host.setIntroduction("");
+            hostRepository.save(host);
+        }
+
+        favoriteRepository.deleteAll(favoriteRepository.findAllByUserId(me.getId()));
+        for (RoommateApplication a : applicationRepository.findAllByApplicantIdOrderByCreatedAtDesc(me.getId())) {
+            if (RoommateApplication.PENDING.equals(a.getStatus())) a.setStatus(RoommateApplication.CANCELLED);
+        }
+        resetTokenRepository.deleteAllByUserId(me.getId());
+
+        String photo = me.getProfileImageUrl();
+        me.setUsername("deleted-" + me.getId() + WITHDRAWN_DOMAIN);
+        me.setNickname("탈퇴한 회원 " + me.getId());
+        me.setPassword(passwordEncoder.encode(java.util.UUID.randomUUID().toString()));
+        me.setLoginType("withdrawn");
+        me.setRole("GUEST");
+        me.setPhoneNumber("000-0000-0000");
+        me.setAddress(null);
+        me.setLifeStyle(null);
+        me.setProfileImageUrl(null);
+        me.setDemoAccount(null);
+        userRepository.save(me);
+        if (photo != null) {
+            try {
+                firebaseService.deleteFile(photo);
+            } catch (RuntimeException ignored) {
+                // 사진 정리 실패는 탈퇴를 막지 않는다
+            }
+        }
+    }
 
     @Transactional
     public void changePassword(PasswordChangeRequest req) {

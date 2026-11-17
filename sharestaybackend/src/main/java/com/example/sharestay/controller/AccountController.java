@@ -19,6 +19,12 @@ public class AccountController {
         return ResponseEntity.noContent().build();
     }
 
+    @DeleteMapping("/api/account")
+    public ResponseEntity<Void> withdraw(@RequestBody(required = false) com.example.sharestay.dto.CommunityDtos.WithdrawRequest request) {
+        service.withdraw(request);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/api/hosts/{hostUserId}/stats")
     public HostStatsResponse hostStats(@PathVariable Long hostUserId) {
         return service.hostStats(hostUserId);

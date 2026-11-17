@@ -513,6 +513,9 @@ export default function AdminUsers() {
                                   </Typography>
                                   {mine && <Chip label="나" size="small" sx={{ height: 20 }} />}
                                   {isDemo(user) && <Chip label="데모" size="small" variant="outlined" sx={{ height: 20 }} />}
+                                  {user.username.endsWith("@withdrawn.sharestay") && (
+                                    <Chip label="탈퇴" size="small" color="default" sx={{ height: 20 }} />
+                                  )}
                                 </Stack>
                                 <Typography variant="caption" color="text.secondary" noWrap component="div">
                                   {user.username}
