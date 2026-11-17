@@ -23,7 +23,7 @@ export default function SiteFooter() {
                 ShareStay+
               </Typography>
               <Typography variant="body2">
-                지역 안전도와 활동성 데이터를 기반으로 한 신뢰할 수 있는 룸쉐어링
+                공공데이터 기반 지역 안전도와 검증된 후기로 신뢰할 수 있는 룸쉐어링
                 플랫폼입니다. 안전하고 편리한 룸메이트 경험을 도와드립니다.
               </Typography>
             </Stack>

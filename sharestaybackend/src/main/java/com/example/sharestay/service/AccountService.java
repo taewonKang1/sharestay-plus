@@ -41,14 +41,19 @@ public class AccountService {
             throw new IllegalArgumentException("현재 비밀번호가 올바르지 않습니다.");
         }
         String next = req.newPassword() == null ? "" : req.newPassword();
-        if (next.length() < 8 || next.length() > 64
-                || !next.matches(".*[A-Za-z].*") || !next.matches(".*[0-9].*")) {
-            throw new IllegalArgumentException("새 비밀번호는 영문과 숫자를 포함해 8~64자로 입력해 주세요.");
-        }
+        validateNewPassword(next);
         if (passwordEncoder.matches(next, me.getPassword())) {
             throw new IllegalArgumentException("현재 비밀번호와 다른 비밀번호를 입력해 주세요.");
         }
         me.setPassword(passwordEncoder.encode(next));
+    }
+
+    /** 비밀번호 규칙: 영문과 숫자를 포함해 8~64자 (변경·재설정 공통) */
+    public static void validateNewPassword(String next) {
+        if (next == null || next.length() < 8 || next.length() > 64
+                || !next.matches(".*[A-Za-z].*") || !next.matches(".*[0-9].*")) {
+            throw new IllegalArgumentException("새 비밀번호는 영문과 숫자를 포함해 8~64자로 입력해 주세요.");
+        }
     }
 
     /** 호스트 평점, 문의 응답률, 평균 응답 시간 */

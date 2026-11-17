@@ -53,6 +53,10 @@ app:
   upload-dir: ${UPLOAD_DIR:uploads}
   cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174}
   seed-demo-data: ${SEED_DEMO_DATA:false}
+  frontend-url: ${APP_FRONTEND_URL:http://localhost:5173}
+  mail:
+    resend-api-key: ${RESEND_API_KEY:}
+    from: ${MAIL_FROM:ShareStay+ <no-reply@sharestay.dpdns.org>}
   firebase:
     credentials-base64: ${FIREBASE_CREDENTIALS_BASE64:}
     storage-bucket: ${FIREBASE_STORAGE_BUCKET:sharestay-4d2c6.firebasestorage.app}

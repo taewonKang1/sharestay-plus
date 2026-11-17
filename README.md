@@ -166,7 +166,7 @@ src/
 - [x] Google 로그인 앱 게시 (프로덕션, 기본 범위만 사용해 심사 불필요)
 
 남은 항목
-- [ ] 비밀번호 재설정 메일 자동 발송 (메일 발송 서비스 결정 필요, 현재는 운영진 문의로 접수)
+- [ ] 비밀번호 재설정 메일 켜기: 코드는 완료(Resend). Resend 가입·도메인 인증 후 Render에 `RESEND_API_KEY`를 넣으면 켜짐. 키가 없으면 운영진 문의 방식으로 동작
 - [ ] 실시간 메시지 (현재는 주기적으로 새 메시지를 불러오는 방식)
 
 ### 지역 안전도 데이터 갱신 (연 1회)
@@ -186,6 +186,18 @@ src/
    ```
 3. `src/main/resources/safety/district_safety.json` 변경분을 커밋하면 배포 때 반영됩니다.
    행정구역 이름이 바뀌면 스크립트의 `UNIT_OF`, `NEW_NAMES`와 서비스의 `SIDO_ALIASES`를 함께 고칩니다.
+
+### 비밀번호 재설정 메일 (Resend)
+
+Render 무료 플랜은 SMTP 포트(25/465/587)를 막아 두어, HTTPS로 보내는 Resend API를 씁니다.
+
+1. https://resend.com 가입 → Domains → `sharestay.dpdns.org` 추가
+2. Resend가 보여 주는 DNS 레코드(DKIM `resend._domainkey` TXT, `send` MX·SPF TXT)를 Cloudflare DNS에 **DNS only**로 추가하고 Verify. 권장: `_dmarc` TXT `v=DMARC1; p=none;`
+3. API Keys → Sending access 키 발급
+4. Render 환경변수: `RESEND_API_KEY`, `MAIL_FROM=ShareStay+ <no-reply@sharestay.dpdns.org>`, `APP_FRONTEND_URL=https://sharestay.dpdns.org`
+5. 재배포 후 `/api/password-reset/status`가 `{"emailEnabled":true}`이면 켜진 것입니다.
+
+동작: 가입 여부와 관계없이 같은 응답, 30분 유효·1회용 링크(DB에는 해시만), 새 요청 시 이전 링크 무효, IP당 분당 5회·계정당 15분 3통 제한, 변경 후 알림 메일.
 
 ### E2E 테스트 실행
 

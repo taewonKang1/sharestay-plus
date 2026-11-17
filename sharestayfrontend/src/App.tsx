@@ -31,6 +31,7 @@ import LoginSuccess from "./pages/LoginSuccess";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import RoomMap from "./pages/RoomMap";
 import SafetyRegions from "./pages/SafetyRegions";
+import ResetPassword from "./pages/ResetPassword";
 import { AuthProvider } from "./auth/AuthContext";
 import AdminDashboard from "./pages/AdminDashboard";
 import ContactBoard from "./pages/ContactBoard";
@@ -135,6 +136,7 @@ function App() {
                 }
               />
               <Route path="/forgot-password" element={<ForgotPassword />} />
+              <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/terms" element={<Terms />} />
               <Route path="/privacy" element={<Privacy />} />
               <Route

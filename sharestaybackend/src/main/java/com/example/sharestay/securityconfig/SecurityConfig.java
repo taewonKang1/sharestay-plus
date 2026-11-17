@@ -235,6 +235,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/reviews/room/*", "/api/hosts/*/stats").permitAll()
                         // 🔹 고객 문의 접수는 비회원도 가능
                         .requestMatchers(HttpMethod.POST, "/api/inquiries").permitAll()
+                        // 🔹 비밀번호 재설정 (메일 링크)
+                        .requestMatchers(HttpMethod.GET, "/api/password-reset/status").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/password-reset/request", "/api/password-reset/confirm").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/login", "/api/signup", "/api/auth/google").permitAll()
                         .requestMatchers("/login-success", "/oauth2/**").permitAll()

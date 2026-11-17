@@ -117,3 +117,13 @@ test("지역 안전도: 홈 TOP 3, 전국 표, 방 상세", async ({ page }) => 
   await page.goto(href!);
   await expect(page.getByText(/인구 1만 명당 5대 범죄 [\d,.]+건/)).toBeVisible();
 });
+
+test("비밀번호 찾기와 재설정 화면", async ({ page }) => {
+  await page.goto("/forgot-password");
+  await expect(page.getByRole("heading", { name: /비밀번호를 잊으셨나요\?|운영진에게 재설정 요청/ })).toBeVisible();
+  await page.goto("/reset-password");
+  await expect(page.getByText("링크가 올바르지 않습니다")).toBeVisible();
+  await page.goto("/reset-password?token=not-a-real-token");
+  await expect(page).toHaveURL(/\/reset-password$/); // 토큰은 주소창에서 지운다
+  await expect(page.getByText("새 비밀번호 설정")).toBeVisible();
+});
