@@ -1067,9 +1067,18 @@ export default function Rooms() {
                   </Grid>
                 )}
 
-                <Stack direction="row" justifyContent="center" spacing={1}>
+                <Stack
+                  component="nav"
+                  aria-label="페이지 이동"
+                  direction="row"
+                  justifyContent="center"
+                  flexWrap="wrap"
+                  useFlexGap
+                  gap={1}
+                >
                   <Button
                     variant="outlined"
+                    aria-label="이전 페이지 묶음"
                     onClick={() => setCurrentPage(Math.max(1, pageWindowStart - 1))}
                     sx={{ borderRadius: 999, minWidth: 44 }}
                     disabled={pageWindowStart === 1}
@@ -1081,7 +1090,8 @@ export default function Rooms() {
                       key={page}
                       variant={page === currentPage ? "contained" : "outlined"}
                       onClick={() => setCurrentPage(page)}
-                      sx={{ borderRadius: 999, minWidth: 44 }}
+                      aria-current={page === currentPage ? "page" : undefined}
+                      sx={{ borderRadius: 999, minWidth: { xs: 38, sm: 44 }, px: { xs: 1, sm: 2 } }}
                       disabled={page === currentPage}
                     >
                       {page}
@@ -1089,6 +1099,7 @@ export default function Rooms() {
                   ))}
                   <Button
                     variant="outlined"
+                    aria-label="다음 페이지 묶음"
                     onClick={() => setCurrentPage(Math.min(totalPages, pageWindowEnd + 1))}
                     sx={{ borderRadius: 999, minWidth: 44 }}
                     disabled={pageWindowEnd === totalPages}

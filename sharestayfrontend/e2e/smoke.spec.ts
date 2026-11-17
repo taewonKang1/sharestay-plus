@@ -84,3 +84,17 @@ test("공유 링크 미리보기에 방 정보가 들어간다", async ({ reques
   expect(html).toMatch(/<meta property="og:title" content="[^"]+\| ShareStay\+"/);
   expect(html).toMatch(/<meta property="og:description" content="월 [\d,]+원/);
 });
+
+test("모바일: 화면이 가로로 넘치지 않고 메뉴가 열린다", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "모바일 전용");
+  await openRooms(page);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "메뉴 열기" }).click();
+  const menu = page.getByRole("navigation", { name: "모바일 메뉴" });
+  await expect(menu.getByRole("link", { name: "지도로 찾기" })).toBeVisible();
+  await menu.getByRole("link", { name: "고객센터" }).click();
+  await expect(page).toHaveURL(/\/Contact$/i);
+});

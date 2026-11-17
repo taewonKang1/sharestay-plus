@@ -1,5 +1,22 @@
 ﻿// src/components/SiteHeader.tsx
-import { AppBar, Badge, Box, Button, IconButton, Stack, Toolbar, Tooltip, Typography } from "@mui/material";
+import {
+  AppBar,
+  Badge,
+  Box,
+  Button,
+  Divider,
+  Drawer,
+  IconButton,
+  List,
+  ListItemButton,
+  ListItemText,
+  Stack,
+  Toolbar,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import MenuIcon from "@mui/icons-material/Menu";
+import CloseIcon from "@mui/icons-material/Close";
 import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
 import { useEffect, useState } from "react";
 import { Link as RouterLink, useLocation } from "react-router-dom";
@@ -22,6 +39,14 @@ export default function SiteHeader(_: Props) {
 
   const location = useLocation();
   const [unread, setUnread] = useState(0);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // 페이지를 옮기면 모바일 메뉴를 닫는다
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [location.pathname]);
+
+  const isActive = (href: string) => location.pathname.toLowerCase().startsWith(href.toLowerCase());
 
   // 로그인 상태면 안 읽은 메시지 수를 주기적으로 확인한다
   useEffect(() => {
@@ -61,7 +86,7 @@ export default function SiteHeader(_: Props) {
         }}
       >
         <Toolbar sx={{ display: "flex", justifyContent: "space-between" }}>
-          <Box sx={{ flex: "0 0 auto", minWidth: 160 }}>
+          <Box sx={{ flex: "0 0 auto", minWidth: { xs: 0, md: 160 } }}>
             <Typography
               component={RouterLink}
               to="/"
@@ -78,9 +103,11 @@ export default function SiteHeader(_: Props) {
           </Box>
 
           <Box
+            component="nav"
+            aria-label="주요 메뉴"
             sx={{
               flex: "1 1 auto",
-              display: "flex",
+              display: { xs: "none", md: "flex" },
               justifyContent: "center",
             }}
           >
@@ -95,9 +122,10 @@ export default function SiteHeader(_: Props) {
                   key={link.href}
                   component={RouterLink}
                   to={link.href}
-                  color="inherit"
+                  color={isActive(link.href) ? "primary" : "inherit"}
+                  aria-current={isActive(link.href) ? "page" : undefined}
                   sx={{
-                    fontWeight: 500,
+                    fontWeight: isActive(link.href) ? 700 : 500,
                     px: { xs: 1.25, sm: 1.75, md: 2 },
                     minWidth: 72,
                     whiteSpace: "nowrap",
@@ -110,10 +138,29 @@ export default function SiteHeader(_: Props) {
             </Stack>
           </Box>
 
+          <Stack direction="row" alignItems="center" spacing={0.5} sx={{ display: { xs: "flex", md: "none" } }}>
+            {user && (
+              <IconButton component={RouterLink} to="/messages" color="inherit" aria-label="메시지">
+                <Badge color="error" badgeContent={unread} max={99}>
+                  <ChatBubbleOutlineIcon fontSize="small" />
+                </Badge>
+              </IconButton>
+            )}
+            <IconButton
+              edge="end"
+              color="inherit"
+              aria-label="메뉴 열기"
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen(true)}
+            >
+              <MenuIcon />
+            </IconButton>
+          </Stack>
+
           <Box
             sx={{
               flex: "0 0 auto",
-              display: "flex",
+              display: { xs: "none", md: "flex" },
               justifyContent: "flex-end",
               pr: 2,
             }}
@@ -180,6 +227,62 @@ export default function SiteHeader(_: Props) {
           </Box>
         </Toolbar>
       </AppBar>
+      <Drawer anchor="right" open={drawerOpen} onClose={() => setDrawerOpen(false)}>
+        <Box sx={{ width: 280 }} role="navigation" aria-label="모바일 메뉴">
+          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 2, py: 1.5 }}>
+            <Typography fontWeight={800}>
+              {user ? `${user.nickname ?? user.email ?? user.username}님` : "ShareStay+"}
+            </Typography>
+            <IconButton aria-label="메뉴 닫기" onClick={() => setDrawerOpen(false)}>
+              <CloseIcon />
+            </IconButton>
+          </Stack>
+          <Divider />
+          <List>
+            {allowedLinks.map((link) => (
+              <ListItemButton key={link.href} component={RouterLink} to={link.href} selected={isActive(link.href)}>
+                <ListItemText primary={link.label} />
+              </ListItemButton>
+            ))}
+            <ListItemButton component={RouterLink} to="/Contact" selected={isActive("/Contact")}>
+              <ListItemText primary="고객센터" />
+            </ListItemButton>
+          </List>
+          <Divider />
+          {user ? (
+            <List>
+              <ListItemButton component={RouterLink} to="/messages">
+                <ListItemText primary={unread > 0 ? `메시지 (${unread})` : "메시지"} />
+              </ListItemButton>
+              <ListItemButton component={RouterLink} to="/profile">
+                <ListItemText primary="프로필" />
+              </ListItemButton>
+              {roles.includes("ADMIN") && (
+                <ListItemButton component={RouterLink} to="/admin">
+                  <ListItemText primary="관리자" />
+                </ListItemButton>
+              )}
+              <ListItemButton
+                onClick={() => {
+                  setDrawerOpen(false);
+                  logout();
+                }}
+              >
+                <ListItemText primary="로그아웃" />
+              </ListItemButton>
+            </List>
+          ) : (
+            <Stack spacing={1} sx={{ p: 2 }}>
+              <Button component={RouterLink} to="/login" variant="outlined" fullWidth>
+                로그인
+              </Button>
+              <Button component={RouterLink} to="/signup" variant="contained" fullWidth>
+                회원가입
+              </Button>
+            </Stack>
+          )}
+        </Box>
+      </Drawer>
       <Toolbar />
     </>
   );
