@@ -29,6 +29,7 @@ public class RoomService {
     private final HostRepository hostRepository;
     private final FirebaseService firebaseService;
     private final FavoriteRepository favoriteRepository;
+    private final com.example.sharestay.safety.SafetyDataService safetyDataService;
     private final com.example.sharestay.repository.UserRepository userRepository;
     private final com.example.sharestay.repository.RoommateApplicationRepository applicationRepository;
     private final com.example.sharestay.repository.ChatMessageRepository chatMessageRepository;
@@ -114,7 +115,8 @@ public class RoomService {
                 hostUserId,
                 hostIntroduction,
                 hostNickname,
-                room.getHouseRules()
+                room.getHouseRules(),
+                safetyDataService.roomSafety(room.getAddress()).orElse(null)
         );
     }
 
@@ -347,7 +349,8 @@ public class RoomService {
                 //room.getShareLink() != null ? room.getShareLink().getLinkUrl() : null,
                 hostId,
                 hostUserId,
-                room.getHouseRules()
+                room.getHouseRules(),
+                safetyDataService.roomSafety(room.getAddress()).orElse(null)
         );
     }
 }

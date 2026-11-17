@@ -40,3 +40,6 @@ out/
 *.json
 application-local.*
 !gradle/wrapper/gradle-wrapper.properties
+
+# 공공데이터로 만든 지역 안전도 (비밀값 아님)
+!src/main/resources/safety/district_safety.json

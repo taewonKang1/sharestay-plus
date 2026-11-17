@@ -26,10 +26,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/useAuth";
 import { api } from "../lib/api";
-import type { ApiEnvelope, Roles } from "../auth/types";
+import type { Roles } from "../auth/types";
+import HomeSafetySection from "../components/Safety/HomeSafetySection";
 import type { RoomApiResponse, RoomSummary } from "../types/room";
 import { mapRoomFromApi } from "../types/room";
-import type { DistrictSafety } from "../types/statistic";
 
 const heroBackground =
   "https://firebasestorage.googleapis.com/v0/b/sharestay-4d2c6.firebasestorage.app/o/rooms%2Fnew-york-7577186_1280.jpg?alt=media&token=e16af7f6-5c8c-4045-bad7-681e46617c8c";
@@ -49,7 +49,7 @@ const featureHighlights = [
     icon: <SecurityOutlined fontSize="large" color="primary" />,
     title: "지역 안전도 분석",
     description:
-      "범죄율, CCTV 밀도, 치안 상태 등 공공데이터를 기반으로 정확한 지역 안전 정보를 제공합니다.",
+      "행정안전부 지역안전지수와 경찰청 범죄 통계 등 공공데이터로 동네별 안전도를 보여 드립니다.",
   },
   {
     icon: <LocationOn fontSize="large" color="primary" />,
@@ -131,9 +131,6 @@ export default function Home() {
   const [popularRooms, setPopularRooms] = useState<RoomSummary[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [roomsError, setRoomsError] = useState<string | null>(null);
-  const [safetyStats, setSafetyStats] = useState<DistrictSafety[]>([]);
-  const [safetyLoading, setSafetyLoading] = useState(false);
-  const [safetyError, setSafetyError] = useState<string | null>(null);
 
   const districtOptions = useMemo(
     () => (heroRegion ? provinceDistrictMap[heroRegion] ?? [] : []),
@@ -248,80 +245,8 @@ export default function Home() {
 
 
 
-  const fetchSafetyStats = async () => {
-    setSafetyLoading(true);
-    setSafetyError(null);
-    try {
-      const { data } = await api.get<ApiEnvelope<DistrictSafety[] | unknown[]>>(
-        "/statistics/safety",
-        { params: { limit: 3 } }
-      );
-      // 백엔드는 배열을 그대로 반환(봉투 형태도 호환)
-      const rawList = Array.isArray(data)
-        ? (data as unknown[])
-        : Array.isArray(data?.result)
-        ? data.result
-        : [];
-      const normalized = rawList.map((item) => {
-        const source = item as DistrictSafety & Record<string, unknown>;
-        const district =
-          (source.district as string) ??
-          (source.statisticType as string) ??
-          "알 수 없음";
-        const safetyScoreRaw = Number(source.safetyScore ?? source.value ?? 0);
-        const trustScoreRaw = Number(
-          source.trustScore ?? source.trust_score ?? NaN
-        );
-        const activityScoreRaw = Number(
-          source.activityScore ?? source.activity_score ?? NaN
-        );
-        const crimeRateValue =
-          source.crimeRate ?? source.crime_rate ?? undefined;
-        const cctvDensityValue =
-          source.cctvDensity ?? source.cctv_density ?? undefined;
-
-        return {
-          district,
-          safetyScore: Number.isNaN(safetyScoreRaw) ? 0 : safetyScoreRaw,
-          trustScore: Number.isNaN(trustScoreRaw) ? undefined : trustScoreRaw,
-          activityScore: Number.isNaN(activityScoreRaw)
-            ? undefined
-            : activityScoreRaw,
-          crimeRate:
-            typeof crimeRateValue === "number" ||
-            typeof crimeRateValue === "string"
-              ? crimeRateValue
-              : undefined,
-          cctvDensity:
-            typeof cctvDensityValue === "number" ||
-            typeof cctvDensityValue === "string"
-              ? cctvDensityValue
-              : undefined,
-          trend: typeof source.trend === "string" ? source.trend : undefined,
-          recordedAt:
-            typeof source.recordedAt === "string"
-              ? source.recordedAt
-              : typeof source.recorded_at === "string"
-              ? source.recorded_at
-              : undefined,
-        } satisfies DistrictSafety;
-      });
-      setSafetyStats(normalized);
-    } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "안전도 정보를 불러오지 못했습니다.";
-      setSafetyError(message);
-      setSafetyStats([]);
-    } finally {
-      setSafetyLoading(false);
-    }
-  };
-
   useEffect(() => {
     fetchRecommendedRooms();
-    fetchSafetyStats();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -738,176 +663,7 @@ export default function Home() {
             )}
           </Stack>
 
-          <Stack spacing={3}>
-            <Stack spacing={1.5} alignItems="center">
-              <Typography variant="h4" fontWeight={800}>
-                서울 주요 지역 안전도
-              </Typography>
-              <Typography
-                variant="body2"
-                color="text.secondary"
-                textAlign="center"
-                maxWidth={520}
-              >
-                실시간 데이터를 기반으로 한 지역별 안전도와 활동성 정보를
-                확인하세요.
-              </Typography>
-            </Stack>
-            {safetyError && (
-              <Typography color="error" textAlign="center" variant="body2">
-                {safetyError}
-              </Typography>
-            )}
-            {safetyLoading ? (
-              <Box
-                sx={{
-                  display: "grid",
-                  placeItems: "center",
-                  minHeight: 200,
-                }}
-              >
-                <CircularProgress />
-              </Box>
-            ) : safetyStats.length === 0 ? (
-              <Card
-                sx={{
-                  p: 3,
-                  borderRadius: 3,
-                  textAlign: "center",
-                  boxShadow: "0 12px 24px rgba(12,31,89,0.08)",
-                }}
-              >
-                <Typography color="text.secondary">
-                  안전도 데이터를 준비 중입니다. 곧 업데이트될 예정입니다.
-                </Typography>
-              </Card>
-            ) : (
-              <Grid container spacing={3}>
-                {safetyStats.map((district) => {
-                  const safetyScore =
-                    typeof district.safetyScore === "number"
-                      ? Math.round(district.safetyScore)
-                      : district.safetyScore;
-                  const trustScore =
-                    typeof district.trustScore === "number"
-                      ? Math.round(district.trustScore)
-                      : district.trustScore;
-                  const activityScore =
-                    typeof district.activityScore === "number"
-                      ? Math.round(district.activityScore)
-                      : district.activityScore;
-                  return (
-                    <Grid xs={12} md={4} key={district.district}>
-                      <Card
-                        sx={{
-                          borderRadius: 3,
-                          height: "100%",
-                          boxShadow: "0 18px 36px rgba(12, 31, 89, 0.08)",
-                        }}
-                      >
-                        <CardContent sx={{ p: 3, display: "grid", gap: 1.75 }}>
-                          <Stack
-                            direction="row"
-                            alignItems="center"
-                            justifyContent="space-between"
-                          >
-                            <Typography variant="h6" fontWeight={700}>
-                              {district.district}
-                            </Typography>
-                            <Chip
-                              label={`안전도 ${safetyScore ?? "-"}`}
-                              color="primary"
-                              size="small"
-                            />
-                          </Stack>
-                          <Divider />
-                          <Stack spacing={1}>
-                            <Typography variant="body2" color="text.secondary">
-                              신뢰도 지수:{" "}
-                              <Typography
-                                component="span"
-                                color="text.primary"
-                                fontWeight={600}
-                              >
-                                {trustScore ?? "-"}
-                              </Typography>
-                            </Typography>
-                            <Typography variant="body2" color="text.secondary">
-                              활동성 지수:{" "}
-                              <Typography
-                                component="span"
-                                color="text.primary"
-                                fontWeight={600}
-                              >
-                                {activityScore ?? "-"}
-                              </Typography>
-                            </Typography>
-                            {district.crimeRate && (
-                              <Typography
-                                variant="body2"
-                                color="text.secondary"
-                              >
-                                범죄 발생률:{" "}
-                                <Typography
-                                  component="span"
-                                  color="text.primary"
-                                  fontWeight={600}
-                                >
-                                  {district.crimeRate}
-                                </Typography>
-                              </Typography>
-                            )}
-                            {district.cctvDensity && (
-                              <Typography
-                                variant="body2"
-                                color="text.secondary"
-                              >
-                                CCTV 밀도:{" "}
-                                <Typography
-                                  component="span"
-                                  color="text.primary"
-                                  fontWeight={600}
-                                >
-                                  {district.cctvDensity}
-                                </Typography>
-                              </Typography>
-                            )}
-                            {district.trend && (
-                              <Typography
-                                variant="body2"
-                                color="text.secondary"
-                              >
-                                최근 추세:{" "}
-                                <Typography
-                                  component="span"
-                                  color="text.primary"
-                                  fontWeight={600}
-                                >
-                                  {district.trend}
-                                </Typography>
-                              </Typography>
-                            )}
-                          </Stack>
-                        </CardContent>
-                      </Card>
-                    </Grid>
-                  );
-                })}
-              </Grid>
-            )}
-
-            <Box textAlign="center">
-              <Button
-                variant="outlined"
-                sx={{ color: "#0c51ff", px: 4, borderRadius: 999 }}
-                startIcon={<LocationOn />}
-                component={RouterLink}
-                to="/safety-map"
-              >
-                전체 지역 안전도 지도 보기
-              </Button>
-            </Box>
-          </Stack>
+          <HomeSafetySection />
         </Stack>
       </Container>
 

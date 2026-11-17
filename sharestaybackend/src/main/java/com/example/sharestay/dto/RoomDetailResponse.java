@@ -37,4 +37,5 @@ public class RoomDetailResponse {
     private String hostIntroduction;
     private String hostNickname;
     private String houseRules;
+    private com.example.sharestay.safety.RoomSafety safety;
 }

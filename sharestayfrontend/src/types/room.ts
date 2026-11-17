@@ -1,3 +1,4 @@
+import type { RoomSafety } from "../lib/safety";
 ﻿const assetBaseUrl = (import.meta.env.VITE_BASE_URL ?? "").replace(/\/$/, "");
 
 export const resolveRoomImageUrl = (value?: string | null) => {
@@ -49,6 +50,7 @@ export interface RoomSummary {
   options?: string[] | string | null;
   images?: RoomImage[];
   shareLinkUrl?: string;
+  safety?: RoomSafety | null;
   hostIntroduction?: string;
   hostNickname?: string | null;
   houseRules?: string | null;
@@ -100,6 +102,7 @@ export interface RoomApiResponse {
   hostIntroduction?: string | null;
   hostNickname?: string | null;
   houseRules?: string | null;
+  safety?: RoomSafety | null;
 
   // ✅ 백엔드에서 좋아요 정보 내려줄 때 받을 용도
   isFavorite?: boolean;
@@ -132,6 +135,7 @@ export interface RoomDetailApiResponse {
   hostIntroduction?: string | null;
   hostNickname?: string | null;
   houseRules?: string | null;
+  safety?: RoomSafety | null;
 
   // ✅ 상세 API에도 옵션으로 붙을 수 있으니 같이 둠
   isFavorite?: boolean;
@@ -191,6 +195,8 @@ export const mapRoomFromApi = (
     options: "options" in room ? room.options : undefined,
     images: normalizedImages,
     shareLinkUrl,
+    safety: room.safety ?? undefined,
+    safetyScore: room.safety?.safetyScore,
     isFavorite: "isFavorite" in room ? room.isFavorite : undefined,
     favoriteId: "favoriteId" in room ? room.favoriteId ?? undefined : undefined,
 

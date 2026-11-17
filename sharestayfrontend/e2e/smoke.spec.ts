@@ -98,3 +98,22 @@ test("모바일: 화면이 가로로 넘치지 않고 메뉴가 열린다", asyn
   await menu.getByRole("link", { name: "고객센터" }).click();
   await expect(page).toHaveURL(/\/Contact$/i);
 });
+
+test("지역 안전도: 홈 TOP 3, 전국 표, 방 상세", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("서울 안전한 동네 TOP 3")).toBeVisible();
+  await page.getByRole("button", { name: "경기" }).click();
+  await expect(page.getByText("경기 안전한 동네 TOP 3")).toBeVisible();
+  await expect(page.getByText(/^출처: 행정안전부 지역안전지수/)).toBeVisible();
+
+  await page.goto("/safety-map");
+  const table = page.getByRole("table", { name: "지역 안전도 표" });
+  await expect(table.getByRole("row")).toHaveCount(18); // 머리줄 + 시도 17곳
+  await page.getByRole("button", { name: "서울", exact: true }).click();
+  await expect(table.getByRole("row")).toHaveCount(26); // 머리줄 + 서울 25개 구
+
+  await openRooms(page);
+  const href = await roomLinks(page).first().getAttribute("href");
+  await page.goto(href!);
+  await expect(page.getByText(/인구 1만 명당 5대 범죄 [\d,.]+건/)).toBeVisible();
+});

@@ -162,12 +162,30 @@ src/
 - [x] 접근성: 아이콘 버튼 라벨, 정렬·보기 전환 상태 표시
 - [x] E2E 테스트 도입 (Playwright, `npm run test:e2e`)
 - [x] 방 삭제·사진 교체 시 더 이상 쓰지 않는 사진 파일 정리
+- [x] 지역 안전도 공공데이터 연동: 행정안전부 지역안전지수 + 경찰청 범죄 통계 + 주민등록 인구 (홈, 방 카드·상세, `/safety-map`)
+- [x] Google 로그인 앱 게시 (프로덕션, 기본 범위만 사용해 심사 불필요)
 
 남은 항목
-- [ ] 지역 안전도 실데이터 연동 (공공데이터 출처 결정 필요, 현재 홈 화면 수치는 예시 값)
 - [ ] 비밀번호 재설정 메일 자동 발송 (메일 발송 서비스 결정 필요, 현재는 운영진 문의로 접수)
 - [ ] 실시간 메시지 (현재는 주기적으로 새 메시지를 불러오는 방식)
-- [ ] Google 로그인 앱 게시 (현재 테스트 모드)
+
+### 지역 안전도 데이터 갱신 (연 1회)
+
+행정안전부 지역안전지수는 매년 12~1월, 경찰청 범죄 통계는 매년 하반기에 새로 나옵니다.
+
+1. 원본 내려받기
+   - 지역안전지수: https://www.data.go.kr/data/15069240/fileData.do → 행정안전부 게시글의 `지역안전지수 산출 결과.hwpx`
+   - 범죄 통계: https://www.data.go.kr/data/3074462/fileData.do (CSV)
+   - 주민등록 인구: https://www.data.go.kr/data/3033254/fileData.do (CSV)
+2. 생성
+   ```bash
+   cd sharestaybackend
+   python3 scripts/safety/build_safety_data.py --index 산출결과.hwpx --crime 범죄.csv --population 인구.csv \
+       --index-year 2026 --crime-year 2026 --population-month 2027-10
+   ./gradlew test --tests '*SafetyDataServiceTest'
+   ```
+3. `src/main/resources/safety/district_safety.json` 변경분을 커밋하면 배포 때 반영됩니다.
+   행정구역 이름이 바뀌면 스크립트의 `UNIT_OF`, `NEW_NAMES`와 서비스의 `SIDO_ALIASES`를 함께 고칩니다.
 
 ### E2E 테스트 실행
 

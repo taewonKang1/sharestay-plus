@@ -23,6 +23,7 @@ import { mapRoomFromApi, resolveRoomImageUrl } from "../types/room";
 import fallbackImageSrc from "../img/no_img.jpg";
 import ShareIcon from "@mui/icons-material/Share";
 import ShareDialog from "../components/ShareDialog";
+import RoomSafetyCard from "../components/Safety/RoomSafetyCard";
 import { roomSharePayload } from "../lib/share";
 import SectionPaper from "../components/SectionPaper";
 import RoomLocationMap from "../components/Room/RoomLocationMap";
@@ -650,6 +651,10 @@ const isLiked = room
                     latitude={room.latitude}
                     longitude={room.longitude}
                   />
+                </SectionPaper>
+
+                <SectionPaper title="지역 안전도">
+                  <RoomSafetyCard safety={room.safety} />
                 </SectionPaper>
 
                 {mainDescription && (

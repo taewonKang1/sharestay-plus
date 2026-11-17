@@ -27,6 +27,7 @@ import type { Roles } from "../auth/types";
 const navLinks: { label: string; href: string; requireRoles?: Roles[] }[] = [
   { label: "방찾기", href: "/rooms" },
   { label: "지도로 찾기", href: "/RoomMap" },
+  { label: "지역 안전도", href: "/safety-map" },
   { label: "이용 가이드", href: "/guide" },
   { label: "룸 등록", href: "/list-room", requireRoles: ["HOST", "ADMIN"] },
 ];

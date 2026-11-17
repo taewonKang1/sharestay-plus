@@ -27,4 +27,5 @@ public class RoomResponse {
     private Long hostId;
     private Long hostUserId;
     private String houseRules;
+    private com.example.sharestay.safety.RoomSafety safety;
 }

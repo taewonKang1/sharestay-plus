@@ -30,6 +30,7 @@ import LifestyleSetup from "./pages/LifestyleSetup";
 import LoginSuccess from "./pages/LoginSuccess";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import RoomMap from "./pages/RoomMap";
+import SafetyRegions from "./pages/SafetyRegions";
 import { AuthProvider } from "./auth/AuthContext";
 import AdminDashboard from "./pages/AdminDashboard";
 import ContactBoard from "./pages/ContactBoard";
@@ -106,7 +107,7 @@ function App() {
                   </ProtectedRoute>
                 }
               />
-              <Route path="/safety-map" element={<RoomMap />} />
+              <Route path="/safety-map" element={<SafetyRegions />} />
               <Route
                 path="/list-room"
                 element={
