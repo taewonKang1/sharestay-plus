@@ -23,6 +23,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate, useParams } from "react-router-dom";
 import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
+import RoomImagePicker from "../components/RoomImagePicker";
 import FormTextField from "../components/FormTextField";
 import { api } from "../lib/api";
 import { useAuth } from "../auth/useAuth";
@@ -172,7 +173,8 @@ export default function EditRoom() {
   const [images, setImages] = useState<File[]>([]);
   const [selectedLifestyle, setSelectedLifestyle] = useState<string[]>([]);
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [existingImages, setExistingImages] = useState<string[]>([]);
+  const initialImagesRef = useRef<string[]>([]);
   const lastValuesRef = useRef<FormValues | null>(null);
   const initialLifestyleRef = useRef<string[]>([]);
   const initialFacilitiesRef = useRef<string[]>([]);
@@ -279,6 +281,12 @@ export default function EditRoom() {
         lastValuesRef.current = nextValues;
         reset(nextValues);
         setImages([]);
+        const urls =
+          data.images?.map((img) => img.imageUrl).filter((u): u is string => Boolean(u)) ??
+          data.imageUrls ??
+          [];
+        initialImagesRef.current = urls;
+        setExistingImages(urls);
       } catch (err) {
         const message =
           err instanceof Error
@@ -300,18 +308,11 @@ export default function EditRoom() {
       reset(lastValuesRef.current);
     }
     setImages([]);
+    setExistingImages([...initialImagesRef.current]);
     setSelectedLifestyle([...initialLifestyleRef.current]);
     setSelectedFacilities([...initialFacilitiesRef.current]);
   };
 
-  const handleImagePick = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleImagesChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []).slice(0, 6);
-    setImages(files);
-  };
 
   const handleDeleteRoom = async () => {
     if (!roomId) return;
@@ -432,8 +433,14 @@ export default function EditRoom() {
 
       await api.put(`/rooms/${roomId}`, payload);
 
-      if (images.length > 0) {
+      const imagesChanged =
+        images.length > 0 ||
+        existingImages.length !== initialImagesRef.current.length ||
+        existingImages.some((u, i) => u !== initialImagesRef.current[i]);
+      if (imagesChanged) {
         const formData = new FormData();
+        formData.append("mode", "merge");
+        existingImages.forEach((url) => formData.append("keep", url));
         images.forEach((file) => formData.append("files", file));
         await api.post(`/rooms/${roomId}/images`, formData, {
           headers: { "Content-Type": "multipart/form-data" },
@@ -724,31 +731,12 @@ export default function EditRoom() {
                 />
 
                 <SectionTitle title="이미지 업로드" />
-                <Stack spacing={2}>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    style={{ display: "none" }}
-                    ref={fileInputRef}
-                    onChange={handleImagesChange}
-                  />
-                  <Button variant="outlined" onClick={handleImagePick}>
-                    이미지 선택 ({images.length}/6)
-                  </Button>
-                  {images.length > 0 && (
-                    <Stack spacing={0.5}>
-                      {images.map((file) => (
-                        <Typography variant="caption" key={file.name}>
-                          {file.name}
-                        </Typography>
-                      ))}
-                    </Stack>
-                  )}
-                  <Typography variant="caption" color="text.secondary">
-                    최대 6장까지 업로드할 수 있습니다. (JPG, PNG)
-                  </Typography>
-                </Stack>
+                <RoomImagePicker
+                  files={images}
+                  onFilesChange={setImages}
+                  existing={existingImages}
+                  onExistingChange={setExistingImages}
+                />
 
                 <Stack
                   direction={{ xs: "column", sm: "row" }}

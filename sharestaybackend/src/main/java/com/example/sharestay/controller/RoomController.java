@@ -94,14 +94,21 @@ public class RoomController {
     @PostMapping(value = "/{roomId}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Void> updateRoomImages(
             @PathVariable Long roomId,
-            @RequestParam(required = false, name = "files") List<MultipartFile> files
+            @RequestParam(required = false, name = "files") List<MultipartFile> files,
+            @RequestParam(required = false, name = "keep") List<String> keep,
+            @RequestParam(required = false, name = "mode") String mode
     ) {
-        // 이미지 선택 안 하고 저장 눌렀을 때 500에러 안 나게 그냥 OK 리턴
+        // mode=merge: keep에 적힌 기존 사진은 남기고 새 사진을 뒤에 붙인다 (keep이 비면 기존 사진 모두 삭제)
+        if ("merge".equals(mode)) {
+            roomService.updateRoomImages(roomId, files, keep == null ? List.of() : keep);
+            return ResponseEntity.ok().build();
+        }
+        // 예전 방식: 새 사진으로 전부 교체. 사진을 고르지 않았으면 그대로 둔다
         if (files == null || files.isEmpty()) {
             return ResponseEntity.ok().build();
         }
 
-        roomService.updateRoomImages(roomId, files);
+        roomService.updateRoomImages(roomId, files, null);
         return ResponseEntity.ok().build();
     }
 

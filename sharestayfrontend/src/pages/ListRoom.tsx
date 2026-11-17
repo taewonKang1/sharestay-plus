@@ -18,11 +18,12 @@ import { HomeWork, LocationOn, PeopleAlt } from "@mui/icons-material";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState, useRef } from "react";
+import { useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { useNavigate } from "react-router-dom";
 import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
+import RoomImagePicker from "../components/RoomImagePicker";
 import FormTextField from "../components/FormTextField";
 import { api } from "../lib/api";
 import { useAuth } from "../auth/useAuth";
@@ -205,7 +206,6 @@ export default function ListRoom() {
   const [selectedLifestyle, setSelectedLifestyle] = useState<string[]>([]);
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
   const [images, setImages] = useState<File[]>([]);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const toggleSelection = (
     value: string,
@@ -216,15 +216,6 @@ export default function ListRoom() {
         ? prev.filter((item) => item !== value)
         : [...prev, value]
     );
-
-  const handleImagePick = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleImagesChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []).slice(0, 6);
-    setImages(files);
-  };
 
   const handleReset = () => {
     reset();
@@ -599,33 +590,7 @@ export default function ListRoom() {
               </SectionPaper>
 
               <SectionPaper title="사진 업로드">
-                <Stack spacing={2}>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    style={{ display: "none" }}
-                    ref={fileInputRef}
-                    onChange={handleImagesChange}
-                  />
-                  <Button variant="outlined" onClick={handleImagePick}>
-                    사진 추가 ({images.length}/6)
-                  </Button>
-
-                  {images.length > 0 && (
-                    <Stack spacing={0.5}>
-                      {images.map((file) => (
-                        <Typography variant="caption" key={file.name}>
-                          {file.name}
-                        </Typography>
-                      ))}
-                    </Stack>
-                  )}
-
-                  <Typography variant="caption" color="text.secondary">
-                    최대 6장까지 업로드 가능합니다. (JPG, PNG 형식)
-                  </Typography>
-                </Stack>
+                <RoomImagePicker files={images} onFilesChange={setImages} />
               </SectionPaper>
 
               <Paper

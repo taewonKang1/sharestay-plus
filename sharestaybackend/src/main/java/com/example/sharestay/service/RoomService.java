@@ -125,12 +125,15 @@ public class RoomService {
 
     // RoomService 안에 추가 ⭐
     // 이미지 수정때문에 이미지 저장 공통 메서드 추가
+    private static final int MAX_ROOM_IMAGES = 10;
+
     private void saveRoomImages(Room room, List<MultipartFile> files) {
         if (files == null || files.isEmpty()) {
             return; // 업로드할 이미지가 없으면 아무 것도 안 함
         }
 
         for (MultipartFile file : files) {
+            if (file == null || file.isEmpty()) continue;
             // 1) Firebase에 파일 업로드하고 URL 받기
             String imageUrl = firebaseService.uploadFile(file);
 
@@ -151,6 +154,9 @@ public class RoomService {
     @Transactional
     public RoomResponse createRoom(RoomRequest request, List<MultipartFile> files) {
         roomListCache.invalidate();
+        if (files != null && files.stream().filter(f -> f != null && !f.isEmpty()).count() > MAX_ROOM_IMAGES) {
+            throw new IllegalArgumentException("사진은 최대 " + MAX_ROOM_IMAGES + "장까지 등록할 수 있습니다.");
+        }
         Host host = resolveHost(request.getHostId());
 
         Room room = request.toEntity(host);
@@ -192,19 +198,31 @@ public class RoomService {
 
     // 이미지 수정용(위에 만든 공통 메서드 활용)
     @Transactional
-    public void updateRoomImages(Long roomId, List<MultipartFile> files) {
+    public void updateRoomImages(Long roomId, List<MultipartFile> files, List<String> keepUrls) {
         roomListCache.invalidate();
         Room room = roomRepository.findById(roomId)
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다."));
         assertCanModify(room);
 
-        // 1) 기존 이미지 모두 삭제 (DB 기준)
         List<String> oldUrls = imageUrlsOf(room);
+        // 남길 사진: 이 방에 실제로 있던 사진만, 순서는 요청한 순서대로 (keepUrls가 null이면 모두 교체)
+        List<String> kept = keepUrls == null ? List.of()
+                : keepUrls.stream().filter(oldUrls::contains).distinct().toList();
+        int newCount = files == null ? 0 : (int) files.stream().filter(f -> f != null && !f.isEmpty()).count();
+        if (kept.size() + newCount > MAX_ROOM_IMAGES) {
+            throw new IllegalArgumentException("사진은 최대 " + MAX_ROOM_IMAGES + "장까지 등록할 수 있습니다.");
+        }
+
+        // 1) 기존 이미지 행 삭제 후, 남길 사진을 순서대로 다시 넣는다
         roomImageRepository.deleteAllByRoomId(roomId);
         room.getRoomImages().clear();  // JPA 엔티티의 컬렉션 내역도 같이 비워줌(1차 캐시 상태 정리)
+        for (String url : kept) {
+            room.getRoomImages().add(new RoomImage(room, url));
+        }
 
         // 2) 새 이미지들 저장 (공통 메서드 활용)
         saveRoomImages(room, files);
+        if (newCount == 0) roomRepository.save(room);
 
         // 3) 더 이상 쓰지 않는 예전 사진 파일 정리
         roomImageRepository.flush();
