@@ -26,4 +26,5 @@ public class RoomResponse {
     //private String shareLinkUrl;
     private Long hostId;
     private Long hostUserId;
+    private String houseRules;
 }

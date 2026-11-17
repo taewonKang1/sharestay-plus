@@ -33,41 +33,45 @@ import type {
 
 
 const roomSchema = z.object({
-  title: z.string().min(1, "Please enter a title."),
+  title: z.string().min(1, "제목을 입력해주세요."),
   rentPrice: z
     .string()
-    .min(1, "Please enter a monthly rent amount.")
-    .refine((value) => !Number.isNaN(Number(value)), "Rent must be a number."),
+    .min(1, "월세를 입력해주세요.")
+    .refine((value) => !Number.isNaN(Number(value)), "월세는 숫자로 입력해주세요."),
     deposit: z
     .string()
-    .min(1, "Please enter a deposit.")
-    .refine((value) => !Number.isNaN(Number(value)), "Deposit must be a number."),
-  type: z.string().min(1, "Please select a room type."),
+    .min(1, "보증금을 입력해주세요.")
+    .refine((value) => !Number.isNaN(Number(value)), "보증금은 숫자로 입력해주세요."),
+  type: z.string().min(1, "방 유형을 선택해주세요."),
   availabilityStatus: z
     .string()
-    .min(1, "Please select an availability status."),
-  address: z.string().min(1, "Please enter an address."),
+    .min(1, "입주 가능 상태를 선택해주세요."),
+  address: z.string().min(1, "주소를 입력해주세요."),
   latitude: z
     .string()
     .optional()
     .refine(
       (value) => !value || !Number.isNaN(Number(value)),
-      "Latitude must be a number."
+      "위도는 숫자로 입력해주세요."
     ),
   longitude: z
     .string()
     .optional()
     .refine(
       (value) => !value || !Number.isNaN(Number(value)),
-      "Longitude must be a number."
+      "경도는 숫자로 입력해주세요."
     ),
   preferredGender: z.string().optional(),
   preferredAge: z.string().optional(),
   totalMembers: z.string().optional(),
   description: z
     .string()
-    .min(10, "Description must be at least 10 characters.")
-    .max(1000, "Description must be 1000 characters or less."),
+    .min(10, "상세 설명을 10자 이상 작성해주세요.")
+    .max(1000, "상세 설명은 1000자 이하로 작성해주세요."),
+  houseRules: z
+    .string()
+    .max(2000, "생활 규칙은 2000자 이하로 작성해주세요.")
+    .optional(),
 });
 
 type FormValues = z.infer<typeof roomSchema>;
@@ -192,6 +196,7 @@ export default function EditRoom() {
       preferredAge: "",
       totalMembers: "",
       description: "",
+      houseRules: "",
     },
   });
 
@@ -226,7 +231,7 @@ export default function EditRoom() {
 
   useEffect(() => {
     if (!roomId) {
-      setError("Room not found.");
+      setError("방을 찾을 수 없습니다.");
       setIsLoading(false);
       return;
     }
@@ -263,6 +268,7 @@ export default function EditRoom() {
           totalMembers:
             data.totalMembers != null ? String(data.totalMembers) : "",
           description: data.description ?? "",
+          houseRules: data.houseRules ?? "",
         };
 
         setSelectedLifestyle(toArray(data.lifestyle));
@@ -276,7 +282,7 @@ export default function EditRoom() {
         const message =
           err instanceof Error
             ? err.message
-            : "Failed to load room information.";
+            : "방 정보를 불러오지 못했습니다.";
         setError(message);
       } finally {
         setIsLoading(false);
@@ -309,19 +315,19 @@ export default function EditRoom() {
   const handleDeleteRoom = async () => {
     if (!roomId) return;
     if (!canManageRoom) {
-      alert("You do not have permission to delete this room.");
+      alert("이 방을 삭제할 권한이 없습니다.");
       return;
     }
     if (
       !window.confirm(
-        "Are you sure you want to delete this room? This action cannot be undone."
+        "이 방을 삭제할까요? 삭제하면 되돌릴 수 없습니다."
       )
     ) {
       return;
     }
     try {
       await api.delete(`/rooms/${roomId}`);
-      alert("Room deleted.");
+      alert("방이 삭제되었습니다.");
       navigate("/rooms", { replace: true });
     } catch (err) {
       const message =
@@ -335,7 +341,7 @@ export default function EditRoom() {
   const onSubmit = async (values: FormValues) => {
     if (!roomId || !roomHostId) return;
     if (!canManageRoom) {
-      alert("You do not have permission to update this room.");
+      alert("이 방을 수정할 권한이 없습니다.");
       return;
     }
 
@@ -419,6 +425,7 @@ export default function EditRoom() {
         totalMembers: totalMembersValue,
         options,
         lifestyle,
+        houseRules: values.houseRules?.trim() || null,
       };
 
       await api.put(`/rooms/${roomId}`, payload);
@@ -702,6 +709,16 @@ export default function EditRoom() {
                   placeholder="방 구조, 주변 환경, 생활 규칙 등을 자세히 작성해주세요."
                   multiline
                   minRows={6}
+                />
+
+                <SectionTitle title="생활 규칙" />
+                <FormTextField
+                  name="houseRules"
+                  control={control}
+                  label="생활 규칙 (선택)"
+                  placeholder={"한 줄에 하나씩 적어주세요.\n예: 밤 11시 이후에는 조용히\n실내 흡연 금지"}
+                  multiline
+                  minRows={4}
                 />
 
                 <SectionTitle title="이미지 업로드" />

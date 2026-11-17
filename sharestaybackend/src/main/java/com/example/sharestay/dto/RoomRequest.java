@@ -34,6 +34,16 @@ public class RoomRequest {   // 방 등록, 수정 할 때 필요함
     // 생활 패턴: 0개 이상 선택 가능
     private List<String> lifestyle;
 
+    // 생활 규칙 (자유 입력)
+    private String houseRules;
+
+    public String cleanHouseRules() {
+        if (houseRules == null || houseRules.isBlank()) return null;
+        String v = houseRules.trim();
+        if (v.length() > 2000) throw new IllegalArgumentException("생활 규칙은 2000자 이내로 입력해 주세요.");
+        return v;
+    }
+
     // 편의 메서드 (null 방지용)
     public List<String> safeOptions() {
         return options == null ? List.of() : options;
@@ -70,6 +80,7 @@ public class RoomRequest {   // 방 등록, 수정 할 때 필요함
         room.setPreferredGender(this.preferredGender);
         room.setPreferredAge(this.preferredAge);
         room.setTotalMembers(this.totalMembers);
+        room.setHouseRules(cleanHouseRules());
         return room;
     }
     //    private List<MultipartFile> images; // 여러 이미지 업로드 가능

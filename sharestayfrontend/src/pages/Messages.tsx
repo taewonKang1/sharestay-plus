@@ -1,0 +1,375 @@
+// src/pages/Messages.tsx
+// 방 문의 1:1 메시지함 (게스트 ↔ 호스트)
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Box,
+  Button,
+  CircularProgress,
+  Container,
+  Divider,
+  IconButton,
+  List,
+  ListItemButton,
+  ListItemAvatar,
+  ListItemText,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from "@mui/material";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import SendIcon from "@mui/icons-material/Send";
+import HomeWorkOutlinedIcon from "@mui/icons-material/HomeWorkOutlined";
+import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
+import SiteHeader from "../components/SiteHeader";
+import SiteFooter from "../components/SiteFooter";
+import {
+  apiErrorMessage,
+  fetchConversations,
+  fetchMessages,
+  formatDateTime,
+  formatRelative,
+  sendMessage,
+  type ChatMessage,
+  type Conversation,
+} from "../lib/community";
+
+const LIST_POLL_MS = 15000;
+const THREAD_POLL_MS = 5000;
+
+export default function Messages() {
+  const { conversationId } = useParams<{ conversationId?: string }>();
+  const activeId = conversationId ? Number(conversationId) : null;
+  const navigate = useNavigate();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("md"));
+
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [threadLoading, setThreadLoading] = useState(false);
+  const [threadError, setThreadError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const lastCountRef = useRef(0);
+
+  const active = useMemo(
+    () => conversations.find((c) => c.id === activeId) ?? null,
+    [conversations, activeId]
+  );
+
+  const loadList = useCallback(async (silent = false) => {
+    if (!silent) setListLoading(true);
+    try {
+      setConversations(await fetchConversations());
+      setListError(null);
+    } catch (err) {
+      if (!silent) setListError(apiErrorMessage(err, "대화 목록을 불러오지 못했습니다."));
+    } finally {
+      if (!silent) setListLoading(false);
+    }
+  }, []);
+
+  const loadThread = useCallback(
+    async (silent = false) => {
+      if (!activeId) return;
+      if (!silent) setThreadLoading(true);
+      try {
+        const data = await fetchMessages(activeId);
+        setMessages(data);
+        setThreadError(null);
+        // 읽음 처리 후 목록의 안 읽음 수도 맞춘다
+        setConversations((prev) =>
+          prev.map((c) => (c.id === activeId ? { ...c, unreadCount: 0 } : c))
+        );
+      } catch (err) {
+        if (!silent) setThreadError(apiErrorMessage(err, "메시지를 불러오지 못했습니다."));
+      } finally {
+        if (!silent) setThreadLoading(false);
+      }
+    },
+    [activeId]
+  );
+
+  useEffect(() => {
+    loadList();
+    const timer = window.setInterval(() => loadList(true), LIST_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [loadList]);
+
+  useEffect(() => {
+    setMessages([]);
+    lastCountRef.current = 0;
+    if (!activeId) return;
+    loadThread();
+    const timer = window.setInterval(() => loadThread(true), THREAD_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [activeId, loadThread]);
+
+  // 새 메시지가 오면 맨 아래로 스크롤
+  useEffect(() => {
+    if (messages.length !== lastCountRef.current) {
+      lastCountRef.current = messages.length;
+      bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [messages]);
+
+  const handleSend = async () => {
+    const content = draft.trim();
+    if (!activeId || !content || sending) return;
+    setSending(true);
+    try {
+      const msg = await sendMessage(activeId, content);
+      setMessages((prev) => [...prev, msg]);
+      setDraft("");
+      setConversations((prev) =>
+        [...prev]
+          .map((c) =>
+            c.id === activeId
+              ? { ...c, lastMessagePreview: content, lastMessageAt: msg.createdAt }
+              : c
+          )
+          .sort(
+            (a, b) =>
+              new Date(b.lastMessageAt ?? b.createdAt).getTime() -
+              new Date(a.lastMessageAt ?? a.createdAt).getTime()
+          )
+      );
+    } catch (err) {
+      alert(apiErrorMessage(err, "메시지를 보내지 못했습니다."));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const showList = !isMobile || !activeId;
+  const showThread = !isMobile || Boolean(activeId);
+
+  return (
+    <Box sx={{ bgcolor: "#f4f6fb", minHeight: "100vh" }}>
+      <SiteHeader activePath="/messages" />
+      <Container maxWidth="lg" sx={{ py: { xs: 3, md: 6 } }}>
+        <Typography variant="h4" fontWeight={800} sx={{ mb: 1 }}>
+          메시지
+        </Typography>
+        <Typography color="text.secondary" sx={{ mb: 3 }}>
+          방 문의와 룸메이트 대화를 한곳에서 확인하세요.
+        </Typography>
+
+        <Paper
+          sx={{
+            borderRadius: 4,
+            overflow: "hidden",
+            display: "flex",
+            height: { xs: "calc(100vh - 220px)", md: 640 },
+            minHeight: 480,
+            boxShadow: "0 24px 48px rgba(15, 40, 105, 0.08)",
+          }}
+        >
+          {showList && (
+            <Box
+              sx={{
+                width: { xs: "100%", md: 340 },
+                borderRight: { md: "1px solid" },
+                borderColor: { md: "divider" },
+                overflowY: "auto",
+                flexShrink: 0,
+              }}
+            >
+              {listLoading ? (
+                <Stack alignItems="center" py={6}>
+                  <CircularProgress size={28} />
+                </Stack>
+              ) : listError ? (
+                <Alert severity="error" sx={{ m: 2 }}>
+                  {listError}
+                </Alert>
+              ) : conversations.length === 0 ? (
+                <Stack alignItems="center" spacing={1.5} py={8} px={3} textAlign="center">
+                  <ChatBubbleOutlineIcon color="disabled" sx={{ fontSize: 48 }} />
+                  <Typography fontWeight={700}>아직 대화가 없습니다</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    방 상세 페이지에서 &lsquo;문의하기&rsquo;를 누르면 호스트와 대화를 시작할 수 있어요.
+                  </Typography>
+                  <Button component={RouterLink} to="/rooms" variant="outlined" sx={{ borderRadius: 999 }}>
+                    방 둘러보기
+                  </Button>
+                </Stack>
+              ) : (
+                <List disablePadding>
+                  {conversations.map((c) => (
+                    <ListItemButton
+                      key={c.id}
+                      selected={c.id === activeId}
+                      onClick={() => navigate(`/messages/${c.id}`)}
+                      sx={{ py: 1.5, alignItems: "flex-start" }}
+                    >
+                      <ListItemAvatar>
+                        <Badge color="error" badgeContent={c.unreadCount} max={99}>
+                          <Avatar sx={{ bgcolor: c.iAmHost ? "secondary.main" : "primary.main" }}>
+                            {c.counterpartNickname?.slice(0, 1) ?? "?"}
+                          </Avatar>
+                        </Badge>
+                      </ListItemAvatar>
+                      <ListItemText
+                        primary={
+                          <Stack direction="row" justifyContent="space-between" spacing={1}>
+                            <Typography fontWeight={c.unreadCount ? 800 : 600} noWrap>
+                              {c.counterpartNickname}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" flexShrink={0}>
+                              {formatRelative(c.lastMessageAt ?? c.createdAt)}
+                            </Typography>
+                          </Stack>
+                        }
+                        secondary={
+                          <>
+                            <Typography component="span" variant="caption" color="primary" display="block" noWrap>
+                              {c.iAmHost ? "내 방 문의 · " : ""}
+                              {c.roomTitle}
+                            </Typography>
+                            <Typography component="span" variant="body2" color="text.secondary" display="block" noWrap>
+                              {c.lastMessagePreview ?? "대화를 시작해 보세요."}
+                            </Typography>
+                          </>
+                        }
+                      />
+                    </ListItemButton>
+                  ))}
+                </List>
+              )}
+            </Box>
+          )}
+
+          {showThread && (
+            <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+              {!activeId ? (
+                <Stack flex={1} alignItems="center" justifyContent="center" spacing={1} color="text.secondary">
+                  <ChatBubbleOutlineIcon sx={{ fontSize: 56 }} color="disabled" />
+                  <Typography>왼쪽에서 대화를 선택하세요.</Typography>
+                </Stack>
+              ) : (
+                <>
+                  <Stack
+                    direction="row"
+                    alignItems="center"
+                    spacing={1.5}
+                    sx={{ px: 2, py: 1.5, borderBottom: "1px solid", borderColor: "divider" }}
+                  >
+                    {isMobile && (
+                      <IconButton onClick={() => navigate("/messages")} aria-label="목록으로">
+                        <ArrowBackIcon />
+                      </IconButton>
+                    )}
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Typography fontWeight={800} noWrap>
+                        {active?.counterpartNickname ?? "대화"}
+                      </Typography>
+                      {active && (
+                        <Typography variant="caption" color="text.secondary" noWrap display="block">
+                          {active.iAmHost ? "내 방에 온 문의" : "호스트와의 대화"} · {active.roomTitle}
+                        </Typography>
+                      )}
+                    </Box>
+                    {active && (
+                      <Button
+                        size="small"
+                        startIcon={<HomeWorkOutlinedIcon />}
+                        component={RouterLink}
+                        to={`/rooms/${active.roomId}`}
+                      >
+                        방 보기
+                      </Button>
+                    )}
+                  </Stack>
+
+                  <Box sx={{ flex: 1, overflowY: "auto", px: { xs: 1.5, md: 3 }, py: 2, bgcolor: "#f8faff" }}>
+                    {threadLoading ? (
+                      <Stack alignItems="center" py={6}>
+                        <CircularProgress size={28} />
+                      </Stack>
+                    ) : threadError ? (
+                      <Alert severity="error">{threadError}</Alert>
+                    ) : messages.length === 0 ? (
+                      <Typography color="text.secondary" textAlign="center" py={6}>
+                        첫 메시지를 보내 보세요.
+                      </Typography>
+                    ) : (
+                      <Stack spacing={1.25}>
+                        {messages.map((m) => (
+                          <Stack key={m.id} alignItems={m.mine ? "flex-end" : "flex-start"}>
+                            <Box
+                              sx={{
+                                maxWidth: "78%",
+                                px: 1.75,
+                                py: 1.1,
+                                borderRadius: 3,
+                                borderTopRightRadius: m.mine ? 6 : undefined,
+                                borderTopLeftRadius: m.mine ? undefined : 6,
+                                bgcolor: m.mine ? "primary.main" : "#fff",
+                                color: m.mine ? "primary.contrastText" : "text.primary",
+                                boxShadow: m.mine ? "none" : "0 2px 8px rgba(15,40,105,0.08)",
+                                whiteSpace: "pre-wrap",
+                                wordBreak: "break-word",
+                              }}
+                            >
+                              {m.content}
+                            </Box>
+                            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.25, px: 0.5 }}>
+                              {formatDateTime(m.createdAt)}
+                              {m.mine && (m.readAt ? " · 읽음" : "")}
+                            </Typography>
+                          </Stack>
+                        ))}
+                        <div ref={bottomRef} />
+                      </Stack>
+                    )}
+                  </Box>
+
+                  <Divider />
+                  <Stack direction="row" spacing={1} sx={{ p: 1.5 }} alignItems="flex-end">
+                    <TextField
+                      fullWidth
+                      multiline
+                      maxRows={4}
+                      size="small"
+                      placeholder="메시지를 입력하세요 (Enter 전송, Shift+Enter 줄바꿈)"
+                      value={draft}
+                      inputProps={{ maxLength: 1000 }}
+                      onChange={(e) => setDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          handleSend();
+                        }
+                      }}
+                    />
+                    <Button
+                      variant="contained"
+                      onClick={handleSend}
+                      disabled={!draft.trim() || sending}
+                      sx={{ borderRadius: 999, minWidth: 0, px: 2.5, py: 1 }}
+                      aria-label="보내기"
+                    >
+                      {sending ? <CircularProgress size={20} color="inherit" /> : <SendIcon fontSize="small" />}
+                    </Button>
+                  </Stack>
+                </>
+              )}
+            </Box>
+          )}
+        </Paper>
+      </Container>
+      <SiteFooter />
+    </Box>
+  );
+}

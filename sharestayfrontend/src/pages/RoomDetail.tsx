@@ -25,6 +25,12 @@ import ShareIcon from "@mui/icons-material/Share";
 import SectionPaper from "../components/SectionPaper";
 import RoomLocationMap from "../components/Room/RoomLocationMap";
 import FavoriteButton from "../components/FavoriteButton";
+import {
+  HostStatsRow,
+  HouseRulesList,
+  RoomContactActions,
+  RoomReviewsSection,
+} from "../components/Room/RoomInteractions";
 import { useAuth } from "../auth/useAuth";
 import { fetchFavoriteRooms, toggleFavoriteRoom } from "../lib/favorites";
 import { Avatar } from "@mui/material";
@@ -690,13 +696,18 @@ const isLiked = room
         호스트 소개가 아직 등록되지 않았습니다.
       </Typography>
     )}
+    <HostStatsRow hostUserId={room.hostUserId} />
   </Stack>
 </SectionPaper>
 
 
 
                 <SectionPaper title="생활 규칙">
-                  들어갈 예정입니다.
+                  <HouseRulesList rules={room.houseRules} />
+                </SectionPaper>
+
+                <SectionPaper title="입주 후기">
+                  <RoomReviewsSection roomId={room.roomId} />
                 </SectionPaper>
 
                 
@@ -802,21 +813,11 @@ const isLiked = room
 
                   {/* 버튼들 */}
                   <Stack spacing={1.5}>
-                    <Button
-                      fullWidth
-                      variant="contained"
-                      sx={{ borderRadius: 999, py: 1.2 }}
-                    >
-                      룸메이트에게 연락하기
-                    </Button>
-
-                    <Button
-                      fullWidth
-                      variant="outlined"
-                      sx={{ borderRadius: 999, py: 1.2 }}
-                    >
-                      문의하기
-                    </Button>
+                    <RoomContactActions
+                      roomId={room.roomId}
+                      roomTitle={room.title}
+                      hostUserId={room.hostUserId}
+                    />
 
                     {/* <Button
                       fullWidth

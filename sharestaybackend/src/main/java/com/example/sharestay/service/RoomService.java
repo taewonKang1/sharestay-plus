@@ -29,6 +29,10 @@ public class RoomService {
     private final FirebaseService firebaseService;
     private final FavoriteRepository favoriteRepository;
     private final com.example.sharestay.repository.UserRepository userRepository;
+    private final com.example.sharestay.repository.RoommateApplicationRepository applicationRepository;
+    private final com.example.sharestay.repository.ChatMessageRepository chatMessageRepository;
+    private final com.example.sharestay.repository.ConversationRepository conversationRepository;
+    private final com.example.sharestay.repository.RoomReviewRepository reviewRepository;
 
     /** 방 소유 호스트 본인 또는 관리자만 수정/삭제 가능 */
     private void assertCanModify(Room room) {
@@ -108,7 +112,8 @@ public class RoomService {
                 hostId,
                 hostUserId,
                 hostIntroduction,
-                hostNickname
+                hostNickname,
+                room.getHouseRules()
         );
     }
 
@@ -218,6 +223,11 @@ public class RoomService {
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다."));
         assertCanModify(room);
         favoriteRepository.deleteAllByRoomId(roomId);
+        // 방에 딸린 신청·문의 대화·후기도 함께 정리 (메시지 → 대화 순서)
+        applicationRepository.deleteAllByRoomId(roomId);
+        chatMessageRepository.deleteAllByRoomId(roomId);
+        conversationRepository.deleteAllByRoomId(roomId);
+        reviewRepository.deleteAllByRoomId(roomId);
 
 
         roomRepository.delete(room);
@@ -286,7 +296,8 @@ public class RoomService {
                 imageUrls,
                 //room.getShareLink() != null ? room.getShareLink().getLinkUrl() : null,
                 hostId,
-                hostUserId
+                hostUserId,
+                room.getHouseRules()
         );
     }
 }

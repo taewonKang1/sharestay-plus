@@ -34,6 +34,9 @@ import { AuthProvider } from "./auth/AuthContext";
 import AdminDashboard from "./pages/AdminDashboard";
 import ContactBoard from "./pages/ContactBoard";
 import Contact from "./pages/Contact";
+import Messages from "./pages/Messages";
+import About from "./pages/About";
+import NotFound from "./pages/NotFound";
 
 const theme = createTheme({
   palette: {
@@ -85,6 +88,25 @@ function App() {
               <Route path="/RoomMap" element={<RoomMap />} />
               <Route path="/Contact" element={<ContactBoard />} />
               <Route path="/Contact/inquiry" element={<Contact />} />
+              <Route path="/faq" element={<ContactBoard />} />
+              <Route path="/about" element={<About />} />
+              <Route
+                path="/messages"
+                element={
+                  <ProtectedRoute>
+                    <Messages />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/messages/:conversationId"
+                element={
+                  <ProtectedRoute>
+                    <Messages />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/safety-map" element={<RoomMap />} />
               <Route
                 path="/list-room"
                 element={
@@ -130,6 +152,7 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+              <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>
         </ThemeProvider>

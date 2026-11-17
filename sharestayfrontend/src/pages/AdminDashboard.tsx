@@ -3,6 +3,7 @@ import { Box, Container, Tab, Tabs, Typography } from "@mui/material";
 import { useState } from "react";
 import AdminUsers from "./AdminUsers";
 import AdminBans from "./AdminBans";
+import AdminInquiries from "./AdminInquiries";
 import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
 
@@ -21,6 +22,7 @@ export default function AdminDashboard() {
         <Box
           display="flex"
           alignItems="center"
+          flexWrap="wrap"
           mb={2}
           sx={{ borderBottom: 1, borderColor: "divider" }}
         >
@@ -30,11 +32,13 @@ export default function AdminDashboard() {
           <Tabs value={tabIndex} onChange={handleChange}>
             <Tab label="회원 관리" />
             <Tab label="Ban 관리" />
+            <Tab label="고객 문의" />
           </Tabs>
         </Box>
 
         {tabIndex === 0 && <AdminUsers />}
         {tabIndex === 1 && <AdminBans />}
+        {tabIndex === 2 && <AdminInquiries />}
       </Container>
 
       <SiteFooter />

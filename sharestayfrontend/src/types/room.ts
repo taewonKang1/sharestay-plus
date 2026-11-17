@@ -51,6 +51,7 @@ export interface RoomSummary {
   shareLinkUrl?: string;
   hostIntroduction?: string;
   hostNickname?: string | null;
+  houseRules?: string | null;
 }
 
 export interface RoomRequestPayload {
@@ -69,6 +70,7 @@ export interface RoomRequestPayload {
   totalMembers?: number | null;
   options?: string[];
   lifestyle?: string[];
+  houseRules?: string | null;
 }
 
 
@@ -97,6 +99,7 @@ export interface RoomApiResponse {
 
   hostIntroduction?: string | null;
   hostNickname?: string | null;
+  houseRules?: string | null;
 
   // ✅ 백엔드에서 좋아요 정보 내려줄 때 받을 용도
   isFavorite?: boolean;
@@ -128,6 +131,7 @@ export interface RoomDetailApiResponse {
 
   hostIntroduction?: string | null;
   hostNickname?: string | null;
+  houseRules?: string | null;
 
   // ✅ 상세 API에도 옵션으로 붙을 수 있으니 같이 둠
   isFavorite?: boolean;
@@ -194,6 +198,7 @@ export const mapRoomFromApi = (
           "hostIntroduction" in room ? room.hostIntroduction ?? undefined : undefined,
         hostNickname:
           "hostNickname" in room ? room.hostNickname ?? undefined : undefined,
+    houseRules: "houseRules" in room ? room.houseRules ?? null : null,
 
     // hostIntroduction: "hostIntroduction" in room ? room.hostIntroduction ?? undefined : undefined,
     // hostNickname: "hostNickname" in room ? room.hostNickname ?? undefined : undefined,

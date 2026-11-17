@@ -1,0 +1,52 @@
+package com.example.sharestay.entity;
+
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.time.LocalDateTime;
+
+/** 방 하나를 두고 게스트와 호스트가 주고받는 1:1 문의 대화방 */
+@Entity
+@Table(name = "conversation",
+        uniqueConstraints = @UniqueConstraint(name = "uk_conv_room_guest", columnNames = {"room_id", "guest_id"}),
+        indexes = {
+                @Index(name = "idx_conv_guest", columnList = "guest_id"),
+                @Index(name = "idx_conv_host", columnList = "host_user_id")
+        })
+@Getter
+@Setter
+@NoArgsConstructor
+public class Conversation {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "conversation_id")
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "room_id", nullable = false)
+    private Room room;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "guest_id", nullable = false)
+    private User guest;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "host_user_id", nullable = false)
+    private User hostUser;
+
+    @Column(nullable = false)
+    private LocalDateTime createdAt;
+
+    private LocalDateTime lastMessageAt;
+
+    @Column(length = 200)
+    private String lastMessagePreview;
+
+    @PrePersist
+    void onCreate() {
+        createdAt = LocalDateTime.now();
+    }
+}

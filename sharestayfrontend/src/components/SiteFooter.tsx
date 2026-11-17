@@ -1,5 +1,16 @@
 import Grid from "@mui/material/Unstable_Grid2";
 import { Box, Container, Divider, Stack, Typography } from "@mui/material";
+import { Link as RouterLink } from "react-router-dom";
+
+const linkSx = { color: "inherit", textDecoration: "none", "&:hover": { textDecoration: "underline" } };
+
+function FooterLink({ to, children }: { to: string; children: React.ReactNode }) {
+  return (
+    <Box component={RouterLink} to={to} sx={linkSx}>
+      {children}
+    </Box>
+  );
+}
 
 export default function SiteFooter() {
   return (
@@ -15,25 +26,6 @@ export default function SiteFooter() {
                 지역 안전도와 활동성 데이터를 기반으로 한 신뢰할 수 있는 룸쉐어링
                 플랫폼입니다. 안전하고 편리한 룸메이트 경험을 도와드립니다.
               </Typography>
-              <Stack direction="row" spacing={1}>
-                {["Instagram", "Facebook", "YouTube"].map((channel) => (
-                  <Box
-                    key={channel}
-                    component="a"
-                    href="#"
-                    sx={{
-                      px: 1.5,
-                      py: 0.75,
-                      borderRadius: 999,
-                      border: "1px solid rgba(255,255,255,0.2)",
-                      fontSize: "0.75rem",
-                      color: "inherit",
-                    }}
-                  >
-                    {channel}
-                  </Box>
-                ))}
-              </Stack>
             </Stack>
           </Grid>
           <Grid xs={12} md={8}>
@@ -48,18 +40,10 @@ export default function SiteFooter() {
                   서비스
                 </Typography>
                 <Stack spacing={1} fontSize="0.875rem">
-                  <Box component="a" href="/rooms" color="inherit">
-                    방 찾기
-                  </Box>
-                  <Box component="a" href="/safety-map" color="inherit">
-                    안전도 지도
-                  </Box>
-                  <Box component="a" href="/list-room" color="inherit">
-                    방 등록
-                  </Box>
-                  <Box component="a" href="/guide" color="inherit">
-                    이용방법
-                  </Box>
+                  <FooterLink to="/rooms">방 찾기</FooterLink>
+                  <FooterLink to="/RoomMap">지도로 찾기</FooterLink>
+                  <FooterLink to="/list-room">방 등록</FooterLink>
+                  <FooterLink to="/guide">이용방법</FooterLink>
                 </Stack>
               </Grid>
               <Grid xs={12} sm={4}>
@@ -72,18 +56,10 @@ export default function SiteFooter() {
                   고객지원
                 </Typography>
                 <Stack spacing={1} fontSize="0.875rem">
-                  <Box component="a" href="/faq" color="inherit">
-                    자주 묻는 질문
-                  </Box>
-                  <Box component="a" href="/contact" color="inherit">
-                    문의하기
-                  </Box>
-                  <Box component="a" href="/terms" color="inherit">
-                    이용약관
-                  </Box>
-                  <Box component="a" href="/privacy" color="inherit">
-                    개인정보처리방침
-                  </Box>
+                  <FooterLink to="/contact#faq">자주 묻는 질문</FooterLink>
+                  <FooterLink to="/contact/inquiry">문의하기</FooterLink>
+                  <FooterLink to="/terms">이용약관</FooterLink>
+                  <FooterLink to="/privacy">개인정보처리방침</FooterLink>
                 </Stack>
               </Grid>
               <Grid xs={12} sm={4}>
@@ -93,21 +69,13 @@ export default function SiteFooter() {
                   fontWeight={700}
                   gutterBottom
                 >
-                  회사소개
+                  ShareStay+
                 </Typography>
                 <Stack spacing={1} fontSize="0.875rem">
-                  <Box component="a" href="/about" color="inherit">
-                    회사 정보
-                  </Box>
-                  <Box component="a" href="/careers" color="inherit">
-                    채용 정보
-                  </Box>
-                  <Box component="a" href="/press" color="inherit">
-                    언론 보도
-                  </Box>
-                  <Box component="a" href="/partners" color="inherit">
-                    제휴 문의
-                  </Box>
+                  <FooterLink to="/about">서비스 소개</FooterLink>
+                  <FooterLink to="/contact">고객센터</FooterLink>
+                  <FooterLink to="/messages">메시지함</FooterLink>
+                  <FooterLink to="/contact/inquiry?category=GENERAL">제휴 문의</FooterLink>
                 </Stack>
               </Grid>
             </Grid>
@@ -120,7 +88,7 @@ export default function SiteFooter() {
           spacing={2}
         >
           <Typography variant="body2">
-            © 2025 ShareStay+. All rights reserved.
+            © 2026 ShareStay+. All rights reserved.
           </Typography>
           <Typography variant="body2" sx={{ opacity: 0.6 }}>
             Powered by Readdy

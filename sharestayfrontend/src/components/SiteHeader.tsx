@@ -1,6 +1,9 @@
-﻿﻿// src/components/SiteHeader.tsx
-import { AppBar, Box, Button, Stack, Toolbar, Typography } from "@mui/material";
-import { Link as RouterLink } from "react-router-dom";
+﻿// src/components/SiteHeader.tsx
+import { AppBar, Badge, Box, Button, IconButton, Stack, Toolbar, Tooltip, Typography } from "@mui/material";
+import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
+import { useEffect, useState } from "react";
+import { Link as RouterLink, useLocation } from "react-router-dom";
+import { fetchUnreadCount } from "../lib/community";
 import { useAuth } from "../auth/useAuth";
 import type { Roles } from "../auth/types";
 
@@ -16,6 +19,28 @@ type Props = { activePath?: string };
 export default function SiteHeader(_: Props) {
   const { user, isLoading, logout } = useAuth();
   const roles = user?.roles ?? (user?.role ? [user.role] : []);
+
+  const location = useLocation();
+  const [unread, setUnread] = useState(0);
+
+  // 로그인 상태면 안 읽은 메시지 수를 주기적으로 확인한다
+  useEffect(() => {
+    if (!user) {
+      setUnread(0);
+      return;
+    }
+    let cancelled = false;
+    const load = () =>
+      fetchUnreadCount()
+        .then((count) => !cancelled && setUnread(count))
+        .catch(() => undefined);
+    load();
+    const timer = window.setInterval(load, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [user, location.pathname]);
 
   const allowedLinks = navLinks.filter((link) => {
     if (!link.requireRoles) return true;
@@ -108,6 +133,13 @@ export default function SiteHeader(_: Props) {
                 <Typography variant="body2" fontWeight={600}>
                   {user.nickname ?? user.email ?? user.username}
                 </Typography>
+                <Tooltip title="메시지">
+                  <IconButton component={RouterLink} to="/messages" color="inherit" aria-label="메시지">
+                    <Badge color="error" badgeContent={unread} max={99}>
+                      <ChatBubbleOutlineIcon fontSize="small" />
+                    </Badge>
+                  </IconButton>
+                </Tooltip>
                 <Button
                   component={RouterLink}
                   to="/profile"

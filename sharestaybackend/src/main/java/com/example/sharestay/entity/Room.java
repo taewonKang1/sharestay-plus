@@ -76,6 +76,10 @@ public class Room {
     @Column(nullable = false)
     private int deposit;
 
+    // 생활 규칙 (자유 입력, 줄바꿈으로 항목 구분)
+    @Column(length = 2000)
+    private String houseRules;
+
 
 
 //    // Room 이 저장될 때 함께 저장, 삭제 될 때 함께 삭제
@@ -132,6 +136,7 @@ RoomImage와 ShareLink의 cascade 관계는 명확히 관리되지만, 순환참
         this.preferredGender = request.getPreferredGender();
         this.preferredAge = request.getPreferredAge();
         this.totalMembers = request.getTotalMembers();
+        this.houseRules = request.cleanHouseRules();
         setOptionsFromList(request.safeOptions());
         setLifestyleFromList(request.safeLifestyle());
     }

@@ -85,3 +85,68 @@
 .submit-btn:hover {
   background: #554bef;
 }
+
+/* 문의 유형 선택, 접수 완료, 오류 안내 */
+.contact-form select {
+  padding: 14px;
+  border-radius: 8px;
+  border: 1px solid #ddd;
+  font-size: 15px;
+  background: #fafafa;
+}
+
+.contact-form select:focus {
+  border-color: #6c63ff;
+  background: white;
+  outline: none;
+}
+
+.submit-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.contact-error {
+  color: #d32f2f;
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+
+.contact-back {
+  display: block;
+  text-align: center;
+  margin-top: 16px;
+  color: #555;
+  font-size: 14px;
+}
+
+.contact-done p {
+  margin: 0 0 12px;
+  color: #333;
+  line-height: 1.6;
+}
+
+.contact-done-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.secondary-btn {
+  width: 100%;
+  padding: 14px;
+  background: white;
+  color: #6c63ff;
+  border: 1px solid #6c63ff;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 600px) {
+  .contact-container {
+    padding: 24px 16px;
+  }
+}

@@ -1,4 +1,4 @@
-﻿// src/pages/Profile.tsx
+// src/pages/Profile.tsx
 import Grid from "@mui/material/Unstable_Grid2";
 import {
   Avatar,
@@ -30,7 +30,13 @@ import {
   PersonOutline,
   SecurityOutlined,
 } from "@mui/icons-material";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink, useSearchParams } from "react-router-dom";
+import {
+  HostStatsGrid,
+  MyApplicationsSection,
+  ReceivedApplicationsSection,
+  SecuritySection,
+} from "../components/Profile/ProfileSections";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useAuth } from "../auth/useAuth";
@@ -73,9 +79,17 @@ export default function Profile() {
   const [favoriteRooms, setFavoriteRooms] = useState<FavoriteRoom[]>([]);
   const [favoriteLoading, setFavoriteLoading] = useState(false);
   const [favoriteError, setFavoriteError] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
+  const initialSection = (() => {
+    const s = searchParams.get("section");
+    const allowed = ["profile", "favorites", "reservations", "security", "rooms", "roommate"] as const;
+    return (allowed as readonly string[]).includes(s ?? "")
+      ? (s as (typeof allowed)[number])
+      : "profile";
+  })();
   const [activeSection, setActiveSection] = useState<
     "profile" | "favorites" | "reservations" | "security" | "rooms" | "roommate"
-  >("profile");
+  >(initialSection);
   const [hostRooms, setHostRooms] = useState<RoomSummary[]>([]);
   const [hostRoomsLoading, setHostRoomsLoading] = useState(false);
   const [hostRoomsError, setHostRoomsError] = useState<string | null>(null);
@@ -280,7 +294,7 @@ export default function Profile() {
     : [
         { key: "profile" as const, label: "프로필 관리", icon: <PersonOutline /> },
         { key: "favorites" as const, label: "찜한 방", icon: <FavoriteBorder /> },
-        { key: "reservations" as const, label: "예약 내역", icon: <CalendarToday /> },
+        { key: "reservations" as const, label: "신청 내역", icon: <CalendarToday /> },
         { key: "security" as const, label: "보안 설정", icon: <SecurityOutlined /> },
       ];
 
@@ -590,51 +604,7 @@ export default function Profile() {
                     </Grid>
                   </Grid>
 
-                  {isHostView && (
-                    <Box
-                      sx={{
-                        bgcolor: "#f5f8ff",
-                        borderRadius: 2,
-                        p: 2,
-                        display: "grid",
-                        gridTemplateColumns: {
-                          xs: "1fr",
-                          sm: "repeat(3, 1fr)",
-                        },
-                        gap: 2,
-                      }}
-                    >
-                      {[
-                        { label: "평점", value: "—", helper: "리뷰 집계 예정" },
-                        {
-                          label: "응답률",
-                          value: "—",
-                          helper: "문의 기록 수집 중",
-                        },
-                        {
-                          label: "응답시간",
-                          value: "—",
-                          helper: "데이터 준비 중",
-                        },
-                      ].map((stat) => (
-                        <Stack key={stat.label} spacing={0.5}>
-                          <Typography variant="overline" color="text.secondary">
-                            {stat.label}
-                          </Typography>
-                          <Typography
-                            variant="h5"
-                            fontWeight={800}
-                            color="primary"
-                          >
-                            {stat.value}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {stat.helper}
-                          </Typography>
-                        </Stack>
-                      ))}
-                    </Box>
-                  )}
+                  {isHostView && <HostStatsGrid hostUserId={user.id} />}
                 </CardContent>
               </Card>
             )}
@@ -676,17 +646,9 @@ export default function Profile() {
               </Card>
             )}
 
-            {activeSection === "security" && (
-              <SectionPlaceholder
-                title="보안 설정"
-                description="비밀번호 변경, 로그인 알림 등 보안을 강화하는 영역입니다. 디자인 가이드를 반영해 곧 제공될 예정이에요."
-              />
-            )}
+            {activeSection === "security" && <SecuritySection />}
             {activeSection === "reservations" && !isHostView && (
-              <SectionPlaceholder
-                title="예약 내역"
-                description="예약 내역이 이곳에 표시됩니다. 현재는 준비 중입니다."
-              />
+              <MyApplicationsSection />
             )}
             {activeSection === "rooms" && isHostView && (
               <HostRoomsSection
@@ -697,10 +659,7 @@ export default function Profile() {
               />
             )}
             {activeSection === "roommate" && isHostView && (
-              <SectionPlaceholder
-                title="룸메이트 신청"
-                description="호스트가 받은 룸메이트 신청을 관리하는 공간입니다. 곧 만나보실 수 있어요."
-              />
+              <ReceivedApplicationsSection />
             )}
           </Grid>
         </Grid>
@@ -929,46 +888,3 @@ function FavoriteRoomCard({ room }: FavoriteRoomCardProps) {
     </Card>
   );
 }
-
-type SectionPlaceholderProps = {
-  title: string;
-  description: string;
-  actionLabel?: string;
-  actionHref?: string;
-};
-
-function SectionPlaceholder({ title, description, actionLabel, actionHref }: SectionPlaceholderProps) {
-  return (
-    <Card
-      sx={{
-        borderRadius: 3,
-        boxShadow: "0 12px 28px rgba(12,31,89,0.12)",
-      }}
-    >
-      <Box sx={{ px: 3, py: 2.5, bgcolor: "#f7f9ff" }}>
-        <Typography variant="h5" fontWeight={800}>
-          {title}
-        </Typography>
-      </Box>
-      <CardContent sx={{ p: 3 }}>
-        <Typography variant="body1" color="text.secondary">
-          {description}
-        </Typography>
-        {actionLabel && actionHref && (
-          <Box mt={2}>
-            <Button
-              variant="contained"
-              color="primary"
-              component={RouterLink}
-              to={actionHref}
-              sx={{ borderRadius: 2 }}
-            >
-              {actionLabel}
-            </Button>
-          </Box>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-

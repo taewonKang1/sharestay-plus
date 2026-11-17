@@ -230,6 +230,11 @@ public class SecurityConfig {
                                 "/uploads/**",
                                 "/api/statistics/**"
                         ).permitAll()
+                        // 🔹 후기 목록/호스트 통계 조회는 누구나, 후기 작성 가능 여부는 로그인 필요
+                        .requestMatchers(HttpMethod.GET, "/api/reviews/room/*/eligibility").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/reviews/room/*", "/api/hosts/*/stats").permitAll()
+                        // 🔹 고객 문의 접수는 비회원도 가능
+                        .requestMatchers(HttpMethod.POST, "/api/inquiries").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/login", "/api/signup", "/api/auth/google").permitAll()
                         .requestMatchers("/login-success", "/oauth2/**").permitAll()

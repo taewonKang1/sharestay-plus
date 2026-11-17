@@ -78,6 +78,10 @@ const roomSchema = z.object({
     .string()
     .min(10, "상세 설명을 10자 이상 작성해주세요.")
     .max(1000, "상세 설명은 1000자 이하로 작성해주세요."),
+  houseRules: z
+    .string()
+    .max(2000, "생활 규칙은 2000자 이하로 작성해주세요.")
+    .optional(),
 });
 
 type FormValues = z.infer<typeof roomSchema>;
@@ -184,6 +188,7 @@ export default function ListRoom() {
       preferredAge: "",
       totalMembers: "",
       description: "",
+      houseRules: "",
     },
   });
 
@@ -316,6 +321,7 @@ export default function ListRoom() {
     formData.append("preferredGender", values.preferredGender ?? "");
     formData.append("preferredAge", values.preferredAge ?? "");
     formData.append("totalMembers", String(totalMembersValue ?? ""));
+    if (values.houseRules?.trim()) formData.append("houseRules", values.houseRules.trim());
     selectedFacilities.forEach((option) => formData.append("options", option));
     selectedLifestyle.forEach((life) => formData.append("lifestyle", life));
 
@@ -576,6 +582,17 @@ export default function ListRoom() {
                   placeholder="룸메이트에 대한 상세한 설명을 작성해주세요. (최소 10자 이상)"
                   multiline
                   minRows={6}
+                />
+              </SectionPaper>
+
+              <SectionPaper title="생활 규칙">
+                <FormTextField
+                  name="houseRules"
+                  control={control}
+                  label="생활 규칙 (선택)"
+                  placeholder={"한 줄에 하나씩 적어주세요.\n예: 밤 11시 이후에는 조용히\n실내 흡연 금지\n공용 공간은 사용 후 바로 정리"}
+                  multiline
+                  minRows={4}
                 />
               </SectionPaper>
 

@@ -1,0 +1,136 @@
+package com.example.sharestay.service;
+
+import com.example.sharestay.dto.CommunityDtos.*;
+import com.example.sharestay.entity.ChatMessage;
+import com.example.sharestay.entity.Conversation;
+import com.example.sharestay.entity.Room;
+import com.example.sharestay.entity.User;
+import com.example.sharestay.repository.ChatMessageRepository;
+import com.example.sharestay.repository.ConversationRepository;
+import com.example.sharestay.repository.RoomRepository;
+import jakarta.persistence.EntityNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class ConversationService {
+
+    private final ConversationRepository conversationRepository;
+    private final ChatMessageRepository messageRepository;
+    private final RoomRepository roomRepository;
+    private final CurrentUserService currentUser;
+
+    /** 게스트가 방 호스트에게 문의 시작 (이미 있으면 기존 대화 반환) */
+    @Transactional
+    public ConversationResponse start(ConversationCreateRequest req) {
+        User me = currentUser.require();
+        if (req == null || req.roomId() == null) throw new IllegalArgumentException("방 정보가 없습니다.");
+        Room room = roomRepository.findById(req.roomId())
+                .orElseThrow(() -> new EntityNotFoundException("방을 찾을 수 없습니다."));
+        User owner = RoommateApplicationService.ownerOf(room);
+        if (owner == null) throw new IllegalArgumentException("이 방은 호스트 정보가 없어 문의할 수 없습니다.");
+        if (owner.getId().equals(me.getId())) {
+            throw new IllegalArgumentException("본인이 등록한 방에는 문의할 수 없습니다.");
+        }
+        Conversation conv = conversationRepository.findByRoomIdAndGuestId(room.getId(), me.getId())
+                .orElseGet(() -> {
+                    Conversation c = new Conversation();
+                    c.setRoom(room);
+                    c.setGuest(me);
+                    c.setHostUser(owner);
+                    return conversationRepository.save(c);
+                });
+        String first = CurrentUserService.clean(req.message(), 1000, "메시지", false);
+        if (first != null) {
+            append(conv, me, first);
+        }
+        return toResponse(conv, me);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ConversationResponse> list() {
+        User me = currentUser.require();
+        return conversationRepository.findAllForUser(me.getId()).stream()
+                .map(c -> toResponse(c, me)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public UnreadCountResponse unread() {
+        User me = currentUser.require();
+        return new UnreadCountResponse(messageRepository.countAllUnread(me.getId()));
+    }
+
+    @Transactional
+    public ConversationResponse get(Long id) {
+        User me = currentUser.require();
+        Conversation c = load(id, me, true);
+        return toResponse(c, me);
+    }
+
+    /** 메시지 목록 조회 (조회하면 상대가 보낸 메시지는 읽음 처리) */
+    @Transactional
+    public List<MessageResponse> messages(Long id) {
+        User me = currentUser.require();
+        Conversation c = load(id, me, true);
+        if (isParticipant(c, me)) {
+            messageRepository.markRead(c.getId(), me.getId(), LocalDateTime.now());
+        }
+        return messageRepository.findAllByConversationIdOrderByCreatedAtAsc(c.getId()).stream()
+                .map(m -> toMessage(m, me)).toList();
+    }
+
+    @Transactional
+    public MessageResponse send(Long id, MessageCreateRequest req) {
+        User me = currentUser.require();
+        Conversation c = load(id, me, false);
+        String content = CurrentUserService.clean(req == null ? null : req.content(), 1000, "메시지", true);
+        return toMessage(append(c, me, content), me);
+    }
+
+    private ChatMessage append(Conversation c, User sender, String content) {
+        ChatMessage m = new ChatMessage();
+        m.setConversation(c);
+        m.setSender(sender);
+        m.setContent(content);
+        messageRepository.save(m);
+        c.setLastMessageAt(m.getCreatedAt());
+        c.setLastMessagePreview(content.length() > 100 ? content.substring(0, 100) + "…" : content);
+        return m;
+    }
+
+    private Conversation load(Long id, User me, boolean adminCanRead) {
+        Conversation c = conversationRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("대화를 찾을 수 없습니다."));
+        if (!isParticipant(c, me) && !(adminCanRead && currentUser.isAdmin())) {
+            throw new AccessDeniedException("not a participant");
+        }
+        return c;
+    }
+
+    private static boolean isParticipant(Conversation c, User me) {
+        return c.getGuest().getId().equals(me.getId()) || c.getHostUser().getId().equals(me.getId());
+    }
+
+    private ConversationResponse toResponse(Conversation c, User me) {
+        boolean iAmHost = c.getHostUser().getId().equals(me.getId());
+        User other = iAmHost ? c.getGuest() : c.getHostUser();
+        long unread = isParticipant(c, me) ? messageRepository.countUnread(c.getId(), me.getId()) : 0;
+        return new ConversationResponse(c.getId(), c.getRoom().getId(), c.getRoom().getTitle(),
+                c.getGuest().getId(), c.getGuest().getNickname(),
+                c.getHostUser().getId(), c.getHostUser().getNickname(),
+                other.getNickname(), iAmHost, c.getLastMessagePreview(), c.getLastMessageAt(),
+                unread, c.getCreatedAt());
+    }
+
+    private static MessageResponse toMessage(ChatMessage m, User me) {
+        return new MessageResponse(m.getId(), m.getConversation().getId(), m.getSender().getId(),
+                m.getSender().getNickname(), m.getSender().getId().equals(me.getId()),
+                m.getContent(), m.getCreatedAt(), m.getReadAt());
+    }
+}
