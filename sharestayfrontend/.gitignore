@@ -25,3 +25,7 @@ dist-ssr
 
 .env
 
+
+# e2e
+test-results/
+playwright-report/

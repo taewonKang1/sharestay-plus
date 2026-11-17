@@ -21,6 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @RequiredArgsConstructor
+@lombok.extern.slf4j.Slf4j
 public class RoomService {
 
     private final RoomRepository roomRepository;
@@ -189,11 +190,16 @@ public class RoomService {
         assertCanModify(room);
 
         // 1) 기존 이미지 모두 삭제 (DB 기준)
+        List<String> oldUrls = imageUrlsOf(room);
         roomImageRepository.deleteAllByRoomId(roomId);
         room.getRoomImages().clear();  // JPA 엔티티의 컬렉션 내역도 같이 비워줌(1차 캐시 상태 정리)
 
         // 2) 새 이미지들 저장 (공통 메서드 활용)
         saveRoomImages(room, files);
+
+        // 3) 더 이상 쓰지 않는 예전 사진 파일 정리
+        roomImageRepository.flush();
+        cleanupUnusedImages(oldUrls);
     }
 
 
@@ -229,8 +235,52 @@ public class RoomService {
         conversationRepository.deleteAllByRoomId(roomId);
         reviewRepository.deleteAllByRoomId(roomId);
 
-
+        List<String> imageUrls = imageUrlsOf(room);
         roomRepository.delete(room);
+        roomRepository.flush();
+        cleanupUnusedImages(imageUrls);
+    }
+
+    private static List<String> imageUrlsOf(Room room) {
+        return room.getRoomImages().stream().map(RoomImage::getImageUrl).toList();
+    }
+
+    /**
+     * 더 이상 어떤 방에서도 쓰지 않는 사진 파일을 지운다.
+     * DB에 저장한 파일은 같은 트랜잭션에서, 외부 저장소(Firebase) 파일은 커밋이 끝난 뒤 지운다.
+     * 샘플 방처럼 여러 방이 같은 사진을 쓰면 남은 방이 있는 동안 지우지 않는다.
+     */
+    private void cleanupUnusedImages(List<String> urls) {
+        if (urls == null || urls.isEmpty()) return;
+        List<String> unused = urls.stream()
+                .filter(u -> u != null && !u.isBlank())
+                .distinct()
+                .filter(u -> !roomImageRepository.existsByImageUrl(u))
+                .toList();
+        List<String> external = new java.util.ArrayList<>();
+        for (String url : unused) {
+            if (url.startsWith("/api/files/")) firebaseService.deleteFile(url);
+            else external.add(url);
+        }
+        if (external.isEmpty()) return;
+        Runnable deleteExternal = () -> external.forEach(url -> {
+            try {
+                firebaseService.deleteFile(url);
+            } catch (RuntimeException e) {
+                log.warn("사진 파일 정리 실패: {}", e.getClass().getSimpleName());
+            }
+        });
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            deleteExternal.run();
+                        }
+                    });
+        } else {
+            deleteExternal.run();
+        }
     }
 
     // 그냥 전체 목록만 불러오기

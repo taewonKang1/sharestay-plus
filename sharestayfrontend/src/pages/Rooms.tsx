@@ -34,6 +34,8 @@ import { useAuth } from "../auth/useAuth";
 import SiteFooter from "../components/SiteFooter";
 import SiteHeader from "../components/SiteHeader";
 import FavoriteButton from "../components/FavoriteButton";
+import ShareDialog from "../components/ShareDialog";
+import { roomSharePayload, type SharePayload } from "../lib/share";
 import { api } from "../lib/api";
 import { fetchFavoriteRooms, toggleFavoriteRoom } from "../lib/favorites";
 import type { RoomApiResponse, RoomSummary } from "../types/room";
@@ -207,6 +209,22 @@ export default function Rooms() {
   const defaultPriceRange: [number, number] = [0, 5000000];
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
+  const [sortOrder, setSortOrder] = useState<"추천순" | "최신순" | "가격낮은순" | "가격높은순">("추천순");
+  const [viewMode, setViewMode] = useState<"grid" | "list">(() => {
+    try {
+      return window.localStorage.getItem("rooms:view") === "list" ? "list" : "grid";
+    } catch {
+      return "grid";
+    }
+  });
+  const changeViewMode = (mode: "grid" | "list") => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem("rooms:view", mode);
+    } catch {
+      /* 저장 실패는 무시 */
+    }
+  };
   const [keyword, setKeyword] = useState("");
   const [region, setRegion] = useState("");
   const [district, setDistrict] = useState("");
@@ -214,6 +232,7 @@ export default function Rooms() {
   const [priceRange, setPriceRange] = useState<number[]>(defaultPriceRange);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
   const [favorites, setFavorites] = useState<Set<number>>(new Set());
   // ⭐ 추가: 현재 선택된 편의시설 (없으면 빈 문자열)
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
@@ -247,13 +266,23 @@ export default function Rooms() {
       ),
     [pageWindowEnd, pageWindowStart]
   );
+  const sortedRooms = useMemo(() => {
+    if (sortOrder === "추천순") return rooms;
+    const price = (r: RoomSummary) => Number(r.rentPrice) || 0;
+    const id = (r: RoomSummary) => Number(r.roomId ?? r.id) || 0;
+    const copy = [...rooms];
+    if (sortOrder === "가격낮은순") copy.sort((a, b) => price(a) - price(b));
+    else if (sortOrder === "가격높은순") copy.sort((a, b) => price(b) - price(a));
+    else copy.sort((a, b) => id(b) - id(a));
+    return copy;
+  }, [rooms, sortOrder]);
   const paginatedRooms = useMemo(
     () =>
-      rooms.slice(
+      sortedRooms.slice(
         (currentPage - 1) * pageSize,
         (currentPage - 1) * pageSize + pageSize
       ),
-    [rooms, currentPage]
+    [sortedRooms, currentPage]
   );
 
   const fetchRooms = useCallback(async (overrides?: RoomSearchOverrides) => {
@@ -597,25 +626,20 @@ export default function Rooms() {
     }
   };
 
-  const handleShareLink = async (room: RoomSummary) => {
-    const link = room.shareLinkUrl || `${window.location.origin}/rooms/${room.id}`;
-
-    if (!link) {
-      alert("공유 링크가 준비되지 않았습니다. 관리자에게 문의해 주세요.");
-      return;
-    }
-
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(link);
-        alert(`공유 링크가 클립보드에 복사되었습니다.`);  // \n${link}
-      } else {
-        // 구형 브라우저 대비
-        window.prompt("이 링크를 복사해 주세요.", link);
-      }
-    } catch {
-      window.prompt("이 링크를 복사해 주세요.", link);
-    }
+  const handleShareLink = (room: RoomSummary) => {
+    const id = room.roomId ?? room.id;
+    if (!id) return;
+    setSharePayload(
+      roomSharePayload({
+        roomId: id,
+        title: room.title,
+        address: room.address,
+        rentPrice: room.rentPrice,
+        deposit: room.deposit,
+        type: room.type,
+        imageUrl: room.images?.[0]?.imageUrl,
+      })
+    );
   };
 
   return (
@@ -829,18 +853,34 @@ export default function Rooms() {
                   </Stack>
                   <Stack direction="row" spacing={1}>
                     <Select
-                      defaultValue="추천순"
+                      value={sortOrder}
+                      onChange={(e) => {
+                        setSortOrder(e.target.value as typeof sortOrder);
+                        setCurrentPage(1);
+                      }}
                       size="small"
                       sx={{ borderRadius: 999 }}
+                      inputProps={{ "aria-label": "정렬 기준" }}
                     >
                       <MenuItem value="추천순">추천순</MenuItem>
+                      <MenuItem value="최신순">최신 등록순</MenuItem>
                       <MenuItem value="가격낮은순">가격 낮은 순</MenuItem>
                       <MenuItem value="가격높은순">가격 높은 순</MenuItem>
                     </Select>
-                    <IconButton>
+                    <IconButton
+                      aria-label="카드형으로 보기"
+                      aria-pressed={viewMode === "grid"}
+                      color={viewMode === "grid" ? "primary" : "default"}
+                      onClick={() => changeViewMode("grid")}
+                    >
                       <GridView />
                     </IconButton>
-                    <IconButton>
+                    <IconButton
+                      aria-label="목록형으로 보기"
+                      aria-pressed={viewMode === "list"}
+                      color={viewMode === "list" ? "primary" : "default"}
+                      onClick={() => changeViewMode("list")}
+                    >
                       <ListAlt />
                     </IconButton>
                   </Stack>
@@ -881,7 +921,7 @@ export default function Rooms() {
                       return (
                         <Grid
                           xs={12}
-                          sm={6}
+                          sm={viewMode === "list" ? 12 : 6}
                           key={roomId ?? `${room.title}-${room.address}`}
                           ref={isHighlighted ? highlightedCardRef : undefined}
                         >
@@ -909,7 +949,7 @@ export default function Rooms() {
                               to={roomId ? `/rooms/${roomId}` : "/rooms"}
                               sx={{
                                 display: "flex",
-                                flexDirection: "column",
+                                flexDirection: viewMode === "list" ? { xs: "column", sm: "row" } : "column",
                                 alignItems: "stretch",
                                 height: "100%",
                               }}
@@ -920,8 +960,10 @@ export default function Rooms() {
                                 src={imageUrl}
                                 alt={room.title}
                                 sx={{
-                                  height: 200,
-                                  width: "100%",
+                                  height: viewMode === "list" ? { xs: 200, sm: "auto" } : 200,
+                                  minHeight: viewMode === "list" ? { sm: 200 } : undefined,
+                                  width: viewMode === "list" ? { xs: "100%", sm: 280 } : "100%",
+                                  flexShrink: 0,
                                   objectFit: "cover",
                                 }}
                               />
@@ -1010,7 +1052,7 @@ export default function Rooms() {
                                 sx={{ borderRadius: 999 }}
                                 onClick={() => handleShareLink(room)}
                               >
-                                공유 링크
+                                공유하기
                               </Button>
                               <FavoriteButton
                                   roomId={roomId!}
@@ -1059,6 +1101,7 @@ export default function Rooms() {
           </Grid>
         </Stack>
       </Container>
+      <ShareDialog open={Boolean(sharePayload)} onClose={() => setSharePayload(null)} payload={sharePayload} />
       <SiteFooter />
     </Box>
   );

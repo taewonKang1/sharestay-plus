@@ -292,7 +292,7 @@ export default function AdminUsers() {
                         : "-"}
                     </TableCell>
                     <TableCell align="right">
-                      <IconButton onClick={() => handleOpenDialog(user)}>
+                      <IconButton aria-label="회원 정보 수정" onClick={() => handleOpenDialog(user)}>
                         <EditIcon />
                       </IconButton>
                     </TableCell>

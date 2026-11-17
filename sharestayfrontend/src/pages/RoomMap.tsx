@@ -650,7 +650,7 @@ const RoomMap: React.FC = () => {
             >
               방 정보 요약
             </Typography>
-            <IconButton onClick={onClose} sx={{ p: 0.5 }}>
+            <IconButton aria-label="닫기" onClick={onClose} sx={{ p: 0.5 }}>
               <CloseIcon />
             </IconButton>
           </Box>
@@ -970,6 +970,7 @@ const RoomMap: React.FC = () => {
                 필터
               </Typography>
               <IconButton
+                aria-label="필터 닫기"
                 onClick={() => setIsFilterModalOpen(false)}
                 sx={{ p: 0.5 }}
               >

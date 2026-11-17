@@ -89,7 +89,7 @@ const FilterModal: React.FC<FilterModalProps> = ({
         <Typography id="filter-modal-title" variant="h6" component="h2">
           필터
         </Typography>
-        <IconButton onClick={onClose} sx={{ p: 0.5 }}>
+        <IconButton aria-label="닫기" onClick={onClose} sx={{ p: 0.5 }}>
           <CloseIcon />
         </IconButton>
       </Box>

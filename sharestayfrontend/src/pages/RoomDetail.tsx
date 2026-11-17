@@ -22,6 +22,8 @@ import type {
 import { mapRoomFromApi, resolveRoomImageUrl } from "../types/room";
 import fallbackImageSrc from "../img/no_img.jpg";
 import ShareIcon from "@mui/icons-material/Share";
+import ShareDialog from "../components/ShareDialog";
+import { roomSharePayload } from "../lib/share";
 import SectionPaper from "../components/SectionPaper";
 import RoomLocationMap from "../components/Room/RoomLocationMap";
 import FavoriteButton from "../components/FavoriteButton";
@@ -204,16 +206,12 @@ export default function RoomDetail() {
   const [isFavoriteLoading, setIsFavoriteLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeImage, setActiveImage] = useState<string>(fallbackImage);
-  const [shareLink, setShareLink] = useState<string | null>(null);
-  const [isShareGenerating, setIsShareGenerating] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const hostName = room?.hostNickname ?? "현재 룸메이트";
 
 
-  const shareButtonLabel = useMemo(
-    () => (shareLink ? "공유" : "공유 복사"),
-    [shareLink]
-  );
+  const shareButtonLabel = "공유하기";
 
   const {
     main: mainDescription,
@@ -292,7 +290,6 @@ export default function RoomDetail() {
           });
         }
 
-        setShareLink(`${window.location.origin}/rooms/${data.id}`);
 
     } catch (err) {
     const message =
@@ -327,35 +324,35 @@ export default function RoomDetail() {
 
 
   // 수정: 공유 링크 생성 및 복사
-const handleShareLink = async () => {
-  // roomId 없어도 사실 복사엔 상관 없지만, 안전하게 체크
-  if (!roomId) return;
-
-  // 디버깅용 (브라우저 콘솔에서 확인)
-  console.log(">>> shareLink state:", shareLink);
-  console.log(">>> room.shareLinkUrl:", room?.shareLinkUrl);
-
-  const link = shareLink;
-
-  if (!link) {
-    alert("공유 링크를 불러올 수 없습니다. 관리자에게 문의해 주세요.");
-    return;
-  }
-
-  setIsShareGenerating(true);
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(link);
-      alert("공유 링크가 클립보드에 복사되었습니다.");
-    } else {
-      window.prompt("이 링크를 복사해 주세요.", link);
-    }
-  } catch {
-    window.prompt("이 링크를 복사해 주세요.", link);
-  } finally {
-    setIsShareGenerating(false);
-  }
+const handleShareLink = () => {
+  if (!room) return;
+  setShareOpen(true);
 };
+
+const sharePayload = useMemo(
+  () =>
+    room
+      ? roomSharePayload({
+          roomId: room.roomId,
+          title: room.title,
+          address: room.address,
+          rentPrice: room.rentPrice,
+          deposit: room.deposit,
+          type: room.type,
+          imageUrl: room.images?.[0]?.imageUrl,
+        })
+      : null,
+  [room]
+);
+
+useEffect(() => {
+  if (!room?.title) return;
+  const previous = document.title;
+  document.title = `${room.title} | ShareStay+`;
+  return () => {
+    document.title = previous;
+  };
+}, [room?.title]);
 
 
 // ⭐ 챙ㄷ채추가: 좋아요 토글
@@ -500,7 +497,7 @@ const isLiked = room
                       size="small"
                       variant="outlined"
                       onClick={handleShareLink}
-                      disabled={isShareGenerating}
+                      disabled={!room}
                       sx={{ borderRadius: 999 }}
                       startIcon={<ShareIcon />}
                     >
@@ -823,7 +820,7 @@ const isLiked = room
                       fullWidth
                       variant="outlined"
                       onClick={handleShareLink}
-                      disabled={isShareGenerating}
+                      disabled={!room}
                       sx={{ borderRadius: 999, py: 1.2 }}
                       startIcon={<ShareIcon />}
                     >
@@ -854,6 +851,7 @@ const isLiked = room
         ) : null}
 
       </Container>
+      <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} payload={sharePayload} />
       <SiteFooter />
     </Box>
   );

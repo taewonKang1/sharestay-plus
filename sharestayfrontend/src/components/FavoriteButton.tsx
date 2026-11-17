@@ -45,6 +45,8 @@ export default function FavoriteButton({
 
   return (
     <IconButton
+      aria-label={isLiked ? "찜 해제" : "찜하기"}
+      aria-pressed={isLiked}
       onClick={handleClick}
       disabled={isBusy}
       sx={{
