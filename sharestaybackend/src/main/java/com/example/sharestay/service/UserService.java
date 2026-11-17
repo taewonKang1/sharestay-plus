@@ -23,6 +23,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final HostRepository hostRepository;
     private final com.example.sharestay.repository.RoomRepository roomRepository;
+    private final com.example.sharestay.adminsettings.RoleChangePinService ownerPolicy;
     private final BCryptPasswordEncoder passwordEncoder;
 
     public AuthResponse signup(SignupRequest request) {
@@ -79,6 +80,9 @@ public class UserService {
 
     public UserProfileResponse updateUser(String username, UpdateUserRequest request) {
         assertSelfOrAdmin(username);
+        if (ownerPolicy.isOwner(username) && !ownerPolicy.isOwner(SecurityUtils.getCurrentUsername())) {
+            throw new AccessDeniedException(ownerPolicy.ownerUsername() + " 계정 정보는 본인만 수정할 수 있습니다.");
+        }
         User user = loadUserEntity(username);
 
         if (request.getNickname() != null) {
@@ -120,6 +124,9 @@ public class UserService {
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("회원을 찾을 수 없습니다."));
+        if (ownerPolicy.isOwner(user.getUsername())) {
+            throw new IllegalArgumentException(ownerPolicy.ownerUsername() + " 계정은 관리자 권한으로 고정되어 있어 바꿀 수 없습니다.");
+        }
         String current = user.getRole() == null ? "GUEST" : user.getRole().toUpperCase().replaceFirst("^ROLE_", "");
         if (current.equals(role)) {
             return toResponse(user);

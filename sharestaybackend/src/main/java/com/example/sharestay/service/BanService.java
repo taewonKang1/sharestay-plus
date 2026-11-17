@@ -30,11 +30,15 @@ public class BanService {
     private final BanRepository banRepository;
     private final BanHistoryRepository banHistoryRepository;
     private final UserRepository userRepository;
+    private final com.example.sharestay.adminsettings.RoleChangePinService ownerPolicy;
 
     @Transactional
     public BanResponse banUser(Long userId, BanRequest request) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new EntityNotFoundException("해당 사용자를 찾을 수 없습니다. ID: " + userId));
+        if (ownerPolicy.isOwner(user.getUsername())) {
+            throw new IllegalArgumentException(ownerPolicy.ownerUsername() + " 계정은 이용 정지할 수 없습니다.");
+        }
 
         ensureReasonPresent(request.getReason());
 

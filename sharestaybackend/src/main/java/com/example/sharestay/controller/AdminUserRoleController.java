@@ -1,12 +1,14 @@
 package com.example.sharestay.controller;
 
+import com.example.sharestay.adminsettings.RoleChangePinService;
 import com.example.sharestay.dto.UserProfileResponse;
 import com.example.sharestay.service.UserService;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-/** 관리자: 회원 권한(GUEST / HOST / ADMIN) 변경 */
+/** 관리자: 회원 권한(GUEST / HOST / ADMIN) 변경과 권한 변경 비밀번호 관리 */
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/admin/users")
@@ -14,11 +16,28 @@ import org.springframework.web.bind.annotation.*;
 public class AdminUserRoleController {
 
     private final UserService userService;
+    private final RoleChangePinService pinService;
 
-    public record RoleChangeRequest(String role) {}
+    public record RoleChangeRequest(String role, String pin) {}
 
+    public record PinChangeRequest(String currentPin, String newPin) {}
+
+    /** 권한 변경 전 4자리 비밀번호 확인 */
     @PatchMapping("/{userId}/role")
     public UserProfileResponse changeRole(@PathVariable Long userId, @RequestBody RoleChangeRequest body) {
+        pinService.verify(body == null ? null : body.pin());
         return userService.changeRole(userId, body == null ? null : body.role());
+    }
+
+    @GetMapping("/role-pin")
+    public RoleChangePinService.Status pinStatus() {
+        return pinService.status();
+    }
+
+    /** 최고 관리자 계정만 설정·변경 */
+    @PutMapping("/role-pin")
+    public Map<String, String> changePin(@RequestBody PinChangeRequest body) {
+        pinService.change(body == null ? null : body.currentPin(), body == null ? null : body.newPin());
+        return Map.of("message", "권한 변경 비밀번호를 저장했습니다.");
     }
 }

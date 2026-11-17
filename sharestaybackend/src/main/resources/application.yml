@@ -54,6 +54,8 @@ app:
   cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174}
   seed-demo-data: ${SEED_DEMO_DATA:false}
   frontend-url: ${APP_FRONTEND_URL:http://localhost:5173}
+  admin:
+    owner-username: ${ADMIN_OWNER_USERNAME:admin@test.com}
   mail:
     resend-api-key: ${RESEND_API_KEY:}
     from: ${MAIL_FROM:ShareStay+ <no-reply@sharestay.dpdns.org>}

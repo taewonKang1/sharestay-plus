@@ -1,5 +1,6 @@
 // src/pages/AdminUsers.tsx
 import {
+  Alert,
   Avatar,
   Box,
   Button,
@@ -126,21 +127,80 @@ export default function AdminUsers() {
     fetchUsers();
   }, []);
 
-  const handleRoleChange = async (target: AdminUser, nextRole: Roles) => {
+  const [pinStatus, setPinStatus] = useState<{ configured: boolean; canManage: boolean; ownerUsername: string } | null>(null);
+  const [pinDialog, setPinDialog] = useState(false);
+  const [pinForm, setPinForm] = useState({ current: "", next: "", confirm: "" });
+  const [pinFormError, setPinFormError] = useState<string | null>(null);
+  const [pinSaving, setPinSaving] = useState(false);
+
+  const loadPinStatus = async () => {
+    try {
+      const { data } = await api.get<{ configured: boolean; canManage: boolean; ownerUsername: string }>(
+        "/admin/users/role-pin"
+      );
+      setPinStatus(data);
+    } catch {
+      setPinStatus(null);
+    }
+  };
+
+  useEffect(() => {
+    loadPinStatus();
+  }, []);
+
+  const isOwnerRow = (u: AdminUser) =>
+    Boolean(pinStatus?.ownerUsername) && u.username.toLowerCase() === pinStatus?.ownerUsername.toLowerCase();
+
+  const digits4 = (v: string) => v.replace(/\D/g, "").slice(0, 4);
+
+  const savePin = async () => {
+    if (pinForm.next.length !== 4 || pinForm.next !== pinForm.confirm) {
+      setPinFormError("새 비밀번호 숫자 4자리를 똑같이 두 번 입력해 주세요.");
+      return;
+    }
+    setPinSaving(true);
+    setPinFormError(null);
+    try {
+      await api.put("/admin/users/role-pin", {
+        currentPin: pinStatus?.configured ? pinForm.current : undefined,
+        newPin: pinForm.next,
+      });
+      setPinDialog(false);
+      setToast("권한 변경 비밀번호를 저장했습니다.");
+      loadPinStatus();
+    } catch (err) {
+      setPinFormError(apiErrorMessage(err, "비밀번호를 저장하지 못했습니다."));
+    } finally {
+      setPinSaving(false);
+    }
+  };
+
+  const [roleRequest, setRoleRequest] = useState<{ user: AdminUser; role: Roles } | null>(null);
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  const handleRoleChange = (target: AdminUser, nextRole: Roles) => {
     const current = target.roles[0] ?? "GUEST";
     if (nextRole === current) return;
-    const ok = window.confirm(
-      `${target.nickname ?? target.username}님의 권한을 ${ROLE_LABELS[current] ?? current}에서 ${ROLE_LABELS[nextRole]}(으)로 바꿀까요?\n바로 적용됩니다.`
-    );
-    if (!ok) return;
+    setPin("");
+    setPinError(null);
+    setRoleRequest({ user: target, role: nextRole });
+  };
+
+  const submitRoleChange = async () => {
+    if (!roleRequest || !/^\d{4}$/.test(pin)) return;
+    const { user: target, role: nextRole } = roleRequest;
     setRoleSaving(Number(target.id));
+    setPinError(null);
     try {
-      const { data } = await api.patch<BackendUser>(`/admin/users/${target.id}/role`, { role: nextRole });
+      const { data } = await api.patch<BackendUser>(`/admin/users/${target.id}/role`, { role: nextRole, pin });
       const updated = mapBackendUser({ ...data, id: data.id ?? Number(target.id) });
       setUsers((prev) => prev.map((u) => (u.id === target.id ? { ...u, role: updated.role, roles: updated.roles } : u)));
       setToast(`${target.nickname ?? target.username}님의 권한을 ${ROLE_LABELS[nextRole]}(으)로 바꿨습니다.`);
+      setRoleRequest(null);
     } catch (err) {
-      alert(apiErrorMessage(err, "권한을 바꾸지 못했습니다."));
+      setPinError(apiErrorMessage(err, "권한을 바꾸지 못했습니다."));
+      setPin("");
     } finally {
       setRoleSaving(null);
     }
@@ -232,10 +292,29 @@ export default function AdminUsers() {
               전체 회원 정보를 조회하고 프로필과 권한(게스트·호스트·관리자)을 바꿀 수 있습니다. 권한 변경은 바로 적용됩니다.
             </Typography>
           </Box>
-          <Button variant="outlined" onClick={fetchUsers} disabled={loading}>
-            새로고침
-          </Button>
+          <Stack direction="row" spacing={1}>
+            {pinStatus?.canManage && (
+              <Button
+                variant="contained"
+                onClick={() => {
+                  setPinForm({ current: "", next: "", confirm: "" });
+                  setPinFormError(null);
+                  setPinDialog(true);
+                }}
+              >
+                {pinStatus.configured ? "권한 변경 비밀번호 변경" : "권한 변경 비밀번호 설정"}
+              </Button>
+            )}
+            <Button variant="outlined" onClick={fetchUsers} disabled={loading}>
+              새로고침
+            </Button>
+          </Stack>
         </Stack>
+        {pinStatus && !pinStatus.configured && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            권한 변경 비밀번호가 아직 없습니다. {pinStatus.ownerUsername} 계정으로 먼저 설정해야 권한을 바꿀 수 있습니다.
+          </Alert>
+        )}
 
         {loading ? (
           <Box display="grid" sx={{ placeItems: "center" }} minHeight={200}>
@@ -287,7 +366,9 @@ export default function AdminUsers() {
                     </TableCell>
                     <TableCell>{user.nickname ?? "-"}</TableCell>
                     <TableCell>
-                      {me?.email === user.username || me?.username === user.username ? (
+                      {isOwnerRow(user) ? (
+                        <Chip label="관리자 (고정)" size="small" color="primary" />
+                      ) : me?.email === user.username || me?.username === user.username ? (
                         <Chip label={`${ROLE_LABELS[user.roles[0]] ?? user.roles[0]} (나)`} size="small" color="secondary" />
                       ) : (
                         <Stack direction="row" spacing={1} alignItems="center">
@@ -331,7 +412,11 @@ export default function AdminUsers() {
                         : "-"}
                     </TableCell>
                     <TableCell align="right">
-                      <IconButton aria-label="회원 정보 수정" onClick={() => handleOpenDialog(user)}>
+                      <IconButton
+                        aria-label="회원 정보 수정"
+                        onClick={() => handleOpenDialog(user)}
+                        disabled={isOwnerRow(user) && !pinStatus?.canManage}
+                      >
                         <EditIcon />
                       </IconButton>
                     </TableCell>
@@ -395,6 +480,85 @@ export default function AdminUsers() {
           </Button>
           <Button onClick={handleSave} variant="contained" disabled={isSaving}>
             {isSaving ? "저장 중..." : "저장"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={Boolean(roleRequest)} onClose={() => setRoleRequest(null)} maxWidth="xs" fullWidth>
+        <DialogTitle fontWeight={800}>권한 변경 확인</DialogTitle>
+        <DialogContent>
+          {roleRequest && (
+            <Typography sx={{ mb: 2 }}>
+              <b>{roleRequest.user.nickname ?? roleRequest.user.username}</b>님의 권한을{" "}
+              {ROLE_LABELS[roleRequest.user.roles[0] ?? "GUEST"]}에서 <b>{ROLE_LABELS[roleRequest.role]}</b>(으)로 바꿉니다. 바로
+              적용됩니다.
+            </Typography>
+          )}
+          <TextField
+            autoFocus
+            fullWidth
+            label="권한 변경 비밀번호 (숫자 4자리)"
+            type="password"
+            value={pin}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") submitRoleChange();
+            }}
+            inputProps={{ inputMode: "numeric", maxLength: 4, autoComplete: "off", "aria-label": "권한 변경 비밀번호" }}
+            error={Boolean(pinError)}
+            helperText={pinError ?? " "}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRoleRequest(null)}>취소</Button>
+          <Button
+            variant="contained"
+            onClick={submitRoleChange}
+            disabled={pin.length !== 4 || roleSaving !== null}
+          >
+            {roleSaving !== null ? <CircularProgress size={20} color="inherit" /> : "변경"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={pinDialog} onClose={() => setPinDialog(false)} maxWidth="xs" fullWidth>
+        <DialogTitle fontWeight={800}>
+          {pinStatus?.configured ? "권한 변경 비밀번호 변경" : "권한 변경 비밀번호 설정"}
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Typography variant="body2" color="text.secondary">
+              관리자가 회원 권한을 바꿀 때 입력하는 숫자 4자리입니다. 이 비밀번호는 {pinStatus?.ownerUsername} 계정만 바꿀 수
+              있습니다.
+            </Typography>
+            {pinStatus?.configured && (
+              <TextField
+                label="현재 비밀번호"
+                type="password"
+                value={pinForm.current}
+                onChange={(e) => setPinForm((f) => ({ ...f, current: digits4(e.target.value) }))}
+                inputProps={{ inputMode: "numeric", maxLength: 4, autoComplete: "off" }}
+              />
+            )}
+            <TextField
+              label="새 비밀번호 (숫자 4자리)"
+              type="password"
+              value={pinForm.next}
+              onChange={(e) => setPinForm((f) => ({ ...f, next: digits4(e.target.value) }))}
+              inputProps={{ inputMode: "numeric", maxLength: 4, autoComplete: "off" }}
+            />
+            <TextField
+              label="새 비밀번호 확인"
+              type="password"
+              value={pinForm.confirm}
+              onChange={(e) => setPinForm((f) => ({ ...f, confirm: digits4(e.target.value) }))}
+              inputProps={{ inputMode: "numeric", maxLength: 4, autoComplete: "off" }}
+            />
+            {pinFormError && <Alert severity="error">{pinFormError}</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPinDialog(false)}>취소</Button>
+          <Button variant="contained" onClick={savePin} disabled={pinSaving}>
+            {pinSaving ? <CircularProgress size={20} color="inherit" /> : "저장"}
           </Button>
         </DialogActions>
       </Dialog>
