@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 public class UserService {
     private final UserRepository userRepository;
     private final HostRepository hostRepository;
+    private final com.example.sharestay.repository.RoomRepository roomRepository;
     private final BCryptPasswordEncoder passwordEncoder;
 
     public AuthResponse signup(SignupRequest request) {
@@ -97,6 +98,47 @@ public class UserService {
 
         User saved = userRepository.save(user);
         return toResponse(saved);
+    }
+
+    private static final java.util.Set<String> ROLES = java.util.Set.of("GUEST", "HOST", "ADMIN");
+
+    /**
+     * 관리자 전용 권한 변경. 권한은 요청마다 DB에서 읽으므로 바로 반영된다.
+     * - 자기 자신의 권한은 바꿀 수 없다 (실수로 관리자 권한을 잃지 않도록)
+     * - 마지막 관리자는 강등할 수 없다
+     * - 등록한 방이 있는 호스트는 게스트로 바꿀 수 없다 (방 관리 권한이 사라지므로)
+     * - 호스트가 되면 호스트 프로필을 만들어 둔다
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public UserProfileResponse changeRole(Long userId, String rawRole) {
+        if (!SecurityUtils.isAdmin()) {
+            throw new AccessDeniedException("관리자만 권한을 바꿀 수 있습니다.");
+        }
+        String role = rawRole == null ? "" : rawRole.trim().toUpperCase().replaceFirst("^ROLE_", "");
+        if (!ROLES.contains(role)) {
+            throw new IllegalArgumentException("권한은 GUEST, HOST, ADMIN 중 하나여야 합니다.");
+        }
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("회원을 찾을 수 없습니다."));
+        String current = user.getRole() == null ? "GUEST" : user.getRole().toUpperCase().replaceFirst("^ROLE_", "");
+        if (current.equals(role)) {
+            return toResponse(user);
+        }
+        if (user.getUsername() != null && user.getUsername().equals(SecurityUtils.getCurrentUsername())) {
+            throw new IllegalArgumentException("자기 자신의 권한은 바꿀 수 없습니다. 다른 관리자에게 요청해 주세요.");
+        }
+        if ("ADMIN".equals(current) && userRepository.countByRoleIgnoreCase("ADMIN") <= 1) {
+            throw new IllegalArgumentException("마지막 관리자는 다른 권한으로 바꿀 수 없습니다.");
+        }
+        Host host = hostRepository.findByUser(user).orElse(null);
+        if ("GUEST".equals(role) && host != null && !roomRepository.findByHostId(host.getId()).isEmpty()) {
+            throw new IllegalArgumentException("등록한 방이 있는 호스트는 게스트로 바꿀 수 없습니다. 방을 먼저 정리해 주세요.");
+        }
+        if ("HOST".equals(role) && host == null) {
+            hostRepository.save(new Host("", true, user));
+        }
+        user.setRole(role);
+        return toResponse(userRepository.save(user));
     }
 
     private void handleHostUpdate(User user, UpdateUserRequest request) {

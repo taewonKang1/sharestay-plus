@@ -1,4 +1,4 @@
-﻿﻿// src/pages/AdminUsers.tsx
+// src/pages/AdminUsers.tsx
 import {
   Avatar,
   Box,
@@ -10,7 +10,10 @@ import {
   DialogContent,
   DialogTitle,
   IconButton,
+  MenuItem,
   Paper,
+  Select,
+  Snackbar,
   Stack,
   Table,
   TableBody,
@@ -23,6 +26,8 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import EditIcon from "@mui/icons-material/Edit";
 import { api } from "../lib/api";
+import { apiErrorMessage } from "../lib/community";
+import { useAuth } from "../auth/useAuth";
 import type { Roles, UserInfo } from "../auth/types";
 
 interface BackendUser {
@@ -80,7 +85,12 @@ interface EditForm {
   hostIntroduction: string;
 }
 
+const ROLE_LABELS: Record<string, string> = { GUEST: "게스트", HOST: "호스트", ADMIN: "관리자" };
+
 export default function AdminUsers() {
+  const { user: me } = useAuth();
+  const [roleSaving, setRoleSaving] = useState<number | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,6 +125,26 @@ export default function AdminUsers() {
   useEffect(() => {
     fetchUsers();
   }, []);
+
+  const handleRoleChange = async (target: AdminUser, nextRole: Roles) => {
+    const current = target.roles[0] ?? "GUEST";
+    if (nextRole === current) return;
+    const ok = window.confirm(
+      `${target.nickname ?? target.username}님의 권한을 ${ROLE_LABELS[current] ?? current}에서 ${ROLE_LABELS[nextRole]}(으)로 바꿀까요?\n바로 적용됩니다.`
+    );
+    if (!ok) return;
+    setRoleSaving(Number(target.id));
+    try {
+      const { data } = await api.patch<BackendUser>(`/admin/users/${target.id}/role`, { role: nextRole });
+      const updated = mapBackendUser({ ...data, id: data.id ?? Number(target.id) });
+      setUsers((prev) => prev.map((u) => (u.id === target.id ? { ...u, role: updated.role, roles: updated.roles } : u)));
+      setToast(`${target.nickname ?? target.username}님의 권한을 ${ROLE_LABELS[nextRole]}(으)로 바꿨습니다.`);
+    } catch (err) {
+      alert(apiErrorMessage(err, "권한을 바꾸지 못했습니다."));
+    } finally {
+      setRoleSaving(null);
+    }
+  };
 
   const handleOpenDialog = (user: AdminUser) => {
     setSelectedUser(user);
@@ -199,7 +229,7 @@ export default function AdminUsers() {
               회원 관리
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              전체 회원 정보를 조회하고 프로필 데이터를 수정할 수 있습니다.
+              전체 회원 정보를 조회하고 프로필과 권한(게스트·호스트·관리자)을 바꿀 수 있습니다. 권한 변경은 바로 적용됩니다.
             </Typography>
           </Box>
           <Button variant="outlined" onClick={fetchUsers} disabled={loading}>
@@ -257,16 +287,25 @@ export default function AdminUsers() {
                     </TableCell>
                     <TableCell>{user.nickname ?? "-"}</TableCell>
                     <TableCell>
-                      <Stack direction="row" spacing={1}>
-                        {user.roles.map((role) => (
-                          <Chip
-                            key={role}
-                            label={role}
+                      {me?.email === user.username || me?.username === user.username ? (
+                        <Chip label={`${ROLE_LABELS[user.roles[0]] ?? user.roles[0]} (나)`} size="small" color="secondary" />
+                      ) : (
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <Select
                             size="small"
-                            color="secondary"
-                          />
-                        ))}
-                      </Stack>
+                            value={user.roles[0] ?? "GUEST"}
+                            onChange={(e) => handleRoleChange(user, e.target.value as Roles)}
+                            disabled={roleSaving === Number(user.id)}
+                            inputProps={{ "aria-label": `${user.username} 권한` }}
+                            sx={{ minWidth: 110 }}
+                          >
+                            <MenuItem value="GUEST">게스트</MenuItem>
+                            <MenuItem value="HOST">호스트</MenuItem>
+                            <MenuItem value="ADMIN">관리자</MenuItem>
+                          </Select>
+                          {roleSaving === Number(user.id) && <CircularProgress size={18} />}
+                        </Stack>
+                      )}
                     </TableCell>
                     <TableCell>{user.phoneNumber ?? "-"}</TableCell>
                     <TableCell>{user.address ?? "-"}</TableCell>
@@ -359,6 +398,7 @@ export default function AdminUsers() {
           </Button>
         </DialogActions>
       </Dialog>
+      <Snackbar open={Boolean(toast)} autoHideDuration={2500} onClose={() => setToast(null)} message={toast} />
     </>
   );
 }
