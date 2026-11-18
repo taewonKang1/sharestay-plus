@@ -239,6 +239,12 @@ export default function ListRoom() {
       alert("이 기능은 호스트 전용입니다. 호스트 전환을 완료해 주세요.");
       return;
     }
+    if (selectedLifestyle.length === 0) {
+      // 생활 궁합은 이 태그로 계산하므로 하나 이상 받는다
+      alert("생활 패턴을 하나 이상 골라 주세요. 게스트와의 생활 궁합 계산에 쓰입니다.");
+      document.getElementById("lifestyle-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
 
     try {
       const rentPrice = Number(values.rentPrice);
@@ -542,7 +548,8 @@ export default function ListRoom() {
                 </Grid>
               </SectionPaper>
 
-              <SectionPaper title="생활 패턴">
+              <SectionPaper title="생활 패턴 (1개 이상 필수)">
+                <Box id="lifestyle-section" />
                 <CheckboxGroup
                   options={lifestyleOptions}
                   selected={selectedLifestyle}
