@@ -24,6 +24,7 @@ public class LoginRecordService {
 
     private final LoginRecordRepository repository;
     private final AccessRecordRepository accessRepository;
+    private final com.example.sharestay.repository.UserRepository userRepository;
 
     /** 서버가 UTC라도 한국 시각으로 남긴다 */
     public static LocalDateTime now() {
@@ -43,7 +44,8 @@ public class LoginRecordService {
             String ip = cut(clientIp(req), 64);
             String[] p = parseUserAgent(ua);
             String device = cut(deviceName(ua, model), 60);
-            String key = userId + "|" + ip + "|" + device + "|" + p[0];
+            // 기기 상세값이 함께 온 요청(ping)은 따로 세어, API 요청 기록 때문에 상세값이 빠지지 않게 한다
+            String key = userId + "|" + ip + "|" + device + "|" + p[0] + (client != null ? "|c" : "");
             long nowMs = System.currentTimeMillis();
             Long last = accessThrottle.get(key);
             if (last != null && nowMs - last < 10 * 60_000L) return;
@@ -98,6 +100,28 @@ public class LoginRecordService {
 
     private static Double parseDouble(String v) {
         try { return v == null || v.isBlank() ? null : Double.parseDouble(v); } catch (NumberFormatException e) { return null; }
+    }
+
+    private final Map<String, Long> userIdCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * 로그인한 사용자의 일반 API 요청에서 접속 이력을 남긴다 (같은 IP·기기는 10분에 한 번만 DB에 씀).
+     * 요청마다 트랜잭션을 열지 않도록 여기에는 @Transactional을 두지 않는다 (저장은 저장소 메서드 단위).
+     */
+    public void recordAccessForUsername(HttpServletRequest req, String username) {
+        if (username == null || username.isBlank()) return;
+        try {
+            Long uid = userIdCache.get(username);
+            if (uid == null) {
+                uid = userRepository.findByUsername(username).map(com.example.sharestay.entity.User::getId).orElse(null);
+                if (uid == null) return;
+                if (userIdCache.size() > 50_000) userIdCache.clear();
+                userIdCache.put(username, uid);
+            }
+            recordAccess(req, uid, null);
+        } catch (Exception e) {
+            log.warn("접속 이력 저장 실패: {}", e.getMessage());
+        }
     }
 
     /** 사람이 읽기 쉬운 기기 이름: 휴대폰 (iPhone), 윈도우 PC, 애플 Mac ... */
@@ -163,6 +187,7 @@ public class LoginRecordService {
             String[] parsed = parseUserAgent(ua);
             String lang = req.getHeader("Accept-Language");
             if (lang != null) lang = cut(lang.split(",")[0].trim(), 40);
+            if (success && userId != null) recordAccess(req, userId, null);
             repository.save(new LoginRecord(userId, cut(username, 120), method, success, failReason,
                     cut(clientIp(req), 64), cut(req.getHeader("CF-IPCountry"), 8), ua,
                     parsed[0], parsed[1], parsed[2], lang));

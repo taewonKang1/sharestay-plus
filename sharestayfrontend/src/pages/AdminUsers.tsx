@@ -45,6 +45,7 @@ import { apiErrorMessage } from "../lib/community";
 import { useAuth } from "../auth/useAuth";
 import UserAvatar from "../components/UserAvatar";
 import { ADMIN_UNLOCK_EVENT, clearUnlock, getUnlockToken, unlockExpiresAt, unlockWithPin } from "../lib/adminUnlock";
+import GuestVisitors from "../components/Admin/GuestVisitors";
 import UserInsightPanel from "../components/Admin/UserInsightPanel";
 import { timeAgo } from "../components/Admin/format";
 import PinInput, { slideBack, slideNext, type PinStatus } from "../components/PinInput";
@@ -412,7 +413,13 @@ export default function AdminUsers() {
   const [expanded, setExpanded] = useState<number | null>(null);
 
   // 접속 중 표시: 30초마다 서버의 마지막 활동 시각을 받아 온다
-  const [presence, setPresence] = useState<{ lastSeen: Record<string, string>; windowSeconds: number; onlineCount: number }>({
+  const [presence, setPresence] = useState<{
+    lastSeen: Record<string, string>;
+    windowSeconds: number;
+    onlineCount: number;
+    memberOnlineCount?: number;
+    guestOnlineCount?: number;
+  }>({
     lastSeen: {},
     windowSeconds: 180,
     onlineCount: 0,
@@ -565,8 +572,12 @@ export default function AdminUsers() {
               <Typography variant="body2" fontWeight={700}>
                 지금 접속 중 {presence.onlineCount}명
               </Typography>
+              <Typography variant="body2" color="text.secondary">
+                (회원 {presence.memberOnlineCount ?? presence.onlineCount} · 비회원 {presence.guestOnlineCount ?? 0})
+              </Typography>
+              <GuestVisitors guestOnline={presence.guestOnlineCount ?? 0} />
               <Typography variant="caption" color="text.secondary">
-                (최근 {Math.round(presence.windowSeconds / 60)}분 안에 활동, 30초마다 갱신)
+                · 최근 {Math.round(presence.windowSeconds / 60)}분 안에 활동, 30초마다 갱신
               </Typography>
             </Stack>
           </Box>

@@ -13,6 +13,7 @@ public class PresenceController {
     private final PresenceService presenceService;
     private final com.example.sharestay.loginlog.LoginRecordService loginRecordService;
     private final com.example.sharestay.repository.UserRepository userRepository;
+    private final com.example.sharestay.adminsettings.RoleChangePinService pinService;
     /** username → user id (접속 이력 저장용) */
     private final java.util.Map<String, Long> idCache = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -38,6 +39,7 @@ public class PresenceController {
             jakarta.servlet.http.HttpServletRequest req,
             @org.springframework.web.bind.annotation.RequestParam Map<String, String> params) {
         if (auth != null) {
+            presenceService.forgetVisitor(params.get("vid"));
             Map<String, Object> info = new java.util.LinkedHashMap<>();
             params.forEach((k, v) -> { if (CLIENT_KEYS.contains(k)) put(info, k, v, 300); });
             put(info, "ip", com.example.sharestay.loginlog.LoginRecordService.clientIp(req), 64);
@@ -55,6 +57,36 @@ public class PresenceController {
             loginRecordService.recordAccess(req, uid, params);
         }
         return Map.of("ok", true);
+    }
+
+    private static final java.util.regex.Pattern VID = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{8,40}");
+
+    /** 비회원 방문자: 로그인 없이 화면을 열어 둔 사람 (메모리에만, 하루 지나면 사라짐) */
+    @GetMapping("/api/presence/visit")
+    public Map<String, Boolean> visit(jakarta.servlet.http.HttpServletRequest req,
+                                      @org.springframework.web.bind.annotation.RequestParam Map<String, String> params) {
+        String vid = params.get("vid");
+        if (vid == null || !VID.matcher(vid).matches()) return Map.of("ok", false);
+        Map<String, Object> info = new java.util.LinkedHashMap<>();
+        params.forEach((k, v) -> { if (CLIENT_KEYS.contains(k)) put(info, k, v, 300); });
+        put(info, "ip", com.example.sharestay.loginlog.LoginRecordService.clientIp(req), 64);
+        put(info, "country", req.getHeader("CF-IPCountry"), 8);
+        String ua = req.getHeader("User-Agent");
+        put(info, "userAgent", ua, 400);
+        String[] p = com.example.sharestay.loginlog.LoginRecordService.parseUserAgent(ua);
+        put(info, "browser", p[0], 40);
+        put(info, "os", p[1], 40);
+        put(info, "deviceName", com.example.sharestay.loginlog.LoginRecordService.deviceName(ua, params.get("uaModel")), 60);
+        presenceService.visit(vid, info);
+        return Map.of("ok", true);
+    }
+
+    /** 관리자: 비회원 방문자 목록 (IP 등이 있으므로 관리자 비밀번호 필요) */
+    @GetMapping("/api/admin/presence/visitors")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Map<String, Object> visitors(@org.springframework.web.bind.annotation.RequestHeader(value = "X-Admin-Unlock", required = false) String unlock) {
+        pinService.requireUnlock(unlock);
+        return Map.of("onlineCount", presenceService.guestOnlineCount(), "visitors", presenceService.visitors(200));
     }
 
     private static void put(Map<String, Object> m, String k, String v, int max) {

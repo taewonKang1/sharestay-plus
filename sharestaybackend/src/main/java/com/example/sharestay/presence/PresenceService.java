@@ -23,6 +23,79 @@ public class PresenceService {
     /** username → 최근 본 페이지 (최대 50개, 새것이 앞) */
     private final Map<String, java.util.Deque<Map<String, String>>> pageHistory = new ConcurrentHashMap<>();
 
+    // ---------- 비회원 방문자 (브라우저마다 무작위 방문자 ID) ----------
+    private final Map<String, Instant> visitorSeen = new ConcurrentHashMap<>();
+    private final Map<String, Instant> visitorFirst = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, Object>> visitorInfo = new ConcurrentHashMap<>();
+    private final Map<String, java.util.Deque<Map<String, String>>> visitorPages = new ConcurrentHashMap<>();
+
+    public void visit(String vid, Map<String, Object> info) {
+        if (vid == null || vid.isBlank()) return;
+        Instant now = Instant.now();
+        if (visitorSeen.size() > 20_000) pruneVisitors(Duration.ofHours(1));
+        visitorSeen.put(vid, now);
+        visitorFirst.putIfAbsent(vid, now);
+        Map<String, Object> m = new LinkedHashMap<>(info);
+        m.put("updatedAt", now.toString());
+        visitorInfo.put(vid, m);
+        Object path = info.get("path");
+        if (path != null) {
+            java.util.Deque<Map<String, String>> h = visitorPages.computeIfAbsent(vid, k -> new java.util.concurrent.ConcurrentLinkedDeque<>());
+            Map<String, String> top = h.peekFirst();
+            if (top == null || !path.toString().equals(top.get("path"))) {
+                Map<String, String> e = new LinkedHashMap<>();
+                e.put("path", path.toString());
+                if (info.get("title") != null) e.put("title", info.get("title").toString());
+                e.put("at", now.toString());
+                h.addFirst(e);
+                while (h.size() > 30) h.pollLast();
+            }
+        }
+    }
+
+    /** 로그인하면 방문자 기록은 회원 쪽으로 넘어가므로 지운다 */
+    public void forgetVisitor(String vid) {
+        if (vid == null) return;
+        visitorSeen.remove(vid);
+        visitorFirst.remove(vid);
+        visitorInfo.remove(vid);
+        visitorPages.remove(vid);
+    }
+
+    private void pruneVisitors(Duration keep) {
+        Instant cut = Instant.now().minus(keep);
+        visitorSeen.entrySet().removeIf(e -> e.getValue().isBefore(cut));
+        visitorFirst.keySet().removeIf(k -> !visitorSeen.containsKey(k));
+        visitorInfo.keySet().removeIf(k -> !visitorSeen.containsKey(k));
+        visitorPages.keySet().removeIf(k -> !visitorSeen.containsKey(k));
+    }
+
+    public long guestOnlineCount() {
+        Instant cut = Instant.now().minus(ONLINE_WINDOW);
+        return visitorSeen.values().stream().filter(t -> t.isAfter(cut)).count();
+    }
+
+    /** 최근 하루 비회원 방문자 (최근 활동 순) */
+    public java.util.List<Map<String, Object>> visitors(int limit) {
+        pruneVisitors(Duration.ofDays(1));
+        Instant cut = Instant.now().minus(ONLINE_WINDOW);
+        return visitorSeen.entrySet().stream()
+                .sorted(Map.Entry.<String, Instant>comparingByValue().reversed())
+                .limit(limit)
+                .map(e -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("visitorId", e.getKey().length() > 8 ? e.getKey().substring(0, 8) : e.getKey());
+                    m.put("online", e.getValue().isAfter(cut));
+                    m.put("lastSeenAt", e.getValue().toString());
+                    Instant first = visitorFirst.get(e.getKey());
+                    m.put("firstSeenAt", first == null ? null : first.toString());
+                    m.put("client", visitorInfo.getOrDefault(e.getKey(), Map.of()));
+                    java.util.Deque<Map<String, String>> h = visitorPages.get(e.getKey());
+                    m.put("pages", h == null ? java.util.List.of() : java.util.List.copyOf(h));
+                    return m;
+                }).toList();
+    }
+
     public void updateClient(String username, Map<String, Object> info) {
         if (username == null || username.isBlank()) return;
         Map<String, Object> m = new LinkedHashMap<>(info);
@@ -84,7 +157,10 @@ public class PresenceService {
         Map<String, Instant> seen = new LinkedHashMap<>(lastSeen);
         long online = seen.values().stream().filter(t -> t.isAfter(now.minus(ONLINE_WINDOW))).count();
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("onlineCount", online);
+        long guests = guestOnlineCount();
+        out.put("onlineCount", online + guests);
+        out.put("memberOnlineCount", online);
+        out.put("guestOnlineCount", guests);
         out.put("windowSeconds", ONLINE_WINDOW.toSeconds());
         out.put("serverTime", now.toString());
         Map<String, String> last = new LinkedHashMap<>();

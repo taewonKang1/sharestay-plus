@@ -101,29 +101,48 @@ function collect(): Record<string, string> {
   return params;
 }
 
-let last = 0;
-export async function sendPresence(force = false) {
-  const now = Date.now();
-  if (!force && now - last < 20_000) return;
-  last = now;
-  await loadHighEntropy();
+/** 비회원 방문자 ID: 브라우저마다 무작위 값 (개인을 알아낼 수 있는 값이 아님) */
+const VISITOR_KEY = "sharestay.visitorId";
+function visitorId() {
   try {
-    await api.get("/users/me/ping", { params: collect() });
+    let v = localStorage.getItem(VISITOR_KEY);
+    if (!v) {
+      v = (crypto.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^A-Za-z0-9]/g, "").slice(0, 24);
+      localStorage.setItem(VISITOR_KEY, v);
+    }
+    return v;
+  } catch {
+    return "";
+  }
+}
+
+let last = 0;
+let lastMode: boolean | null = null;
+export async function sendPresence(loggedIn: boolean, force = false) {
+  const now = Date.now();
+  if (!force && lastMode === loggedIn && now - last < 20_000) return;
+  last = now;
+  lastMode = loggedIn;
+  await loadHighEntropy();
+  const params = { ...collect(), vid: visitorId() };
+  try {
+    // 로그인했으면 회원 접속, 아니면 비회원 방문으로 알린다
+    await api.get(loggedIn ? "/users/me/ping" : "/presence/visit", { params });
   } catch {
     /* 실패해도 화면에는 영향 없음 */
   }
 }
 
 /** 페이지를 옮길 때 */
-export function presencePageView() {
+export function presencePageView(loggedIn: boolean) {
   countView();
-  void sendPresence(true);
+  void sendPresence(loggedIn, true);
 }
 
-/** 로그인 상태에서 1분마다, 탭이 보일 때만 */
-export function startPresence(): () => void {
+/** 1분마다, 탭이 보일 때만 */
+export function startPresence(loggedIn: boolean): () => void {
   const tick = () => {
-    if (document.visibilityState === "visible") void sendPresence();
+    if (document.visibilityState === "visible") void sendPresence(loggedIn);
   };
   const timer = window.setInterval(tick, 60_000);
   document.addEventListener("visibilitychange", tick);
