@@ -92,10 +92,10 @@ export default function VisitRequestButton({ roomId, roomTitle }: { roomId: numb
         fullWidth
         variant="outlined"
         startIcon={<EventAvailableOutlinedIcon />}
-        sx={{ borderRadius: 999, py: 1.2 }}
+        sx={{ borderRadius: 999, py: 1, whiteSpace: "nowrap" }}
         onClick={openDialog}
       >
-        방문 일정 요청
+        방문 요청
       </Button>
       <Dialog open={open} onClose={() => !sending && setOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle fontWeight={800}>방문 일정 요청</DialogTitle>

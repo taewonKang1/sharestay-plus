@@ -1,0 +1,62 @@
+package com.example.sharestay.presence;
+
+import java.util.Map;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequiredArgsConstructor
+public class PresenceController {
+
+    private final PresenceService presenceService;
+
+    /**
+     * 화면이 열려 있는 동안 1분마다 부른다. 인터셉터가 활동 시각을 남기고,
+     * 여기서는 접속 환경(현재 페이지, 화면 크기, 시간대, 언어)을 받아 둔다.
+     */
+    /** 화면이 보내는 접속 환경 키 (이 목록 밖의 값은 버린다) */
+    private static final java.util.Set<String> CLIENT_KEYS = java.util.Set.of(
+            "path", "title", "screen", "viewport", "pixelRatio", "colorDepth", "orientation",
+            "timezone", "tzOffset", "language", "languages", "platform", "cores", "memoryGb", "touchPoints",
+            "network", "downlinkMbps", "rttMs", "saveData", "cookies", "doNotTrack", "theme", "reducedMotion",
+            "standalone", "referrer", "landing", "utm", "sessionStart", "pageViews", "visible",
+            "uaBrands", "uaMobile", "uaPlatform", "uaPlatformVersion", "uaModel", "uaArch");
+
+    /**
+     * 화면이 열려 있는 동안 1분마다, 그리고 페이지를 옮길 때 부른다.
+     * 인터셉터가 활동 시각을 남기고, 여기서는 브라우저가 알려 주는 접속 환경을 받아 둔다.
+     */
+    @GetMapping("/api/users/me/ping")
+    public Map<String, Boolean> ping(
+            org.springframework.security.core.Authentication auth,
+            jakarta.servlet.http.HttpServletRequest req,
+            @org.springframework.web.bind.annotation.RequestParam Map<String, String> params) {
+        if (auth != null) {
+            Map<String, Object> info = new java.util.LinkedHashMap<>();
+            params.forEach((k, v) -> { if (CLIENT_KEYS.contains(k)) put(info, k, v, 300); });
+            put(info, "ip", com.example.sharestay.loginlog.LoginRecordService.clientIp(req), 64);
+            put(info, "country", req.getHeader("CF-IPCountry"), 8);
+            String ua = req.getHeader("User-Agent");
+            put(info, "userAgent", ua, 400);
+            String[] p = com.example.sharestay.loginlog.LoginRecordService.parseUserAgent(ua);
+            put(info, "browser", p[0], 40);
+            put(info, "os", p[1], 40);
+            put(info, "device", p[2], 16);
+            presenceService.updateClient(auth.getName(), info);
+        }
+        return Map.of("ok", true);
+    }
+
+    private static void put(Map<String, Object> m, String k, String v, int max) {
+        if (v == null || v.isBlank()) return;
+        m.put(k, v.length() > max ? v.substring(0, max) : v);
+    }
+
+    @GetMapping("/api/admin/presence")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Map<String, Object> presence() {
+        return presenceService.snapshot();
+    }
+}

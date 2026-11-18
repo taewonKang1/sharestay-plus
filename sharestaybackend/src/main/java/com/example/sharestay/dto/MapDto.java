@@ -9,6 +9,7 @@ import java.util.List;
 @Builder
 public class MapDto {
     private Long roomId;
+    private String code;
     private String title;
     private String address;
     private String type;

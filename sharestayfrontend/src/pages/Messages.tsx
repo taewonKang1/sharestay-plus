@@ -42,6 +42,7 @@ import {
   type ChatMessage,
   type Conversation,
 } from "../lib/community";
+import { roomPath } from "../types/room";
 
 const LIST_POLL_MS = 15000;
 const THREAD_POLL_MS = 5000;
@@ -302,7 +303,7 @@ export default function Messages() {
                         size="small"
                         startIcon={<HomeWorkOutlinedIcon />}
                         component={RouterLink}
-                        to={`/rooms/${active.roomId}`}
+                        to={roomPath({ code: active.roomCode, roomId: active.roomId })}
                       >
                         방 보기
                       </Button>

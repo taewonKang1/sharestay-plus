@@ -72,6 +72,10 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
 
     List<Room> findByDuplicatePhotoSuspectTrue();
 
+    java.util.Optional<Room> findByCode(String code);
+
+    List<Room> findTop200ByCodeIsNull();
+
 
 
 }

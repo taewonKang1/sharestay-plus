@@ -25,4 +25,5 @@ public class UserProfileResponse {
     private Boolean demo;
     private String profileImageUrl;
     private Boolean identityVerified;
+    private String memberCode;
 }

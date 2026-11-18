@@ -40,6 +40,9 @@ public class RoomRequest {   // 방 등록, 수정 할 때 필요함
     // 영상 투어 링크 (선택)
     private String videoUrl;
 
+    /** 지도 검색 결과의 '시도 시군구' */
+    private String region;
+
     private static final java.util.regex.Pattern VIDEO_URL = java.util.regex.Pattern.compile(
             "^https://(www\\.|m\\.)?(youtube\\.com/(watch\\?v=|shorts/|embed/)|youtu\\.be/|vimeo\\.com/)[A-Za-z0-9_\\-?=&/.]{3,200}$");
 
@@ -98,6 +101,7 @@ public class RoomRequest {   // 방 등록, 수정 할 때 필요함
         room.setTotalMembers(this.totalMembers);
         room.setHouseRules(cleanHouseRules());
         room.setVideoUrl(cleanVideoUrl(this.videoUrl));
+        if (this.region != null && !this.region.isBlank()) room.setRegion(this.region.trim());
         return room;
     }
     //    private List<MultipartFile> images; // 여러 이미지 업로드 가능

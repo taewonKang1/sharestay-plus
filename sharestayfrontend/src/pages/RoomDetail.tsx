@@ -14,6 +14,8 @@ import { Link as RouterLink, useParams } from "react-router-dom";
 import SiteFooter from "../components/SiteFooter";
 import SiteHeader from "../components/SiteHeader";
 import { api } from "../lib/api";
+import { regionFromCoords } from "../lib/geo";
+import type { RoomSafety } from "../lib/safety";
 import type {
   RoomDetailApiResponse,
   RoomImage,
@@ -281,6 +283,10 @@ export default function RoomDetail() {
           images,
         };
         setRoom(mapped);
+        // 예전 숫자 주소로 들어왔으면 방 코드 주소로 바꿔 보여 준다 (새로고침 없이)
+        if (mapped.code && /^\d+$/.test(roomId) && window.location.pathname === `/rooms/${roomId}`) {
+          window.history.replaceState(window.history.state, "", `/rooms/${mapped.code}${window.location.search}${window.location.hash}`);
+        }
         setActiveImage(images[0]?.imageUrl ?? fallbackImage);
         console.log(images);
 
@@ -325,6 +331,27 @@ export default function RoomDetail() {
     loadFavorites();
   }, [user?.id]);
 
+
+  // 예전에 시·구 없이 짧게 적은 주소는 안전도를 못 찾으므로, 좌표로 '시도 시군구'를 찾아 보완한다
+  const needsSafetyFallback = Boolean(room && !room.safety && room.latitude && room.longitude);
+  useEffect(() => {
+    if (!needsSafetyFallback || !room?.latitude || !room?.longitude) return;
+    let cancelled = false;
+    (async () => {
+      const region = await regionFromCoords(Number(room.latitude), Number(room.longitude));
+      if (!region || cancelled) return;
+      try {
+        const { data, status } = await api.get<RoomSafety>("/statistics/safety/lookup", { params: { address: region } });
+        if (!cancelled && status === 200 && data) setRoom((prev) => (prev && !prev.safety ? { ...prev, safety: data } : prev));
+      } catch {
+        /* 못 찾으면 그대로 둔다 */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsSafetyFallback, room?.roomId]);
 
   // 수정: 공유 링크 생성 및 복사
 const handleShareLink = () => {
@@ -758,80 +785,49 @@ const isLiked = room
             
               <Paper
                 sx={{
-                  p: { xs: 3, md: 4 },
+                  p: { xs: 2.5, md: 3 },
                   borderRadius: 4,
                   boxShadow: "0 24px 48px rgba(15, 40, 105, 0.12)",
+                  // 화면보다 길어지면 카드 안에서 스크롤 (페이지 끝까지 내리지 않아도 버튼이 보이도록)
+                  maxHeight: { md: "calc(100vh - 112px)" },
+                  overflowY: { md: "auto" },
+                  scrollbarWidth: "thin",
                 }}
               >
-                <Stack spacing={3}>
+                <Stack spacing={2}>
                   {/* 가격 */}
                   <Box>
-                    {/* 월세 + /월 : 같은 줄, /월은 작게 */}
                     <Stack direction="row" spacing={0.5} alignItems="baseline">
-                      <Typography
-                        variant="h4"        // 더 크게
-                        color="primary"
-                        fontWeight={800}
-                      >
+                      <Typography variant="h4" color="primary" fontWeight={800} sx={{ fontSize: { md: 30 } }}>
                         {formatMonthly(room.rentPrice)}
                       </Typography>
-                      <Typography
-                        variant="body2"     // 더 작게
-                        color="text.secondary"
-                      >
+                      <Typography variant="body2" color="text.secondary">
                         /월
                       </Typography>
                     </Stack>
-
-
-                    {/* 여기에 보증금/관리비 등 있으면 추가 */}
-                    <Stack spacing={0.5} sx={{ mt: 2 }}>
-                      <Stack direction="row" justifyContent="space-between">
-                        <Typography variant="body2" color="text.secondary">
-                          보증금
-                        </Typography>
-                        <Typography variant="body2" fontWeight={600}>
-                          {formatMoney(room.deposit ?? 0)}
-                        </Typography>
-                      </Stack>
+                    <Stack direction="row" justifyContent="space-between" sx={{ mt: 1 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        보증금
+                      </Typography>
+                      <Typography variant="body2" fontWeight={600}>
+                        {formatMoney(room.deposit ?? 0)}
+                      </Typography>
                     </Stack>
                   </Box>
 
-                  <Divider />
-
-                  {/* 룸메이트 조건 요약 */}
-                  <Stack spacing={1}>
-                    <Typography
-                      variant="subtitle2"
-                      color="text.secondary"
-                      sx={{ fontWeight: 700 }}
-                    >
-                      룸메이트 조건
-                    </Typography>
-                    <Stack spacing={0.5}>
-                      {room.preferredGender && (
-                        <Stack direction="row" justifyContent="space-between">
-                          <Typography variant="body2" color="text.secondary">
-                            성별
-                          </Typography>
-                          <Typography variant="body2" fontWeight={600}>
-                            {genderLabel(room.preferredGender)}
-                          </Typography>
-                        </Stack>
-                      )}
-
-                      {room.preferredAge && (
-                        <Stack direction="row" justifyContent="space-between">
-                          <Typography variant="body2" color="text.secondary">
-                            연령
-                          </Typography>
-                          <Typography variant="body2" fontWeight={600}>
-                            {ageLabel(room.preferredAge)}
-                          </Typography>
-                        </Stack>
-                      )}
-                    </Stack>
-                  </Stack>
+                  {/* 룸메이트 조건 요약 (있을 때만, 한 줄로) */}
+                  {(room.preferredGender || room.preferredAge) && (
+                    <>
+                      <Divider />
+                      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                        <Typography variant="body2" color="text.secondary" fontWeight={700} sx={{ mr: 0.5 }}>
+                          룸메이트 조건
+                        </Typography>
+                        {room.preferredGender && <Chip size="small" label={genderLabel(room.preferredGender)} />}
+                        {room.preferredAge && <Chip size="small" label={ageLabel(room.preferredAge)} />}
+                      </Stack>
+                    </>
+                  )}
 
                   {isAdminUser && (
                     <AdminTrustPanel
@@ -842,42 +838,19 @@ const isLiked = room
                     />
                   )}
 
+                  <Divider />
+
                   {/* 버튼들 */}
-                  <Stack spacing={1.5}>
-                    <RoomContactActions
-                      roomId={room.roomId}
-                      roomTitle={room.title}
-                      hostUserId={room.hostUserId}
-                    />
+                  <RoomContactActions roomId={room.roomId} roomTitle={room.title} hostUserId={room.hostUserId} />
 
-                    {/* <Button
-                      fullWidth
-                      variant="outlined"
-                      onClick={handleShareLink}
-                      disabled={!room}
-                      sx={{ borderRadius: 999, py: 1.2 }}
-                      startIcon={<ShareIcon />}
-                    >
-                      {shareButtonLabel}
-                    </Button> */}
-
-                    <Button
-                      fullWidth
-                      variant="text"
-                      component={RouterLink}
-                      to="/rooms"
-                    >
-                      방 목록으로 돌아가기
+                  <Stack direction="row" justifyContent="space-between" alignItems="center">
+                    <Typography variant="caption" color="text.secondary">
+                      안전한 거래를 위해 직접 만나서 확인하세요.
+                    </Typography>
+                    <Button size="small" component={RouterLink} to="/rooms" sx={{ whiteSpace: "nowrap", flexShrink: 0 }}>
+                      목록으로
                     </Button>
                   </Stack>
-
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ mt: 1 }}
-                  >
-                    안전한 거래를 위해 직접 만나서 확인하세요.
-                  </Typography>
                 </Stack>
               </Paper>
             </Grid>

@@ -1,6 +1,6 @@
 // src/pages/ListRoom.tsx  방등록
-import { loadKakaoMaps } from "../lib/kakaoMaps";
 import Grid from "@mui/material/Unstable_Grid2";
+import { lookupAddress, preferFullAddress, regionFromCoords } from "../lib/geo";
 import {
   Alert,
   Box,
@@ -240,28 +240,6 @@ export default function ListRoom() {
       return;
     }
 
-    // 주소를 좌표로 변환하는 함수
-    const getCoordsFromAddress = async (address: string): Promise<{ lat: number; lng: number } | null> => {
-      await loadKakaoMaps();
-      return new Promise((resolve) => {
-        if (!window.kakao || !window.kakao.maps) {
-          resolve(null);
-          return;
-        }
-        const geocoder = new window.kakao.maps.services.Geocoder();
-        geocoder.addressSearch(address, (result: any, status: any) => {
-          if (status === window.kakao.maps.services.Status.OK && result.length > 0) {
-            resolve({
-              lat: parseFloat(result[0].y),
-              lng: parseFloat(result[0].x),
-            });
-          } else {
-            resolve(null);
-          }
-        });
-      });
-    };
-
     try {
       const rentPrice = Number(values.rentPrice);
       let latitudeValue =
@@ -273,12 +251,17 @@ export default function ListRoom() {
           ? Number(values.longitude)
           : undefined;
 
-      if ((latitudeValue === undefined || longitudeValue === undefined) && values.address) {
-        const coords = await getCoordsFromAddress(values.address);
-        if (coords) {
-          latitudeValue = coords.lat;
-          longitudeValue = coords.lng;
-        }
+      // 지도 검색으로 좌표·'시도 시군구'를 얻고, 시·구가 빠진 짧은 주소는 전체 주소로 바꾼다 (안전도 계산용)
+      const addressInfo = values.address ? await lookupAddress(values.address) : null;
+      const addressValue = preferFullAddress(values.address, addressInfo);
+      const regionValue =
+        addressInfo?.region ??
+        (latitudeValue !== undefined && longitudeValue !== undefined
+          ? await regionFromCoords(latitudeValue, longitudeValue)
+          : null);
+      if ((latitudeValue === undefined || longitudeValue === undefined) && addressInfo) {
+        latitudeValue = addressInfo.lat;
+        longitudeValue = addressInfo.lng;
       }
 
       if (Number.isNaN(rentPrice)) {
@@ -315,7 +298,8 @@ export default function ListRoom() {
     formData.append("title", values.title);
     formData.append("rentPrice", String(rentPrice));
     formData.append("deposit", String(Number(values.deposit)));
-    formData.append("address", values.address);
+    formData.append("address", addressValue);
+    if (regionValue) formData.append("region", regionValue);
     formData.append("type", values.type);
     formData.append("availabilityStatus", String(availabilityCode));
     formData.append("description", composedDescription);

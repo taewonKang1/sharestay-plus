@@ -26,6 +26,9 @@ public class CustomSuccessHandler implements AuthenticationSuccessHandler {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.sharestay.loginlog.LoginRecordService loginRecordService;
+
     @Value("${oauth2.success.redirect-url}")
     private String redirectUrl;
 
@@ -47,13 +50,16 @@ public class CustomSuccessHandler implements AuthenticationSuccessHandler {
         // 1️⃣ 인증 객체에서 이메일 가져오기
         String email = authentication.getName();   // 구글 로그인 시 이메일 반환
 
-        userRepository.findByUsername(email)
+        User loggedIn = userRepository.findByUsername(email)
                 .orElseGet(() -> {
                     String encodedPassword = passwordEncoder.encode(UUID.randomUUID().toString());
                     User u = User.createGoogleUser(email, encodedPassword);
                     u.setNickname("GoogleUser-" + UUID.randomUUID().toString().substring(0, 6));
                     return userRepository.save(u);
                 });
+        if (loginRecordService != null) {
+            loginRecordService.record(request, loggedIn.getId(), email, "GOOGLE", true, null);
+        }
         // jwt 토큰 생성
         String accessToken = jwtService.generateAccessToken(email);
         String refreshToken = jwtService.generateRefreshToken(email);

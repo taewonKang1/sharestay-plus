@@ -24,8 +24,14 @@ export interface RoomImage {
 
 export type RoomAvailabilityStatus = "AVAILABLE" | "UNAVAILABLE" | "PENDING";
 
+/** 방 주소: 방 코드가 있으면 코드(R7KX3Q9M), 없으면 번호 */
+export const roomPath = (r: { code?: string | null; roomId?: number | string | null; id?: number | string | null }) =>
+  `/rooms/${r.code || r.roomId || r.id}`;
+
 export interface RoomSummary {
   roomId: number;
+  /** 주소·화면에 쓰는 방 코드 */
+  code?: string | null;
   id?: number | null;
   hostId?: number | null;
   hostUserId?: number | null;
@@ -80,6 +86,8 @@ export interface RoomRequestPayload {
   lifestyle?: string[];
   houseRules?: string | null;
   videoUrl?: string | null;
+  /** 지도 검색으로 얻은 '시도 시군구' */
+  region?: string;
 }
 
 
@@ -185,11 +193,12 @@ export const mapRoomFromApi = (
 //  - 공유 링크를 백엔드가 아니라 프론트에서 직접 생성한다.
 //  - 백엔드 ShareLink 기능(엔티티/서비스/컨트롤러)을 전부 주석 때문에
 //  - 항상 /rooms/{roomId} 형태의 단순 URL만 사용하도록 강제함
-  const shareLinkUrl =
-  roomId ? `${window.location.origin}/rooms/${roomId}` : undefined;
+  const code = ((room as { code?: string | null }).code ?? null) || null;
+  const shareLinkUrl = roomId ? `${window.location.origin}${roomPath({ code, roomId })}` : undefined;
 
   return {
     roomId: roomId,
+    code,
     id: roomId ?? room.id,
     hostId: "hostId" in room ? room.hostId : undefined,
     hostUserId: "hostUserId" in room ? room.hostUserId : undefined,

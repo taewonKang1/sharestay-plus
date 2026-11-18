@@ -177,9 +177,9 @@ export function RoomContactActions({ roomId, roomTitle, hostUserId }: ContactPro
 
   return (
     <>
-      <Stack spacing={1.5}>
+      <Stack spacing={1}>
         {activeApplication ? (
-          <Box sx={{ p: 2, borderRadius: 3, bgcolor: "rgba(12,81,255,0.06)" }}>
+          <Box sx={{ p: 1.5, borderRadius: 3, bgcolor: "rgba(12,81,255,0.06)" }}>
             <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
               <Typography fontWeight={700}>내 입주 신청</Typography>
               <Chip
@@ -203,14 +203,17 @@ export function RoomContactActions({ roomId, roomTitle, hostUserId }: ContactPro
             )}
           </Box>
         ) : (
-          <Button fullWidth variant="contained" sx={{ borderRadius: 999, py: 1.2 }} onClick={openApply}>
+          <Button fullWidth variant="contained" sx={{ borderRadius: 999, py: 1.1 }} onClick={openApply}>
             룸메이트에게 연락하기
           </Button>
         )}
-        <Button fullWidth variant="outlined" sx={{ borderRadius: 999, py: 1.2 }} onClick={openInquiry}>
-          문의하기
-        </Button>
-        <VisitRequestButton roomId={roomId} roomTitle={roomTitle} />
+        {/* 문의·방문 요청은 한 줄에 나란히 (카드 높이 줄이기) */}
+        <Stack direction="row" spacing={1}>
+          <Button fullWidth variant="outlined" sx={{ borderRadius: 999, py: 1, whiteSpace: "nowrap" }} onClick={openInquiry}>
+            문의하기
+          </Button>
+          <VisitRequestButton roomId={roomId} roomTitle={roomTitle} />
+        </Stack>
       </Stack>
 
       <Dialog open={applyOpen} onClose={() => !applying && setApplyOpen(false)} fullWidth maxWidth="sm">

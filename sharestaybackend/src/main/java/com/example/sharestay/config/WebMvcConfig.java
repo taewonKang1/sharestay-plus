@@ -10,6 +10,17 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class WebMvcConfig implements WebMvcConfigurer {
 
+    private final com.example.sharestay.presence.PresenceInterceptor presenceInterceptor;
+
+    public WebMvcConfig(com.example.sharestay.presence.PresenceInterceptor presenceInterceptor) {
+        this.presenceInterceptor = presenceInterceptor;
+    }
+
+    @Override
+    public void addInterceptors(org.springframework.web.servlet.config.annotation.InterceptorRegistry registry) {
+        registry.addInterceptor(presenceInterceptor).addPathPatterns("/api/**");
+    }
+
     @Value("${app.upload-dir:uploads}")
     private String uploadDir;
 

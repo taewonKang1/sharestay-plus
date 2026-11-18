@@ -43,4 +43,5 @@ public class RoomDetailResponse {
     private boolean verified;
     private boolean hostVerified;
     private boolean duplicatePhotoSuspect;
+    private String code;
 }

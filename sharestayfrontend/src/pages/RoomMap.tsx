@@ -18,6 +18,7 @@ import {
 import fallbackImageSrc from "../img/no_img.jpg";
 import { fetchFavoriteRooms, toggleFavoriteRoom } from "../lib/favorites";
 import FavoriteButton from "../components/FavoriteButton";
+import { roomPath } from "../types/room";
 
 
 const fallbackImage = fallbackImageSrc;
@@ -957,7 +958,7 @@ const RoomMap: React.FC = () => {
         <RoomDetailModal
           room={modalRoom}
           onClose={() => setModalRoom(null)}
-          onNavigate={(roomId) => navigate(`/rooms/${roomId}`)}
+          onNavigate={(roomId) => navigate(roomPath({ code: modalRoom?.code, roomId }))}
         />
         {/* 필터 모달 */}
         <Modal

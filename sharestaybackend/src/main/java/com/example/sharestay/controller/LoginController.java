@@ -32,18 +32,22 @@ public class LoginController {
     private final JwtService jwtService;
     private final UserRepository userRepository;
     private final BanService banService;
+    private final com.example.sharestay.loginlog.LoginRecordService loginRecordService;
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody LoginRequest loginRequest) {
+    public ResponseEntity<?> login(@RequestBody LoginRequest loginRequest, jakarta.servlet.http.HttpServletRequest http) {
+        Long attemptedUserId = null;
         try {
             // 1) 사용자 조회
             User user = userRepository.findByUsername(loginRequest.getUsername())
                     .orElseThrow(() -> new EntityNotFoundException("User not found"));
+            attemptedUserId = user.getId();
 
             // 2) 정지 여부 확인
             Optional<Ban> activeBan = banService.getActiveBanByUserId(user.getId());
             if (activeBan.isPresent()) {
                 Ban ban = activeBan.get();
+                loginRecordService.record(http, user.getId(), user.getUsername(), "PASSWORD", false, "BANNED");
                 Map<String, Object> body = new HashMap<>();
 //                body.put("message", "정지된 계정입니다.");
                 body.put("banId", ban.getId());
@@ -61,10 +65,12 @@ public class LoginController {
             );
 
             String token = jwtService.generateToken(loginRequest.getUsername());
+            loginRecordService.record(http, user.getId(), user.getUsername(), "PASSWORD", true, null);
             return ResponseEntity.ok()
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                     .body(Map.of("accessToken", token));
         } catch (EntityNotFoundException | BadCredentialsException e) {
+            loginRecordService.record(http, attemptedUserId, loginRequest.getUsername(), "PASSWORD", false, "BAD_CREDENTIALS");
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("message", "아이디 또는 비밀번호가 올바르지 않습니다."));
         } catch (Exception e) {

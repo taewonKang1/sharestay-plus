@@ -44,6 +44,8 @@ import { api } from "../lib/api";
 import { apiErrorMessage } from "../lib/community";
 import { useAuth } from "../auth/useAuth";
 import UserAvatar from "../components/UserAvatar";
+import UserInsightPanel, { timeAgo } from "../components/Admin/UserInsightPanel";
+import PinInput, { slideBack, slideNext, type PinStatus } from "../components/PinInput";
 import type { Roles, UserInfo } from "../auth/types";
 
 interface BackendUser {
@@ -66,6 +68,7 @@ interface BackendUser {
 interface AdminUser extends UserInfo {
   demo?: boolean;
   identityVerified?: boolean;
+  memberCode?: string | null;
 }
 
 const normalizeRole = (value: string): Roles =>
@@ -99,6 +102,7 @@ const mapBackendUser = (user: BackendUser): AdminUser => {
     demo: Boolean(user.demo),
     profileImageUrl: user.profileImageUrl ?? null,
     identityVerified: Boolean(user.identityVerified),
+    memberCode: (user as { memberCode?: string | null }).memberCode ?? null,
   };
 };
 
@@ -175,55 +179,108 @@ export default function AdminUsers() {
   const isOwnerRow = (u: AdminUser) =>
     Boolean(pinStatus?.ownerUsername) && u.username.toLowerCase() === pinStatus?.ownerUsername.toLowerCase();
 
-  const digits4 = (v: string) => v.replace(/\D/g, "").slice(0, 4);
+  // 비밀번호 설정: 현재(설정돼 있으면) → 새 비밀번호 → 한 번 더, 칸이 다 차면 자동으로 다음 단계
+  type PinStep = "current" | "next" | "confirm";
+  const [pinStep, setPinStep] = useState<PinStep>("next");
+  const [pinStepStatus, setPinStepStatus] = useState<PinStatus>("idle");
+  const [pinStepDir, setPinStepDir] = useState<"next" | "back">("next");
+  const goPinStep = (step: PinStep, dir: "next" | "back") => {
+    setPinStepDir(dir);
+    setPinStep(step);
+  };
+  const pinSteps: PinStep[] = pinStatus?.configured ? ["current", "next", "confirm"] : ["next", "confirm"];
+  const pinStepLabel: Record<PinStep, string> = {
+    current: "현재 비밀번호를 입력하세요",
+    next: "새 비밀번호 숫자 4자리",
+    confirm: "새 비밀번호를 한 번 더 입력하세요",
+  };
 
-  const savePin = async () => {
-    if (pinForm.next.length !== 4 || pinForm.next !== pinForm.confirm) {
-      setPinFormError("새 비밀번호 숫자 4자리를 똑같이 두 번 입력해 주세요.");
+  const openPinDialog = () => {
+    setPinForm({ current: "", next: "", confirm: "" });
+    setPinFormError(null);
+    setPinStepStatus("idle");
+    goPinStep(pinStatus?.configured ? "current" : "next", "next");
+    setPinDialog(true);
+  };
+
+  const savePin = async (confirmValue: string) => {
+    if (pinForm.next !== confirmValue) {
+      setPinStepStatus("error");
+      setPinFormError("두 번 입력한 숫자가 달라요. 다시 입력해 주세요.");
+      setPinForm((f) => ({ ...f, confirm: "" }));
       return;
     }
     setPinSaving(true);
     setPinFormError(null);
+    setPinStepStatus("checking");
     try {
       await api.put("/admin/users/role-pin", {
         currentPin: pinStatus?.configured ? pinForm.current : undefined,
         newPin: pinForm.next,
       });
-      setPinDialog(false);
-      setToast("권한 변경 비밀번호를 저장했습니다.");
-      loadPinStatus();
+      setPinStepStatus("success");
+      window.setTimeout(() => {
+        setPinDialog(false);
+        setToast("권한 변경 비밀번호를 저장했습니다.");
+        loadPinStatus();
+      }, 1100);
     } catch (err) {
+      // 현재 비밀번호가 틀렸거나 잠긴 경우: 처음 단계로 돌아간다
       setPinFormError(apiErrorMessage(err, "비밀번호를 저장하지 못했습니다."));
+      setPinStepStatus("error");
+      setPinForm({ current: "", next: "", confirm: "" });
+      goPinStep(pinStatus?.configured ? "current" : "next", "back");
     } finally {
       setPinSaving(false);
+    }
+  };
+
+  const handlePinStepComplete = (value: string) => {
+    setPinFormError(null);
+    if (pinStep === "current") {
+      setPinStepStatus("idle");
+      window.setTimeout(() => goPinStep("next", "next"), 250);
+    } else if (pinStep === "next") {
+      setPinStepStatus("idle");
+      window.setTimeout(() => goPinStep("confirm", "next"), 250);
+    } else {
+      savePin(value);
     }
   };
 
   const [roleRequest, setRoleRequest] = useState<{ user: AdminUser; role: Roles } | null>(null);
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
+  const [roleStatus, setRoleStatus] = useState<PinStatus>("idle");
 
   const handleRoleChange = (target: AdminUser, nextRole: Roles) => {
     const current = target.roles[0] ?? "GUEST";
     if (nextRole === current) return;
     setPin("");
     setPinError(null);
+    setRoleStatus("idle");
     setRoleRequest({ user: target, role: nextRole });
   };
 
-  const submitRoleChange = async () => {
-    if (!roleRequest || !/^\d{4}$/.test(pin)) return;
+  // 4자리가 다 차면 자동으로 호출된다
+  const submitRoleChange = async (pinValue: string) => {
+    if (!roleRequest || !/^\d{4}$/.test(pinValue)) return;
     const { user: target, role: nextRole } = roleRequest;
     setRoleSaving(Number(target.id));
     setPinError(null);
+    setRoleStatus("checking");
     try {
-      const { data } = await api.patch<BackendUser>(`/admin/users/${target.id}/role`, { role: nextRole, pin });
+      const { data } = await api.patch<BackendUser>(`/admin/users/${target.id}/role`, { role: nextRole, pin: pinValue });
       const updated = mapBackendUser({ ...data, id: data.id ?? Number(target.id) });
-      setUsers((prev) => prev.map((u) => (u.id === target.id ? { ...u, role: updated.role, roles: updated.roles } : u)));
-      setToast(`${target.nickname ?? target.username}님의 권한을 ${ROLE_LABELS[nextRole]}(으)로 바꿨습니다.`);
-      setRoleRequest(null);
+      setRoleStatus("success");
+      window.setTimeout(() => {
+        setUsers((prev) => prev.map((u) => (u.id === target.id ? { ...u, role: updated.role, roles: updated.roles } : u)));
+        setToast(`${target.nickname ?? target.username}님의 권한을 ${ROLE_LABELS[nextRole]}(으)로 바꿨습니다.`);
+        setRoleRequest(null);
+      }, 1100);
     } catch (err) {
       setPinError(apiErrorMessage(err, "권한을 바꾸지 못했습니다."));
+      setRoleStatus("error");
       setPin("");
     } finally {
       setRoleSaving(null);
@@ -300,12 +357,38 @@ export default function AdminUsers() {
   // ---------- 목록 보기: 검색·필터·정렬·페이지 ----------
   const [bans, setBans] = useState<BanRecord[]>([]);
   const [query, setQuery] = useState("");
-  const [roleFilter, setRoleFilter] = useState<"ALL" | Roles | "BANNED">("ALL");
+  const [roleFilter, setRoleFilter] = useState<"ALL" | "ONLINE" | Roles | "BANNED" | "WITHDRAWN">("ALL");
   const [hideDemo, setHideDemo] = useState(true);
   const [sort, setSort] = useState<"recent" | "name">("recent");
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [expanded, setExpanded] = useState<number | null>(null);
+
+  // 접속 중 표시: 30초마다 서버의 마지막 활동 시각을 받아 온다
+  const [presence, setPresence] = useState<{ lastSeen: Record<string, string>; windowSeconds: number; onlineCount: number }>({
+    lastSeen: {},
+    windowSeconds: 180,
+    onlineCount: 0,
+  });
+  useEffect(() => {
+    let cancelled = false;
+    const load = () =>
+      api
+        .get("/admin/presence")
+        .then((r) => !cancelled && setPresence(r.data))
+        .catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(t);
+    };
+  }, []);
+  const lastSeenOf = (u: AdminUser) => presence.lastSeen[u.username];
+  const isOnline = (u: AdminUser) => {
+    const t = lastSeenOf(u);
+    return Boolean(t) && Date.now() - new Date(t).getTime() < presence.windowSeconds * 1000;
+  };
 
   useEffect(() => {
     api
@@ -363,43 +446,59 @@ export default function AdminUsers() {
   };
   const isBanned = (u: AdminUser) => ["active", "permanent"].includes(banState(banByUser.get(Number(u.id))));
 
+  const isWithdrawn = (u: AdminUser) => u.username.endsWith("@withdrawn.sharestay");
   const baseUsers = useMemo(() => (hideDemo ? users.filter((u) => !isDemo(u)) : users), [users, hideDemo]);
   const counts = useMemo(() => {
-    const c = { ALL: baseUsers.length, GUEST: 0, HOST: 0, ADMIN: 0, BANNED: 0 };
+    const c = { ALL: baseUsers.length, ONLINE: 0, GUEST: 0, HOST: 0, ADMIN: 0, BANNED: 0, WITHDRAWN: 0 };
     for (const u of baseUsers) {
+      if (isOnline(u)) c.ONLINE++;
+      if (isWithdrawn(u)) {
+        c.WITHDRAWN++;
+        continue;
+      }
       const r = (u.roles[0] ?? "GUEST") as "GUEST" | "HOST" | "ADMIN";
       if (r in c) c[r]++;
       if (isBanned(u)) c.BANNED++;
     }
     return c;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseUsers, banByUser]);
+  }, [baseUsers, banByUser, presence]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = baseUsers.filter((u) => {
-      if (roleFilter === "BANNED" ? !isBanned(u) : roleFilter !== "ALL" && (u.roles[0] ?? "GUEST") !== roleFilter) return false;
+      if (roleFilter === "ONLINE") {
+        if (!isOnline(u)) return false;
+      } else if (roleFilter === "WITHDRAWN") {
+        if (!isWithdrawn(u)) return false;
+      } else if (roleFilter === "BANNED") {
+        if (!isBanned(u) || isWithdrawn(u)) return false;
+      } else if (roleFilter !== "ALL" && (isWithdrawn(u) || (u.roles[0] ?? "GUEST") !== roleFilter)) return false;
       if (!q) return true;
       return [u.username, u.nickname, u.phoneNumber, u.address].some((v) => v?.toLowerCase().includes(q));
     });
+    // 탈퇴한 계정은 맨 아래로
     return [...list].sort((a, b) =>
-      sort === "name"
+      Number(isWithdrawn(a)) - Number(isWithdrawn(b)) ||
+      (sort === "name"
         ? (a.nickname ?? a.username).localeCompare(b.nickname ?? b.username, "ko")
-        : new Date(b.signupDate ?? 0).getTime() - new Date(a.signupDate ?? 0).getTime() || Number(b.id) - Number(a.id)
+        : new Date(b.signupDate ?? 0).getTime() - new Date(a.signupDate ?? 0).getTime() || Number(b.id) - Number(a.id))
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseUsers, query, roleFilter, sort, banByUser]);
+  }, [baseUsers, query, roleFilter, sort, banByUser, presence]);
 
   useEffect(() => setPage(0), [query, roleFilter, hideDemo, sort]);
   const pageRows = rows.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 
   const roleColor: Record<string, string> = { GUEST: "#5b6475", HOST: "#0c51ff", ADMIN: "#7b2ff7" };
-  const filterChips: { key: "ALL" | Roles | "BANNED"; label: string }[] = [
+  const filterChips: { key: "ALL" | "ONLINE" | Roles | "BANNED" | "WITHDRAWN"; label: string }[] = [
     { key: "ALL", label: "전체" },
+    { key: "ONLINE", label: "접속 중" },
     { key: "GUEST", label: "게스트" },
     { key: "HOST", label: "호스트" },
     { key: "ADMIN", label: "관리자" },
     { key: "BANNED", label: "정지 중" },
+    { key: "WITHDRAWN", label: "탈퇴" },
   ];
 
   return (
@@ -414,6 +513,15 @@ export default function AdminUsers() {
             <Typography variant="body2" color="text.secondary">
               역할은 표에서 바로 바꿀 수 있습니다. 바꿀 때 권한 변경 비밀번호(숫자 4자리)를 확인합니다.
             </Typography>
+            <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mt: 0.75 }}>
+              <Box sx={{ width: 10, height: 10, borderRadius: "50%", bgcolor: presence.onlineCount > 0 ? "#22c55e" : "#9ca3af", boxShadow: presence.onlineCount > 0 ? "0 0 0 3px rgba(34,197,94,0.2)" : "none" }} />
+              <Typography variant="body2" fontWeight={700}>
+                지금 접속 중 {presence.onlineCount}명
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                (최근 {Math.round(presence.windowSeconds / 60)}분 안에 활동, 30초마다 갱신)
+              </Typography>
+            </Stack>
           </Box>
           <Stack direction="row" spacing={1}>
             {pinStatus?.canManage && (
@@ -421,9 +529,7 @@ export default function AdminUsers() {
                 variant="outlined"
                 startIcon={<KeyIcon />}
                 onClick={() => {
-                  setPinForm({ current: "", next: "", confirm: "" });
-                  setPinFormError(null);
-                  setPinDialog(true);
+                  openPinDialog();
                 }}
               >
                 {pinStatus.configured ? "비밀번호 변경" : "비밀번호 설정"}
@@ -447,7 +553,7 @@ export default function AdminUsers() {
               key={f.key}
               clickable
               onClick={() => setRoleFilter(f.key)}
-              color={roleFilter === f.key ? (f.key === "BANNED" ? "error" : "primary") : "default"}
+              color={roleFilter === f.key ? (f.key === "BANNED" ? "error" : f.key === "ONLINE" ? "success" : "primary") : "default"}
               variant={roleFilter === f.key ? "filled" : "outlined"}
               label={`${f.label} ${counts[f.key as keyof typeof counts]}`}
               aria-pressed={roleFilter === f.key}
@@ -515,17 +621,50 @@ export default function AdminUsers() {
                     const mine = me?.email === user.username || me?.username === user.username;
                     const open = expanded === id;
                     const role = user.roles[0] ?? "GUEST";
+                    const withdrawn = isWithdrawn(user);
                     return (
                       <Fragment key={user.id}>
-                        <TableRow hover sx={{ "& > td": { borderBottom: open ? "none" : undefined } }}>
+                        <TableRow
+                          hover
+                          sx={{
+                            "& > td": { borderBottom: open ? "none" : undefined },
+                            ...(withdrawn && {
+                              bgcolor: "#f3f4f6",
+                              "& > td": { borderBottom: open ? "none" : undefined, color: "text.disabled" },
+                              "& .MuiTypography-root": { color: "text.disabled" },
+                            }),
+                          }}
+                        >
                           <TableCell>
                             <IconButton size="small" aria-label={open ? "상세 접기" : "상세 보기"} aria-expanded={open} onClick={() => setExpanded(open ? null : id)}>
                               {open ? <KeyboardArrowUpIcon fontSize="small" /> : <KeyboardArrowDownIcon fontSize="small" />}
                             </IconButton>
                           </TableCell>
-                          <TableCell>
+                          <TableCell onClick={() => setExpanded(open ? null : id)} sx={{ cursor: "pointer" }}>
                             <Stack direction="row" spacing={1.5} alignItems="center">
-                              <UserAvatar name={user.nickname ?? user.username} src={user.profileImageUrl} size={36} color={roleColor[role] ?? "primary.main"} />
+                              <Tooltip title={withdrawn ? "탈퇴" : isOnline(user) ? "접속 중" : `마지막 활동: ${timeAgo(lastSeenOf(user))}`}>
+                              <Box sx={{ position: "relative", flexShrink: 0 }}>
+                              <UserAvatar
+                                name={user.nickname ?? user.username}
+                                src={withdrawn ? null : user.profileImageUrl}
+                                size={36}
+                                color={withdrawn ? "#b6bcc8" : roleColor[role] ?? "primary.main"}
+                              />
+                                <Box
+                                  aria-label={isOnline(user) ? "접속 중" : "접속 안 함"}
+                                  sx={{
+                                    position: "absolute",
+                                    right: -1,
+                                    bottom: -1,
+                                    width: 12,
+                                    height: 12,
+                                    borderRadius: "50%",
+                                    border: "2px solid #fff",
+                                    bgcolor: !withdrawn && isOnline(user) ? "#22c55e" : "#9ca3af",
+                                  }}
+                                />
+                              </Box>
+                              </Tooltip>
                               <Box sx={{ minWidth: 0 }}>
                                 <Stack direction="row" spacing={0.75} alignItems="center">
                                   <Typography fontWeight={700} noWrap>
@@ -533,9 +672,7 @@ export default function AdminUsers() {
                                   </Typography>
                                   {mine && <Chip label="나" size="small" sx={{ height: 20 }} />}
                                   {isDemo(user) && <Chip label="데모" size="small" variant="outlined" sx={{ height: 20 }} />}
-                                  {user.username.endsWith("@withdrawn.sharestay") && (
-                                    <Chip label="탈퇴" size="small" color="default" sx={{ height: 20 }} />
-                                  )}
+
                                 </Stack>
                                 <Typography variant="caption" color="text.secondary" noWrap component="div">
                                   {user.username}
@@ -544,7 +681,11 @@ export default function AdminUsers() {
                             </Stack>
                           </TableCell>
                           <TableCell>
-                            {isOwnerRow(user) ? (
+                            {withdrawn ? (
+                              <Typography variant="body2" sx={{ color: "text.disabled" }}>
+                                -
+                              </Typography>
+                            ) : isOwnerRow(user) ? (
                               <Chip icon={<LockIcon />} label="관리자 (고정)" size="small" color="primary" />
                             ) : mine ? (
                               <Chip label={ROLE_LABELS[role] ?? role} size="small" />
@@ -567,9 +708,13 @@ export default function AdminUsers() {
                             )}
                           </TableCell>
                           <TableCell>
-                            <Tooltip title={ban && banState(ban) !== "none" ? `${ban.reason} · ${remainingText(ban)}` : ""}>
-                              <Chip size="small" label={state.label} color={state.color} variant={state.color === "success" ? "outlined" : "filled"} />
-                            </Tooltip>
+                            {withdrawn ? (
+                              <Chip size="small" label="탈퇴" sx={{ bgcolor: "#d1d5db", color: "#4b5563", fontWeight: 700 }} />
+                            ) : (
+                              <Tooltip title={ban && banState(ban) !== "none" ? `${ban.reason} · ${remainingText(ban)}` : ""}>
+                                <Chip size="small" label={state.label} color={state.color} variant={state.color === "success" ? "outlined" : "filled"} />
+                              </Tooltip>
+                            )}
                           </TableCell>
                           <TableCell sx={{ display: { xs: "none", md: "table-cell" }, whiteSpace: "nowrap" }}>{user.phoneNumber ?? "-"}</TableCell>
                           <TableCell sx={{ display: { xs: "none", sm: "table-cell" }, whiteSpace: "nowrap" }}>
@@ -580,7 +725,7 @@ export default function AdminUsers() {
                               size="small"
                               aria-label="회원 정보 수정"
                               onClick={() => handleOpenDialog(user)}
-                              disabled={isOwnerRow(user) && !pinStatus?.canManage}
+                              disabled={withdrawn || (isOwnerRow(user) && !pinStatus?.canManage)}
                             >
                               <EditIcon fontSize="small" />
                             </IconButton>
@@ -602,7 +747,7 @@ export default function AdminUsers() {
                                         ? `${state.label} · ${ban.reason} (${remainingText(ban)})`
                                         : "없음",
                                   },
-                                  { label: "회원 번호", value: `#${user.id}` },
+                                  { label: "회원 번호", value: user.memberCode ?? `#${user.id}` },
                                 ].map((f) => (
                                   <Box key={f.label}>
                                     <Typography variant="caption" color="text.secondary">
@@ -614,6 +759,8 @@ export default function AdminUsers() {
                                   </Box>
                                 ))}
                               </Box>
+                              <Divider />
+                              <UserInsightPanel userId={id} />
                               <Divider />
                               <Stack direction="row" alignItems="center" spacing={1} sx={{ py: 1, px: 1 }}>
                                 <FormControlLabel
@@ -746,29 +893,21 @@ export default function AdminUsers() {
               적용됩니다.
             </Typography>
           )}
-          <TextField
-            autoFocus
-            fullWidth
-            label="권한 변경 비밀번호 (숫자 4자리)"
-            type="password"
+          <PinInput
             value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") submitRoleChange();
+            onChange={(v) => {
+              setPin(v);
+              if (roleStatus === "error") setRoleStatus("idle");
             }}
-            inputProps={{ inputMode: "numeric", maxLength: 4, autoComplete: "off", "aria-label": "권한 변경 비밀번호" }}
-            error={Boolean(pinError)}
-            helperText={pinError ?? " "}
+            onComplete={submitRoleChange}
+            status={roleStatus}
+            label="권한 변경 비밀번호"
+            message={pinError ?? "숫자 4자리를 입력하면 바로 확인합니다."}
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setRoleRequest(null)}>취소</Button>
-          <Button
-            variant="contained"
-            onClick={submitRoleChange}
-            disabled={pin.length !== 4 || roleSaving !== null}
-          >
-            {roleSaving !== null ? <CircularProgress size={20} color="inherit" /> : "변경"}
+          <Button onClick={() => setRoleRequest(null)} disabled={roleStatus === "checking" || roleStatus === "success"}>
+            취소
           </Button>
         </DialogActions>
       </Dialog>
@@ -782,36 +921,61 @@ export default function AdminUsers() {
               관리자가 회원 권한을 바꿀 때 입력하는 숫자 4자리입니다. 이 비밀번호는 {pinStatus?.ownerUsername} 계정만 바꿀 수
               있습니다.
             </Typography>
-            {pinStatus?.configured && (
-              <TextField
-                label="현재 비밀번호"
-                type="password"
-                value={pinForm.current}
-                onChange={(e) => setPinForm((f) => ({ ...f, current: digits4(e.target.value) }))}
-                inputProps={{ inputMode: "numeric", maxLength: 4, autoComplete: "off" }}
-              />
+            <Stack direction="row" spacing={1} justifyContent="center" aria-hidden>
+              {pinSteps.map((st) => {
+                const idx = pinSteps.indexOf(st);
+                const cur = pinSteps.indexOf(pinStep);
+                return (
+                  <Box
+                    key={st}
+                    sx={{
+                      width: idx === cur ? 22 : 8,
+                      height: 8,
+                      borderRadius: 99,
+                      bgcolor: idx < cur || pinStepStatus === "success" ? "#16a34a" : idx === cur ? "primary.main" : "grey.300",
+                      transition: "all .25s",
+                    }}
+                  />
+                );
+              })}
+            </Stack>
+            <Box
+              key={pinStep}
+              sx={{ animation: `${pinStepDir === "next" ? slideNext : slideBack} 0.32s cubic-bezier(.2,.8,.2,1) both` }}
+            >
+            <PinInput
+              value={pinForm[pinStep]}
+              onChange={(v) => {
+                setPinForm((f) => ({ ...f, [pinStep]: v }));
+                if (pinStepStatus === "error") setPinStepStatus("idle");
+              }}
+              onComplete={handlePinStepComplete}
+              status={pinStepStatus}
+              label={pinStepLabel[pinStep]}
+              message={pinFormError}
+              disabled={pinSaving}
+            />
+            </Box>
+            {pinSteps.indexOf(pinStep) > 0 && pinStepStatus !== "checking" && pinStepStatus !== "success" && (
+              <Button
+                size="small"
+                sx={{ alignSelf: "center" }}
+                onClick={() => {
+                  const prev = pinSteps[pinSteps.indexOf(pinStep) - 1];
+                  setPinForm((f) => ({ ...f, [pinStep]: "", [prev]: "" }));
+                  setPinFormError(null);
+                  setPinStepStatus("idle");
+                  goPinStep(prev, "back");
+                }}
+              >
+                이전 단계로
+              </Button>
             )}
-            <TextField
-              label="새 비밀번호 (숫자 4자리)"
-              type="password"
-              value={pinForm.next}
-              onChange={(e) => setPinForm((f) => ({ ...f, next: digits4(e.target.value) }))}
-              inputProps={{ inputMode: "numeric", maxLength: 4, autoComplete: "off" }}
-            />
-            <TextField
-              label="새 비밀번호 확인"
-              type="password"
-              value={pinForm.confirm}
-              onChange={(e) => setPinForm((f) => ({ ...f, confirm: digits4(e.target.value) }))}
-              inputProps={{ inputMode: "numeric", maxLength: 4, autoComplete: "off" }}
-            />
-            {pinFormError && <Alert severity="error">{pinFormError}</Alert>}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setPinDialog(false)}>취소</Button>
-          <Button variant="contained" onClick={savePin} disabled={pinSaving}>
-            {pinSaving ? <CircularProgress size={20} color="inherit" /> : "저장"}
+          <Button onClick={() => setPinDialog(false)} disabled={pinSaving || pinStepStatus === "success"}>
+            취소
           </Button>
         </DialogActions>
       </Dialog>

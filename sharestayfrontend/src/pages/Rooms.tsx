@@ -49,6 +49,7 @@ import { mapRoomFromApi } from "../types/room";
 import fallbackImageSrc from "../img/no_img.jpg";
 // ✅ 1) Grid는 따로 디폴트 import
 import Grid from "@mui/material/Unstable_Grid2";
+import { roomPath } from "../types/room";
 // 칩 심는 거 해야함
 
 const filterFacilities = [
@@ -1003,7 +1004,7 @@ export default function Rooms() {
                             {/* 🔹 카드 전체를 클릭하면 상세로 가게 하는 부분 */}
                             <CardActionArea
                               component={RouterLink}
-                              to={roomId ? `/rooms/${roomId}` : "/rooms"}
+                              to={roomId ? roomPath({ code: room.code, roomId }) : "/rooms"}
                               sx={{
                                 display: "flex",
                                 flexDirection: viewMode === "list" ? { xs: "column", sm: "row" } : "column",
@@ -1137,7 +1138,7 @@ export default function Rooms() {
                               <Button
                                 variant="text"
                                 component={RouterLink}
-                                to={roomId ? `/rooms/${roomId}` : "/rooms"}
+                                to={roomId ? roomPath({ code: room.code, roomId }) : "/rooms"}
                               >
                                 자세히 보기
                               </Button>

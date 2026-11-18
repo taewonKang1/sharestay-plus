@@ -50,6 +50,7 @@ import type { FavoriteRoom } from "../types/favorite";
 import { extractFavoriteImageUrl } from "../types/favorite";
 import { mapRoomFromApi } from "../types/room";
 import type { RoomSummary } from "../types/room";
+import { roomPath } from "../types/room";
 
 const HERO_IMAGE =
   "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1600&q=80";
@@ -793,7 +794,7 @@ function HostRoomsSection({ rooms, loading, error, canRegister }: HostRoomsSecti
                           size="small"
                           variant="outlined"
                           component={RouterLink}
-                          to={`/rooms/${room.id ?? room.roomId}`}
+                          to={roomPath({ code: (room as { code?: string | null }).code, roomId: room.id ?? room.roomId })}
                           sx={{ borderRadius: 999 }}
                         >
                           상세보기

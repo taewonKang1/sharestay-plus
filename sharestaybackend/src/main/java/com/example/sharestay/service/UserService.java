@@ -217,7 +217,8 @@ public class UserService {
                 host != null ? host.isTermsAgreed() : false,
                 user.isDemo(),
                 user.getProfileImageUrl(),
-                user.isIdentityVerified()
+                user.isIdentityVerified(),
+                user.getMemberCode()
         );
     }
 

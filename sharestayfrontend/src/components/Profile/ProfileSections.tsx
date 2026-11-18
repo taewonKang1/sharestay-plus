@@ -40,6 +40,7 @@ import {
   type HostStats,
   type RoommateApplication,
 } from "../../lib/community";
+import { roomPath } from "../../types/room";
 
 function SectionCard({
   title,
@@ -125,7 +126,7 @@ export function MyApplicationsSection() {
               <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
                 <Typography
                   component={RouterLink}
-                  to={`/rooms/${app.roomId}`}
+                  to={roomPath({ code: app.roomCode, roomId: app.roomId })}
                   fontWeight={800}
                   color="inherit"
                   sx={{ textDecoration: "none", "&:hover": { textDecoration: "underline" } }}
@@ -266,7 +267,7 @@ export function ReceivedApplicationsSection() {
                     </Button>
                   </>
                 )}
-                <Button size="small" component={RouterLink} to={`/rooms/${app.roomId}`}>
+                <Button size="small" component={RouterLink} to={roomPath({ code: app.roomCode, roomId: app.roomId })}>
                   방 보기
                 </Button>
                 <Button

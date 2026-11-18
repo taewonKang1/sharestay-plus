@@ -31,4 +31,5 @@ public class RoomResponse {
     private boolean verified;
     private boolean hasVideo;
     private java.time.LocalDateTime createdAt;
+    private String code;
 }

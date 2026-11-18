@@ -72,6 +72,15 @@ public class RoomService {
         이 메서드 안에서 DB 작업(삭제 + 저장)이 하나의 트랜잭션으로 처리됨
         중간에 예외 나면 전체 롤백
      */
+    /** 주소에 쓰인 값으로 방 상세: 방 코드(R…) 또는 예전 숫자 번호 */
+    @Transactional(readOnly = true)
+    public RoomDetailResponse getRoomDetailByKey(String key) {
+        if (key != null && key.matches("\\d{1,18}")) return getRoomDetail(Long.parseLong(key));
+        Room room = roomRepository.findByCode(key == null ? "" : key.trim().toUpperCase())
+                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다."));
+        return getRoomDetail(room.getId());
+    }
+
     @Transactional(readOnly = true)
     public RoomDetailResponse getRoomDetail(Long roomId) {
         Room room = roomRepository.findById(roomId)
@@ -106,7 +115,7 @@ public class RoomService {
                 room.getPreferredGender(),
                 room.getPreferredAge(),
                 room.getTotalMembers(),
-                room.getLifestyleAsList(),
+                lifestyleOf(room),
                 room.getOptionsAsList(),
                 room.getLatitude(),
                 room.getLongitude(),
@@ -117,14 +126,15 @@ public class RoomService {
                 hostIntroduction,
                 hostNickname,
                 room.getHouseRules(),
-                safetyDataService.roomSafety(room.getAddress()).orElse(null),
+                safetyOf(room),
                 (room.getHost() != null && room.getHost().getUser() != null)
                         ? room.getHost().getUser().getProfileImageUrl() : null,
                 room.getVideoUrl(),
                 room.isVerifiedRoom(),
                 room.getHost() != null && room.getHost().getUser() != null
                         && room.getHost().getUser().isIdentityVerified(),
-                room.isDuplicateSuspect()
+                room.isDuplicateSuspect(),
+                room.getCode()
         );
     }
 
@@ -430,7 +440,7 @@ public class RoomService {
                 room.getAvailabilityStatus(),
                 room.getDescription(),
                 room.getOptionsAsList(),
-                room.getLifestyleAsList(),
+                lifestyleOf(room),
                 room.getPreferredGender(),
                 room.getPreferredAge(),
                 room.getTotalMembers(),
@@ -439,10 +449,29 @@ public class RoomService {
                 hostId,
                 hostUserId,
                 room.getHouseRules(),
-                safetyDataService.roomSafety(room.getAddress()).orElse(null),
+                safetyOf(room),
                 room.isVerifiedRoom(),
                 room.getVideoUrl() != null,
-                room.getCreatedAt()
+                room.getCreatedAt(),
+                room.getCode()
         );
+    }
+
+    /** 주소로 못 찾으면 등록 때 저장한 '시도 시군구'로 찾는다 */
+    private com.example.sharestay.safety.RoomSafety safetyOf(Room room) {
+        return safetyDataService.roomSafety(room.getAddress())
+                .or(() -> safetyDataService.roomSafety(room.getRegion()))
+                .orElse(null);
+    }
+
+    /** 방에 생활 태그가 없으면 호스트 프로필의 생활 습관을 쓴다 (생활 궁합 계산용) */
+    private List<String> lifestyleOf(Room room) {
+        List<String> own = room.getLifestyleAsList();
+        if (own != null && !own.isEmpty()) return own;
+        if (room.getHost() == null || room.getHost().getUser() == null) return own;
+        String s = room.getHost().getUser().getLifeStyle();
+        if (s == null || s.isBlank()) return own;
+        return java.util.Arrays.stream(s.split("[,·/]"))
+                .map(String::trim).filter(t -> !t.isEmpty()).distinct().toList();
     }
 }

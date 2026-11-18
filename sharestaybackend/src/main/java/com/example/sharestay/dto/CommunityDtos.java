@@ -19,7 +19,7 @@ public final class CommunityDtos {
                                       Long applicantId, String applicantNickname, String applicantLifeStyle,
                                       Long hostUserId, String hostNickname,
                                       String message, String moveInDate, String status, String hostNote,
-                                      LocalDateTime createdAt, LocalDateTime updatedAt) {
+                                      LocalDateTime createdAt, LocalDateTime updatedAt, String roomCode) {
     }
 
     // ---------- 1:1 문의 ----------
@@ -35,7 +35,7 @@ public final class CommunityDtos {
                                        String counterpartNickname, boolean iAmHost,
                                        String lastMessagePreview, LocalDateTime lastMessageAt,
                                        long unreadCount, LocalDateTime createdAt,
-                                       String counterpartProfileImageUrl) {
+                                       String counterpartProfileImageUrl, String roomCode) {
     }
 
     public record MessageResponse(Long id, Long conversationId, Long senderId, String senderNickname,

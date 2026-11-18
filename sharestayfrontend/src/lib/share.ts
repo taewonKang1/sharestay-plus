@@ -142,6 +142,7 @@ export async function copyText(text: string) {
 }
 
 export function roomSharePayload(room: {
+  code?: string | null;
   roomId?: number | string | null;
   id?: number | string | null;
   title: string;
@@ -151,7 +152,7 @@ export function roomSharePayload(room: {
   type?: string | null;
   imageUrl?: string | null;
 }): SharePayload {
-  const id = room.roomId ?? room.id;
+  const id = room.code || room.roomId || room.id;
   const parts: string[] = [];
   if (room.rentPrice) parts.push(`월 ${Math.round(Number(room.rentPrice)).toLocaleString()}원`);
   if (room.deposit) parts.push(`보증금 ${Math.round(Number(room.deposit)).toLocaleString()}원`);

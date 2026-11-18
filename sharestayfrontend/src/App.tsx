@@ -34,6 +34,7 @@ const RoomMap = lazy(() => import("./pages/RoomMap"));
 const SafetyRegions = lazy(() => import("./pages/SafetyRegions"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 import { AuthProvider } from "./auth/AuthContext";
+import PresenceTracker from "./components/PresenceTracker";
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const ContactBoard = lazy(() => import("./pages/ContactBoard"));
 const Contact = lazy(() => import("./pages/Contact"));
@@ -87,6 +88,7 @@ function App() {
         <ThemeProvider theme={theme}>
           <CssBaseline />
           <BrowserRouter>
+            <PresenceTracker />
             <Suspense fallback={<PageLoading />}>
             <Routes>
               <Route path="/" element={<Home />} />

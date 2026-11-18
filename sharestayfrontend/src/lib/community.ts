@@ -8,6 +8,7 @@ export type ApplicationStatus = "PENDING" | "ACCEPTED" | "REJECTED" | "CANCELLED
 export interface RoommateApplication {
   id: number;
   roomId: number;
+  roomCode?: string | null;
   roomTitle: string;
   roomAddress: string;
   applicantId: number;
@@ -26,6 +27,7 @@ export interface RoommateApplication {
 export interface Conversation {
   id: number;
   roomId: number;
+  roomCode?: string | null;
   roomTitle: string;
   guestId: number;
   guestNickname: string;

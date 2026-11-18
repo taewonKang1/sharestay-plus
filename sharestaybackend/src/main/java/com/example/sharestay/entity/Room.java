@@ -84,6 +84,10 @@ public class Room {
     @Column(length = 300)
     private String videoUrl;
 
+    /** 지도 검색으로 얻은 '시도 시군구' (주소를 짧게 적어도 안전도를 찾기 위함) */
+    @Column(length = 60)
+    private String region;
+
     /** 운영진이 확인한 매물 */
     @Column
     private Boolean verified;
@@ -95,6 +99,10 @@ public class Room {
     @Column
     private Boolean duplicatePhotoSuspect;
 
+    /** 주소·화면에 쓰는 방 코드 (예: R7KX3Q9M) */
+    @Column(length = 12, unique = true)
+    private String code;
+
     /** 등록 시각 (저장한 검색의 '새 방' 판단용, 예전 방은 null) */
     @Column(updatable = false)
     private java.time.LocalDateTime createdAt;
@@ -102,6 +110,7 @@ public class Room {
     @PrePersist
     void onCreate() {
         if (createdAt == null) createdAt = java.time.LocalDateTime.now();
+        if (code == null) code = com.example.sharestay.publiccode.PublicCode.generate('R');
     }
 
     public boolean isVerifiedRoom() { return Boolean.TRUE.equals(verified); }
@@ -165,6 +174,7 @@ RoomImage와 ShareLink의 cascade 관계는 명확히 관리되지만, 순환참
         this.totalMembers = request.getTotalMembers();
         this.houseRules = request.cleanHouseRules();
         this.videoUrl = RoomRequest.cleanVideoUrl(request.getVideoUrl());
+        if (request.getRegion() != null && !request.getRegion().isBlank()) this.region = request.getRegion().trim();
         setOptionsFromList(request.safeOptions());
         setLifestyleFromList(request.safeLifestyle());
     }

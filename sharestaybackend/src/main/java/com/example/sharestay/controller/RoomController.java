@@ -68,8 +68,8 @@ public class RoomController {
 
     @Operation(summary = "방 상세 조회", description = "특정 방의 상세 정보를 조회합니다.")
     @GetMapping("/{roomId}")
-    public ResponseEntity<RoomDetailResponse> getRoomDetail(@PathVariable Long roomId) {
-        return ResponseEntity.ok(roomService.getRoomDetail(roomId));
+    public ResponseEntity<RoomDetailResponse> getRoomDetail(@PathVariable("roomId") String roomKey) {
+        return ResponseEntity.ok(roomService.getRoomDetailByKey(roomKey));
     }
 
     @Operation(summary = "내 방 관리", description = "특정 호스트가 등록한 방 목록을 조회합니다.")

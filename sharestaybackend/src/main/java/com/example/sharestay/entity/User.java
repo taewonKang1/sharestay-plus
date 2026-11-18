@@ -58,6 +58,10 @@ public class User {
     @Column
     private Boolean identityVerified;
 
+    /** 화면에 보여 주는 회원번호 (예: M4HZ82PD) */
+    @Column(length = 12, unique = true)
+    private String memberCode;
+
     public boolean isIdentityVerified() { return Boolean.TRUE.equals(identityVerified); }
 
     public boolean isDemo() {
@@ -69,6 +73,9 @@ public class User {
     public void prePersist() {
         if (this.signupDate == null) {
             this.signupDate = new Date();
+        }
+        if (this.memberCode == null) {
+            this.memberCode = com.example.sharestay.publiccode.PublicCode.generate('M');
         }
     }
 

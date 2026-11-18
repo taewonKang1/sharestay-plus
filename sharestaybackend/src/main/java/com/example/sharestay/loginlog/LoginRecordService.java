@@ -1,0 +1,141 @@
+package com.example.sharestay.loginlog;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class LoginRecordService {
+
+    static final int KEEP_DAYS = 180;
+
+    private final LoginRecordRepository repository;
+
+    /** 로그인 처리에 영향을 주지 않도록 실패해도 삼킨다 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void record(HttpServletRequest req, Long userId, String username, String method, boolean success, String failReason) {
+        try {
+            String ua = cut(req.getHeader("User-Agent"), 400);
+            String[] parsed = parseUserAgent(ua);
+            String lang = req.getHeader("Accept-Language");
+            if (lang != null) lang = cut(lang.split(",")[0].trim(), 40);
+            repository.save(new LoginRecord(userId, cut(username, 120), method, success, failReason,
+                    cut(clientIp(req), 64), cut(req.getHeader("CF-IPCountry"), 8), ua,
+                    parsed[0], parsed[1], parsed[2], lang));
+        } catch (Exception e) {
+            log.warn("로그인 기록 저장 실패: {}", e.getMessage());
+        }
+    }
+
+    public static String clientIp(HttpServletRequest req) {
+        String cf = req.getHeader("CF-Connecting-IP");
+        if (cf != null && !cf.isBlank()) return cf.trim();
+        String fwd = req.getHeader("X-Forwarded-For");
+        if (fwd != null && !fwd.isBlank()) return fwd.split(",")[0].trim();
+        return req.getRemoteAddr();
+    }
+
+    /** [브라우저, OS, 기기] */
+    public static String[] parseUserAgent(String ua) {
+        if (ua == null || ua.isBlank()) return new String[]{null, null, null};
+        String browser;
+        if (ua.contains("KAKAOTALK")) browser = "카카오톡";
+        else if (ua.contains("NAVER(inapp")) browser = "네이버 앱";
+        else if (ua.contains("SamsungBrowser/")) browser = "삼성 인터넷";
+        else if (ua.contains("Whale/")) browser = "웨일";
+        else if (ua.contains("Edg/")) browser = "Edge";
+        else if (ua.contains("OPR/")) browser = "Opera";
+        else if (ua.contains("Firefox/")) browser = "Firefox";
+        else if (ua.contains("CriOS/") || ua.contains("Chrome/")) browser = "Chrome";
+        else if (ua.contains("Safari/")) browser = "Safari";
+        else browser = "기타";
+        String os;
+        if (ua.contains("iPhone") || ua.contains("iPad") || ua.contains("iPod")) os = "iOS";
+        else if (ua.contains("Android")) os = "Android";
+        else if (ua.contains("Windows")) os = "Windows";
+        else if (ua.contains("Mac OS X") || ua.contains("Macintosh")) os = "macOS";
+        else if (ua.contains("Linux")) os = "Linux";
+        else os = "기타";
+        String device;
+        if (ua.contains("iPad") || (ua.contains("Android") && !ua.contains("Mobile"))) device = "태블릿";
+        else if (ua.contains("Mobile") || ua.contains("iPhone")) device = "모바일";
+        else device = "PC";
+        return new String[]{browser, os, device};
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> forUser(Long userId, int limit) {
+        return repository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, clamp(limit))).stream().map(this::toMap).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> recent(int limit) {
+        return repository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, clamp(limit))).stream().map(this::toMap).toList();
+    }
+
+    /** 회원별 마지막 로그인 (목록 화면용) */
+    @Transactional(readOnly = true)
+    public Map<Long, Map<String, Object>> lastPerUser() {
+        Map<Long, Map<String, Object>> out = new LinkedHashMap<>();
+        for (LoginRecord r : repository.findLastSuccessPerUser()) out.putIfAbsent(r.getUserId(), toMap(r));
+        return out;
+    }
+
+    @Transactional
+    public void deleteForUser(Long userId) {
+        repository.deleteByUserId(userId);
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    @Scheduled(cron = "0 30 4 * * *")
+    @Transactional
+    public void purgeOld() {
+        try {
+            int n = repository.deleteOlderThan(LocalDateTime.now().minusDays(KEEP_DAYS));
+            if (n > 0) log.info("오래된 로그인 기록 {}건 삭제", n);
+        } catch (Exception e) {
+            log.warn("로그인 기록 정리 실패: {}", e.getMessage());
+        }
+    }
+
+    private Map<String, Object> toMap(LoginRecord r) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", r.getId());
+        m.put("userId", r.getUserId());
+        m.put("username", r.getUsername());
+        m.put("method", r.getMethod());
+        m.put("success", r.isSuccess());
+        m.put("failReason", r.getFailReason());
+        m.put("ip", r.getIp());
+        m.put("country", r.getCountry());
+        m.put("browser", r.getBrowser());
+        m.put("os", r.getOs());
+        m.put("device", r.getDevice());
+        m.put("language", r.getLanguage());
+        m.put("userAgent", r.getUserAgent());
+        m.put("createdAt", r.getCreatedAt());
+        return m;
+    }
+
+    private static int clamp(int limit) {
+        return Math.max(1, Math.min(limit, 200));
+    }
+
+    private static String cut(String s, int max) {
+        if (s == null) return null;
+        return s.length() <= max ? s : s.substring(0, max);
+    }
+}

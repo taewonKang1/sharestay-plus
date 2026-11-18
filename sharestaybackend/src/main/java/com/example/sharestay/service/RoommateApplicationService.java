@@ -110,6 +110,6 @@ public class RoommateApplicationService {
                 applicant.getId(), applicant.getNickname(), applicant.getLifeStyle(),
                 owner != null ? owner.getId() : null, owner != null ? owner.getNickname() : null,
                 a.getMessage(), a.getMoveInDate(), a.getStatus(), a.getHostNote(),
-                a.getCreatedAt(), a.getUpdatedAt());
+                a.getCreatedAt(), a.getUpdatedAt(), room.getCode());
     }
 }
