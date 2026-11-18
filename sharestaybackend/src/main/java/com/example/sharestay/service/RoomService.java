@@ -441,7 +441,8 @@ public class RoomService {
                 room.getHouseRules(),
                 safetyDataService.roomSafety(room.getAddress()).orElse(null),
                 room.isVerifiedRoom(),
-                room.getVideoUrl() != null
+                room.getVideoUrl() != null,
+                room.getCreatedAt()
         );
     }
 }

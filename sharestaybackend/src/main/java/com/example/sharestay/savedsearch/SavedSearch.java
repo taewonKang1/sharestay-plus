@@ -7,7 +7,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** 저장한 방 검색 조건. lastSeenRoomId 이후에 올라온 방을 '새 방'으로 센다. */
+/** 저장한 방 검색 조건. lastSeenAt 이후에 등록된 방을 '새 방'으로 센다. */
 @Entity
 @Table(name = "saved_search", indexes = @Index(name = "idx_saved_search_user", columnList = "user_id"))
 @Getter
@@ -46,7 +46,8 @@ public class SavedSearch {
     @Column(length = 300)
     private String facilities;
 
-    private Long lastSeenRoomId;
+    /** 마지막으로 결과를 확인한 시각 (방 번호는 TiDB에서 순서대로 늘지 않아 시각으로 판단) */
+    private LocalDateTime lastSeenAt;
 
     private LocalDateTime createdAt;
 }

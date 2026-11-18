@@ -95,6 +95,15 @@ public class Room {
     @Column
     private Boolean duplicatePhotoSuspect;
 
+    /** 등록 시각 (저장한 검색의 '새 방' 판단용, 예전 방은 null) */
+    @Column(updatable = false)
+    private java.time.LocalDateTime createdAt;
+
+    @PrePersist
+    void onCreate() {
+        if (createdAt == null) createdAt = java.time.LocalDateTime.now();
+    }
+
     public boolean isVerifiedRoom() { return Boolean.TRUE.equals(verified); }
     public boolean isDuplicateSuspect() { return Boolean.TRUE.equals(duplicatePhotoSuspect); }
 

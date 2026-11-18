@@ -112,9 +112,8 @@ test("지역 안전도: 홈 TOP 3, 전국 표, 방 상세", async ({ page }) => 
   await page.getByRole("button", { name: "서울", exact: true }).click();
   await expect(table.getByRole("row")).toHaveCount(26); // 머리줄 + 서울 25개 구
 
-  await openRooms(page);
-  const href = await roomLinks(page).first().getAttribute("href");
-  await page.goto(href!);
+  // 주소가 정확한 샘플 방 (회원이 올린 방은 주소가 짧아 안전도가 없을 수 있다)
+  await page.goto("/rooms/2008");
   await expect(page.getByText(/인구 1만 명당 5대 범죄 [\d,.]+건/)).toBeVisible();
 });
 

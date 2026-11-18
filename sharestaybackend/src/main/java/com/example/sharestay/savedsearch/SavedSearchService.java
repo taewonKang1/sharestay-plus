@@ -55,7 +55,7 @@ public class SavedSearchService {
         s.setFacilities(fac.isEmpty() ? null : String.join(",", fac));
         String name = blankToNull(req.name(), 60);
         s.setName(name != null ? name : defaultName(s));
-        s.setLastSeenRoomId(maxId(matches(s)));
+        s.setLastSeenAt(LocalDateTime.now());
         s.setCreatedAt(LocalDateTime.now());
         return toView(repository.save(s));
     }
@@ -69,7 +69,7 @@ public class SavedSearchService {
     @Transactional
     public Map<String, Object> markSeen(Long id) {
         SavedSearch s = owned(id);
-        s.setLastSeenRoomId(maxId(matches(s)));
+        s.setLastSeenAt(LocalDateTime.now());
         return toView(s);
     }
 
@@ -102,12 +102,9 @@ public class SavedSearchService {
     }
 
     private long newCount(SavedSearch s) {
-        long seen = s.getLastSeenRoomId() == null ? 0 : s.getLastSeenRoomId();
-        return matches(s).stream().filter(r -> r.getId() != null && r.getId() > seen).count();
-    }
-
-    private static Long maxId(List<RoomResponse> rooms) {
-        return rooms.stream().map(RoomResponse::getId).filter(java.util.Objects::nonNull).max(Long::compare).orElse(0L);
+        LocalDateTime seen = s.getLastSeenAt() != null ? s.getLastSeenAt() : s.getCreatedAt();
+        if (seen == null) return 0;
+        return matches(s).stream().filter(r -> r.getCreatedAt() != null && r.getCreatedAt().isAfter(seen)).count();
     }
 
     private Map<String, Object> toView(SavedSearch s) {

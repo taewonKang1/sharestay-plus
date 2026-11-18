@@ -30,4 +30,5 @@ public class RoomResponse {
     private com.example.sharestay.safety.RoomSafety safety;
     private boolean verified;
     private boolean hasVideo;
+    private java.time.LocalDateTime createdAt;
 }
