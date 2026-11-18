@@ -1,5 +1,6 @@
 // src/pages/Login.tsx
 import {
+  Alert,
   Box,
   Button,
   InputAdornment,
@@ -15,7 +16,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useAuth } from "../auth/useAuth";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink, useLocation } from "react-router-dom";
 
 const GOOGLE_OAUTH2_URL = `${(import.meta.env.VITE_BASE_URL ?? "").replace(/\/$/, "")}/oauth2/authorization/google`;
 
@@ -31,6 +32,7 @@ type FormValues = z.infer<typeof schema>;
 
 export default function Login() {
   const { login } = useAuth();
+  const redirectError = (useLocation().state as { error?: string } | null)?.error;
 
   const {
     handleSubmit,
@@ -120,6 +122,8 @@ export default function Login() {
               ShareStay+
             </Typography>
           </Box>
+
+          {redirectError && <Alert severity="error">{redirectError}</Alert>}
 
           <Stack spacing={1}>
             <TextField
