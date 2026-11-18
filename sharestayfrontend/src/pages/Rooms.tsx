@@ -673,6 +673,7 @@ export default function Rooms() {
     if (!id) return;
     setSharePayload(
       roomSharePayload({
+        code: room.code,
         roomId: id,
         title: room.title,
         address: room.address,

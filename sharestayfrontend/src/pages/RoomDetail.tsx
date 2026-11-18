@@ -363,6 +363,7 @@ const sharePayload = useMemo(
   () =>
     room
       ? roomSharePayload({
+          code: room.code,
           roomId: room.roomId,
           title: room.title,
           address: room.address,
