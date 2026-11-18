@@ -35,9 +35,10 @@ public class LoginRecordService {
 
     /** 로그인한 회원의 접속을 접속 이력에 남긴다 (자동 로그인 상태 포함) */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void recordAccess(HttpServletRequest req, Long userId, String model) {
+    public void recordAccess(HttpServletRequest req, Long userId, Map<String, String> client) {
         if (userId == null) return;
         try {
+            String model = client == null ? null : client.get("uaModel");
             String ua = cut(req.getHeader("User-Agent"), 400);
             String ip = cut(clientIp(req), 64);
             String[] p = parseUserAgent(ua);
@@ -53,14 +54,50 @@ public class LoginRecordService {
             AccessRecord rec = accessRepository.findFirstByUserIdAndIpAndDeviceNameAndBrowser(userId, ip, device, p[0])
                     .orElse(null);
             if (rec == null) {
-                accessRepository.save(new AccessRecord(userId, ip, country, device, p[0], p[1], ua, now));
+                rec = new AccessRecord(userId, ip, country, device, p[0], p[1], ua, now);
             } else {
                 rec.touch(country, p[1], ua, now);
-                accessRepository.save(rec);
             }
+            if (client != null) {
+                rec.details(cpuArch(client.get("uaArch"), ua), parseInt(client.get("cores")),
+                        parseDouble(client.get("memoryGb")), cut(screenOf(client), 40));
+            }
+            accessRepository.save(rec);
         } catch (Exception e) {
             log.warn("접속 이력 저장 실패: {}", e.getMessage());
         }
+    }
+
+    /** CPU 구조: 크롬 계열은 브라우저가 알려 주고(arm/x86), 아니면 User-Agent로 추정 */
+    static String cpuArch(String hint, String ua) {
+        if (hint != null && !hint.isBlank()) {
+            String h = hint.toLowerCase();
+            if (h.startsWith("arm")) return "ARM";
+            if (h.startsWith("x86")) return "x86-64 (Intel/AMD)";
+            return cut(hint, 40);
+        }
+        if (ua == null) return null;
+        String u = ua.toLowerCase();
+        if (u.contains("aarch64") || u.contains("arm64") || u.contains("armv")) return "ARM";
+        if (u.contains("iphone") || u.contains("ipad") || u.contains("android")) return "ARM (추정)";
+        if (u.contains("win64") || u.contains("x64") || u.contains("x86_64") || u.contains("wow64")) return "x86-64 (Intel/AMD)";
+        if (u.contains("macintosh")) return "Apple Silicon 또는 Intel (구분 불가)";
+        return null;
+    }
+
+    private static String screenOf(Map<String, String> c) {
+        String s = c.get("screen");
+        if (s == null || s.isBlank()) return null;
+        String ratio = c.get("pixelRatio");
+        return ratio == null || ratio.isBlank() || ratio.equals("1") ? s : s + " @" + ratio + "x";
+    }
+
+    private static Integer parseInt(String v) {
+        try { return v == null || v.isBlank() ? null : (int) Double.parseDouble(v); } catch (NumberFormatException e) { return null; }
+    }
+
+    private static Double parseDouble(String v) {
+        try { return v == null || v.isBlank() ? null : Double.parseDouble(v); } catch (NumberFormatException e) { return null; }
     }
 
     /** 사람이 읽기 쉬운 기기 이름: 휴대폰 (iPhone), 윈도우 PC, 애플 Mac ... */
@@ -102,6 +139,10 @@ public class LoginRecordService {
             m.put("browser", a.getBrowser());
             m.put("os", a.getOs());
             m.put("userAgent", a.getUserAgent());
+            m.put("cpuArch", a.getCpuArch());
+            m.put("cpuCores", a.getCpuCores());
+            m.put("memoryGb", a.getMemoryGb());
+            m.put("screenResolution", a.getScreenResolution());
             m.put("firstSeenAt", a.getFirstSeenAt());
             m.put("lastSeenAt", a.getLastSeenAt());
             m.put("hits", a.getHits());

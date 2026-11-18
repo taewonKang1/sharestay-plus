@@ -163,6 +163,14 @@ public class ConversationService {
         return new MessageResponse(m.getId(), m.getConversation().getId(), m.getSender().getId(),
                 m.getSender().getNickname(), m.getSender().getId().equals(me.getId()),
                 m.getContent(), m.getCreatedAt(), m.getReadAt(),
-                "ADMIN".equalsIgnoreCase(m.getSender().getRole()));
+                "ADMIN".equalsIgnoreCase(m.getSender().getRole()),
+                "ADMIN".equalsIgnoreCase(m.getSender().getRole()) ? maskCode(m.getSender().getMemberCode()) : null);
+    }
+
+    /** 운영진 회원번호: 앞 네 자리만 보이고 나머지는 * (예: M7K2****) */
+    static String maskCode(String code) {
+        if (code == null || code.isBlank()) return null;
+        if (code.length() <= 4) return code;
+        return code.substring(0, 4) + "*".repeat(code.length() - 4);
     }
 }

@@ -57,6 +57,8 @@ export interface ChatMessage {
   readAt?: string | null;
   /** 운영진(관리자)이 보낸 메시지 */
   fromStaff?: boolean;
+  /** 운영진 회원번호 (앞 네 자리만, 나머지 *) */
+  staffCode?: string | null;
 }
 
 export type InquiryCategory =
@@ -142,7 +144,11 @@ export const apiErrorMessage = (err: unknown, fallback: string) => {
     if (data?.message) return data.message;
     if (err.response?.status === 401) return "로그인이 필요합니다.";
     if (err.response?.status === 403) return "권한이 없습니다.";
+    if (err.response?.status === 413) return "사진 용량이 너무 큽니다. 사진 수를 줄이거나 작은 사진으로 다시 시도해 주세요.";
+    return fallback;
   }
+  // 화면에서 직접 만든 오류(입력 확인 등)는 그 문구를 보여 준다
+  if (err instanceof Error && err.message) return err.message;
   return fallback;
 };
 

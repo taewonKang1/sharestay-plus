@@ -41,8 +41,23 @@ public class GlobalExceptionHandler {
             org.springframework.http.converter.HttpMessageNotReadableException.class,
             org.springframework.web.bind.MissingServletRequestParameterException.class})
     public ResponseEntity<Map<String, String>> handleBadRequest(Exception ex) {
+        if (ex instanceof org.springframework.validation.BindException be) return handleBind(be);
         String msg = (ex instanceof IllegalArgumentException || ex instanceof IllegalStateException)
                 ? safe(ex.getMessage(), "잘못된 요청입니다.") : "잘못된 요청입니다.";
+        return error(HttpStatus.BAD_REQUEST, "bad_request", msg);
+    }
+
+    private static final Map<String, String> FIELD_LABELS = Map.ofEntries(
+            Map.entry("rentPrice", "월세"), Map.entry("deposit", "보증금"), Map.entry("latitude", "위도"),
+            Map.entry("longitude", "경도"), Map.entry("totalMembers", "총 인원"), Map.entry("availabilityStatus", "모집 상태"),
+            Map.entry("hostId", "호스트 정보"));
+
+    /** 폼 값(@ModelAttribute)을 숫자 등으로 못 바꿨을 때: 어떤 항목인지 알려 준다 */
+    @ExceptionHandler(org.springframework.validation.BindException.class)
+    public ResponseEntity<Map<String, String>> handleBind(org.springframework.validation.BindException ex) {
+        var fe = ex.getFieldError();
+        String field = fe == null ? null : FIELD_LABELS.getOrDefault(fe.getField(), fe.getField());
+        String msg = field == null ? "입력값을 확인해 주세요." : field + " 값을 확인해 주세요. 숫자만 입력할 수 있습니다.";
         return error(HttpStatus.BAD_REQUEST, "bad_request", msg);
     }
 

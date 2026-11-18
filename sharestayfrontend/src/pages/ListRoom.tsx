@@ -18,7 +18,8 @@ import { HomeWork, LocationOn, PeopleAlt } from "@mui/icons-material";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { clearDraft, loadDraft, loadDraftImages, saveDraft, saveDraftImages } from "../lib/roomDraft";
 import type { Dispatch, SetStateAction } from "react";
 import { useNavigate } from "react-router-dom";
 import SiteHeader from "../components/SiteHeader";
@@ -32,6 +33,12 @@ import type {
   RoomApiResponse,
 } from "../types/room";
 import SectionPaper from "../components/SectionPaper";
+import { apiErrorMessage } from "../lib/community";
+
+/** "1,000,000원", " 50 만" 같은 입력에서 숫자만 남긴다 */
+const toAmount = (value: string | undefined) => Number(String(value ?? "").replace(/[,\s원₩]/g, ""));
+const MAX_AMOUNT = 2_000_000_000;
+
 
 
 // ------------------------------
@@ -42,14 +49,13 @@ const roomSchema = z.object({
   rentPrice: z
     .string()
     .min(1, "월세를 입력해주세요.")
-    .refine(
-      (value) => !Number.isNaN(Number(value)),
-      "월세는 숫자로 입력해주세요."
-    ),
+    .refine((value) => !Number.isNaN(toAmount(value)), "월세는 숫자로 입력해주세요.")
+    .refine((value) => toAmount(value) <= MAX_AMOUNT, "월세가 너무 큽니다."),
     deposit: z
     .string()
-    .min(1, "Please enter a deposit.")
-    .refine((value) => !Number.isNaN(Number(value)), "Deposit must be a number."),
+    .min(1, "보증금을 입력해주세요. 없으면 0")
+    .refine((value) => !Number.isNaN(toAmount(value)), "보증금은 숫자로 입력해주세요.")
+    .refine((value) => toAmount(value) <= MAX_AMOUNT, "보증금은 20억 원 이하로 입력해주세요."),
   type: z.string().min(1, "방 유형을 선택해주세요."),
   availabilityStatus: z.string().min(1, "모집 상태를 선택해주세요."),
   address: z.string().min(1, "주소를 입력해주세요."),
@@ -101,11 +107,11 @@ type FormValues = z.infer<typeof roomSchema>;
 // Options
 // ------------------------------
 const roomTypes = [
-  { value: "", label: "전체 유형" },
   { value: "원룸", label: "원룸" },
   { value: "투룸", label: "투룸" },
   { value: "오피스텔", label: "오피스텔" },
   { value: "아파트", label: "아파트" },
+  { value: "쉐어하우스", label: "쉐어하우스" },
 ];
 
 const preferredGenderOptions = [
@@ -183,6 +189,8 @@ export default function ListRoom() {
     control,
     handleSubmit,
     reset,
+    watch,
+    getValues,
     formState: { isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(roomSchema),
@@ -207,15 +215,78 @@ export default function ListRoom() {
   const navigate = useNavigate();
   const { user } = useAuth();
   // 호스트 식별자는 hostId를 우선 사용하고, 없을 때만 userId로 폴백
-  const hostId = user?.hostId ?? user?.id ?? null;
+  // 호스트 정보가 아직 없으면(관리자 등) 서버가 본인 호스트 정보를 만들어 준다
+  const hostId = user?.hostId ?? null;
   const roleList = user?.roles ?? (user?.role ? [user.role] : []);
   const isHostUser =
     roleList.includes("HOST") || roleList.includes("ADMIN");
-  const canSubmit = Boolean(hostId && isHostUser);
+  const canSubmit = Boolean(user && isHostUser);
 
   const [selectedLifestyle, setSelectedLifestyle] = useState<string[]>([]);
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
   const [images, setImages] = useState<File[]>([]);
+
+  // ---- 자동 임시저장 ----
+  const draftOwner = user?.username ? String(user.username) : null;
+  const [draftRestored, setDraftRestored] = useState<string | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const draftReady = useRef(false);
+  useEffect(() => {
+    if (!draftOwner) return;
+    draftReady.current = false;
+    let cancelled = false;
+    (async () => {
+      const d = loadDraft<FormValues>(draftOwner);
+      const imgs = await loadDraftImages(draftOwner);
+      if (cancelled) return;
+      if (d) {
+        reset({ ...getValues(), ...d.values });
+        setSelectedLifestyle(d.lifestyle ?? []);
+        setSelectedFacilities(d.facilities ?? []);
+        setDraftRestored(d.savedAt);
+        setDraftSavedAt(d.savedAt);
+      }
+      if (imgs.length) {
+        setImages(imgs);
+        if (!d) setDraftRestored(new Date().toISOString());
+      }
+      draftReady.current = true;
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [draftOwner, reset, getValues]);
+  const formSnapshot = JSON.stringify(watch());
+  useEffect(() => {
+    if (!draftOwner || !draftReady.current) return;
+    const t = window.setTimeout(() => {
+      const vals = JSON.parse(formSnapshot) as Record<string, unknown>;
+      const empty =
+        Object.entries(vals).every(([k, v]) => k === "availabilityStatus" || !String(v ?? "").trim()) &&
+        selectedLifestyle.length === 0 &&
+        selectedFacilities.length === 0;
+      if (empty) {
+        try {
+          localStorage.removeItem(`sharestay.roomDraft.v1:${draftOwner}`);
+        } catch {
+          /* ignore */
+        }
+        setDraftSavedAt(null);
+        return;
+      }
+      const at = saveDraft<FormValues>(draftOwner, {
+        values: JSON.parse(formSnapshot) as FormValues,
+        lifestyle: selectedLifestyle,
+        facilities: selectedFacilities,
+      });
+      if (at) setDraftSavedAt(at);
+    }, 500);
+    return () => window.clearTimeout(t);
+  }, [draftOwner, formSnapshot, selectedLifestyle, selectedFacilities]);
+  useEffect(() => {
+    if (!draftOwner || !draftReady.current) return;
+    void saveDraftImages(draftOwner, images);
+  }, [draftOwner, images]);
 
   const toggleSelection = (
     value: string,
@@ -228,6 +299,9 @@ export default function ListRoom() {
     );
 
   const handleReset = () => {
+    if (draftOwner) void clearDraft(draftOwner);
+    setDraftRestored(null);
+    setDraftSavedAt(null);
     reset();
     setSelectedLifestyle([]);
     setSelectedFacilities([]);
@@ -247,7 +321,7 @@ export default function ListRoom() {
     }
 
     try {
-      const rentPrice = Number(values.rentPrice);
+      const rentPrice = toAmount(values.rentPrice);
       let latitudeValue =
         values.latitude && values.latitude.trim().length > 0
           ? Number(values.latitude)
@@ -300,10 +374,10 @@ export default function ListRoom() {
 
         // ⭐ 변경 1: JSON payload 대신 FormData 생성
     const formData = new FormData();
-    formData.append("hostId", String(hostId!));
+    if (hostId) formData.append("hostId", String(hostId));
     formData.append("title", values.title);
     formData.append("rentPrice", String(rentPrice));
-    formData.append("deposit", String(Number(values.deposit)));
+    formData.append("deposit", String(toAmount(values.deposit)));
     formData.append("address", addressValue);
     if (regionValue) formData.append("region", regionValue);
     formData.append("type", values.type);
@@ -353,10 +427,7 @@ export default function ListRoom() {
         { replace: true }
       );
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "룸 정보를 등록하는 중 오류가 발생했습니다.";
+      const message = apiErrorMessage(err, "룸 정보를 등록하는 중 오류가 발생했습니다.");
       alert(message);
     }
   };
@@ -374,6 +445,25 @@ export default function ListRoom() {
               새로운 룸메이트를 모집해보세요. 정확한 정보 입력이 중요합니다.
             </Typography>
           </Stack>
+
+          {draftRestored && (
+            <Alert
+              severity="info"
+              sx={{ borderRadius: 3 }}
+              action={
+                <Button color="inherit" size="small" onClick={handleReset}>
+                  새로 작성
+                </Button>
+              }
+            >
+              임시저장된 작성 내용을 불러왔어요 ({new Date(draftRestored).toLocaleString("ko-KR")}). 이어서 작성하세요.
+            </Alert>
+          )}
+          {draftSavedAt && (
+            <Typography variant="caption" color="text.secondary" sx={{ mt: -2 }}>
+              ✓ 자동 임시저장됨 · {new Date(draftSavedAt).toLocaleTimeString("ko-KR")} (사진 포함, 등록하면 지워집니다)
+            </Typography>
+          )}
 
           {!canSubmit && (
             <Alert severity="warning" sx={{ borderRadius: 3 }}>

@@ -55,12 +55,13 @@ public class RoomService {
                 .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("login required"));
         var own = hostRepository.findByUser(user);
         if (own.isPresent()) return own.get();
+        // 관리자: 다른 호스트 대신 등록할 때만 hostId를 쓰고, 없거나 틀리면 관리자 본인의 호스트 정보를 만든다
         if (com.example.sharestay.security.SecurityUtils.isAdmin() && requestedHostId != null) {
-            return hostRepository.findById(requestedHostId)
-                    .orElseThrow(() -> new IllegalArgumentException("호스트를 찾을 수 없습니다."));
+            var other = hostRepository.findById(requestedHostId);
+            if (other.isPresent()) return other.get();
         }
-        // 호스트 역할이지만 호스트 정보가 없는 경우 자동 생성
-        if ("HOST".equalsIgnoreCase(user.getRole())) {
+        // 호스트(또는 관리자)인데 호스트 정보가 없는 경우 자동 생성
+        if ("HOST".equalsIgnoreCase(user.getRole()) || com.example.sharestay.security.SecurityUtils.isAdmin()) {
             return hostRepository.save(new Host("", true, user));
         }
         throw new org.springframework.security.access.AccessDeniedException("host only");

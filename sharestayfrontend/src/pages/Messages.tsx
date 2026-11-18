@@ -328,6 +328,17 @@ export default function Messages() {
                     )}
                   </Stack>
 
+                  {!active?.support && messages.some((m) => m.fromStaff) && (
+                    <Alert severity="success" icon={false} sx={{ borderRadius: 0, borderBottom: "1px solid #86efac", bgcolor: "#ecfdf3", py: 0.25 }}>
+                      <Typography variant="body2" fontWeight={800} color="success.dark">
+                        ✓ ShareStay+ 운영진이 이 대화에 참여했습니다
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        운영진이 보낸 메시지는 초록색으로 표시되고, 운영진 회원번호가 함께 나옵니다.
+                      </Typography>
+                    </Alert>
+                  )}
+
                   <Box sx={{ flex: 1, overflowY: "auto", px: { xs: 1.5, md: 3 }, py: 2, bgcolor: "#f8faff" }}>
                     {threadLoading ? (
                       <Stack alignItems="center" py={6}>
@@ -353,9 +364,11 @@ export default function Messages() {
                         )}
                         {messages.map((m) => (
                           <Stack key={m.id} alignItems={m.mine ? "flex-end" : "flex-start"}>
-                            {!m.mine && (m.fromStaff || watching) && (
+                            {(m.fromStaff || (!m.mine && watching)) && (
                               <Typography variant="caption" sx={{ px: 0.5, mb: 0.25, fontWeight: 700, color: m.fromStaff ? "success.dark" : "text.secondary" }}>
-                                {m.fromStaff ? "✓ ShareStay+ 운영진" : m.senderNickname}
+                                {m.fromStaff
+                                  ? `✓ ShareStay+ 운영진${m.staffCode ? ` · 회원번호 ${m.staffCode}` : ""}`
+                                  : m.senderNickname}
                               </Typography>
                             )}
                             <Box
@@ -366,10 +379,11 @@ export default function Messages() {
                                 borderRadius: 3,
                                 borderTopRightRadius: m.mine ? 6 : undefined,
                                 borderTopLeftRadius: m.mine ? undefined : 6,
-                                bgcolor: m.mine ? "primary.main" : m.fromStaff ? "#ecfdf3" : "#fff",
-                                border: !m.mine && m.fromStaff ? "1px solid #86efac" : undefined,
-                                color: m.mine ? "primary.contrastText" : "text.primary",
-                                boxShadow: m.mine ? "none" : "0 2px 8px rgba(15,40,105,0.08)",
+                                // 운영진 메시지는 보낸 사람과 상관없이 초록색으로 구분
+                                bgcolor: m.fromStaff ? "#ecfdf3" : m.mine ? "primary.main" : "#fff",
+                                border: m.fromStaff ? "1px solid #86efac" : undefined,
+                                color: m.fromStaff ? "#14532d" : m.mine ? "primary.contrastText" : "text.primary",
+                                boxShadow: m.mine && !m.fromStaff ? "none" : "0 2px 8px rgba(15,40,105,0.08)",
                                 whiteSpace: "pre-wrap",
                                 wordBreak: "break-word",
                               }}

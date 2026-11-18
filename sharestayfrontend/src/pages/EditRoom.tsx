@@ -32,6 +32,12 @@ import type {
   RoomAvailabilityStatus,
   RoomRequestPayload,
 } from "../types/room";
+import { apiErrorMessage } from "../lib/community";
+
+/** "1,000,000원", " 50 만" 같은 입력에서 숫자만 남긴다 */
+const toAmount = (value: string | undefined) => Number(String(value ?? "").replace(/[,\s원₩]/g, ""));
+const MAX_AMOUNT = 2_000_000_000;
+
 
 
 const roomSchema = z.object({
@@ -39,11 +45,13 @@ const roomSchema = z.object({
   rentPrice: z
     .string()
     .min(1, "월세를 입력해주세요.")
-    .refine((value) => !Number.isNaN(Number(value)), "월세는 숫자로 입력해주세요."),
+    .refine((value) => !Number.isNaN(toAmount(value)), "월세는 숫자로 입력해주세요.")
+    .refine((value) => toAmount(value) <= MAX_AMOUNT, "월세가 너무 큽니다."),
     deposit: z
     .string()
-    .min(1, "보증금을 입력해주세요.")
-    .refine((value) => !Number.isNaN(Number(value)), "보증금은 숫자로 입력해주세요."),
+    .min(1, "보증금을 입력해주세요. 없으면 0")
+    .refine((value) => !Number.isNaN(toAmount(value)), "보증금은 숫자로 입력해주세요.")
+    .refine((value) => toAmount(value) <= MAX_AMOUNT, "보증금은 20억 원 이하로 입력해주세요."),
   type: z.string().min(1, "방 유형을 선택해주세요."),
   availabilityStatus: z
     .string()
@@ -88,11 +96,11 @@ const roomSchema = z.object({
 type FormValues = z.infer<typeof roomSchema>;
 
 const roomTypes = [
-  { value: "ONE_ROOM", label: "원룸" },
-  { value: "TWO_ROOM", label: "투룸" },
-  { value: "OFFICETEL", label: "오피스텔" },
-  { value: "APARTMENT", label: "아파트" },
-  { value: "ETC", label: "그 외" },
+  { value: "원룸", label: "원룸" },
+  { value: "투룸", label: "투룸" },
+  { value: "오피스텔", label: "오피스텔" },
+  { value: "아파트", label: "아파트" },
+  { value: "쉐어하우스", label: "쉐어하우스" },
 ];
 
 const availabilityOptions = [
@@ -199,7 +207,7 @@ export default function EditRoom() {
       title: "",
       rentPrice: "",
       deposit: "",
-      type: "ONE_ROOM",
+      type: "원룸",
       availabilityStatus: "AVAILABLE",
       address: "",
       latitude: "",
@@ -269,7 +277,7 @@ export default function EditRoom() {
             typeof data.rentPrice === "number" ? String(data.rentPrice) : "",
           deposit:
             typeof data.deposit === "number" ? String(data.deposit) : "",
-          type: data.type ?? "ONE_ROOM",
+          type: data.type ?? "원룸",
           availabilityStatus: statusKey,
           address: data.address ?? "",
           latitude:
@@ -299,10 +307,7 @@ export default function EditRoom() {
         initialImagesRef.current = urls;
         setExistingImages(urls);
       } catch (err) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : "방 정보를 불러오지 못했습니다.";
+        const message = apiErrorMessage(err, "방 정보를 불러오지 못했습니다.");
         setError(message);
       } finally {
         setIsLoading(false);
@@ -343,10 +348,7 @@ export default function EditRoom() {
       alert("방이 삭제되었습니다.");
       navigate("/rooms", { replace: true });
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "방을 삭제하는 중 오류가 발생했습니다.";
+      const message = apiErrorMessage(err, "방을 삭제하는 중 오류가 발생했습니다.");
       alert(message);
     }
   };
@@ -359,8 +361,8 @@ export default function EditRoom() {
     }
 
     try {
-      const rentPrice = Number(values.rentPrice);
-      const deposit = Number(values.deposit);
+      const rentPrice = toAmount(values.rentPrice);
+      const deposit = toAmount(values.deposit);
       let latitudeValue =
         values.latitude && values.latitude.trim().length > 0
           ? Number(values.latitude)
@@ -446,10 +448,7 @@ export default function EditRoom() {
       alert("방 정보가 수정되었습니다.");
       navigate(`/rooms/${roomId}`, { replace: true });
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "방 정보를 수정하는 중 오류가 발생했습니다.";
+      const message = apiErrorMessage(err, "방 정보를 수정하는 중 오류가 발생했습니다.");
       alert(message);
     }
   };

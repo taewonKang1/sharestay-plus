@@ -52,6 +52,27 @@ public class AccessRecord {
 
     private long hits;
 
+    /** 기기 상세 (브라우저가 알려 주는 값, 없으면 비움) */
+    @Column(name = "cpu_arch", length = 40)
+    private String cpuArch;
+
+    @Column(name = "cpu_cores")
+    private Integer cpuCores;
+
+    @Column(name = "memory_gb")
+    private Double memoryGb;
+
+    @Column(name = "screen_resolution", length = 40)
+    private String screenResolution;
+
+    /** 새 값이 들어오면 갱신 (빈 값으로는 덮어쓰지 않는다) */
+    void details(String cpuArch, Integer cpuCores, Double memoryGb, String screenResolution) {
+        if (cpuArch != null) this.cpuArch = cpuArch;
+        if (cpuCores != null) this.cpuCores = cpuCores;
+        if (memoryGb != null) this.memoryGb = memoryGb;
+        if (screenResolution != null) this.screenResolution = screenResolution;
+    }
+
     AccessRecord(Long userId, String ip, String country, String deviceName, String browser, String os, String userAgent, LocalDateTime now) {
         this.userId = userId;
         this.ip = ip;

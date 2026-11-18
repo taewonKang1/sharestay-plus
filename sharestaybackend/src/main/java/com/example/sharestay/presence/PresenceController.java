@@ -52,7 +52,7 @@ public class PresenceController {
             presenceService.updateClient(auth.getName(), info);
             Long uid = idCache.computeIfAbsent(auth.getName(),
                     n -> userRepository.findByUsername(n).map(com.example.sharestay.entity.User::getId).orElse(null));
-            loginRecordService.recordAccess(req, uid, params.get("uaModel"));
+            loginRecordService.recordAccess(req, uid, params);
         }
         return Map.of("ok", true);
     }

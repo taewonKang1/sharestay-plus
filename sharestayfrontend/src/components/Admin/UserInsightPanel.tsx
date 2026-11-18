@@ -2,7 +2,7 @@
 // 관리자: 회원 한 명의 접속 상태(바로 보임) + 접속 환경·IP 이력·로그인 기록·활동 내역(관리자 비밀번호 필요)
 import { Alert, Box, Button, Chip, CircularProgress, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
 import LockOpenRoundedIcon from "@mui/icons-material/LockOpenRounded";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { apiErrorMessage } from "../../lib/community";
 import { ADMIN_UNLOCK_EVENT, clearUnlock, getUnlockToken } from "../../lib/adminUnlock";
@@ -32,6 +32,10 @@ type AccessRow = {
   browser: string | null;
   os: string | null;
   userAgent: string | null;
+  cpuArch?: string | null;
+  cpuCores?: number | null;
+  memoryGb?: number | null;
+  screenResolution?: string | null;
   firstSeenAt: string;
   lastSeenAt: string;
   hits: number;
@@ -124,6 +128,7 @@ const head = (cols: string[]) => (
 export default function UserInsightPanel({ userId, nickname, withdrawn }: { userId: number; nickname?: string | null; withdrawn?: boolean }) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [conn, setConn] = useState<Connection | null>(null);
+  const [openDevice, setOpenDevice] = useState<number | null>(null);
   const [token, setToken] = useState<string | null>(() => getUnlockToken());
   const [askOpen, setAskOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -214,7 +219,7 @@ export default function UserInsightPanel({ userId, nickname, withdrawn }: { user
               상세 정보 보기
             </Button>
             <Typography variant="body2" color="text.secondary">
-              접속 환경, IP·기기 접속 이력, 로그인 기록, 활동 내역, 대화 내용은 관리자 비밀번호를 입력해야 볼 수 있습니다.
+              상세정보는 관리자 비밀번호를 입력해야 볼 수 있습니다.
             </Typography>
           </Stack>
         </Box>
@@ -231,10 +236,11 @@ export default function UserInsightPanel({ userId, nickname, withdrawn }: { user
                 ) : (
                   <Box sx={{ overflowX: "auto", maxHeight: 360, bgcolor: "#fff", border: 1, borderColor: "divider", borderRadius: 2 }}>
                     <Table size="small" stickyHeader>
-                      {head(["기기", "IP", "국가", "브라우저 · OS", "처음 접속", "마지막 접속", "횟수"])}
+                      {head(["기기", "IP", "국가", "브라우저 · OS", "처음 접속", "마지막 접속", "횟수", ""])}
                       <TableBody>
                         {conn.accessHistory.map((a) => (
-                          <TableRow key={a.id} title={a.userAgent ?? ""}>
+                          <Fragment key={a.id}>
+                          <TableRow title={a.userAgent ?? ""}>
                             <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>{a.deviceName ?? "-"}</TableCell>
                             <TableCell sx={{ fontFamily: "monospace", whiteSpace: "nowrap" }}>{a.ip ?? "-"}</TableCell>
                             <TableCell>{a.country ?? "-"}</TableCell>
@@ -242,7 +248,40 @@ export default function UserInsightPanel({ userId, nickname, withdrawn }: { user
                             <TableCell sx={{ whiteSpace: "nowrap" }}>{fmtDate(a.firstSeenAt)}</TableCell>
                             <TableCell sx={{ whiteSpace: "nowrap" }}>{fmtDate(a.lastSeenAt)}</TableCell>
                             <TableCell>{a.hits}</TableCell>
+                            <TableCell sx={{ whiteSpace: "nowrap" }}>
+                              <Button size="small" onClick={() => setOpenDevice((v) => (v === a.id ? null : a.id))}>
+                                {openDevice === a.id ? "접기" : "기기정보 상세 보기"}
+                              </Button>
+                            </TableCell>
                           </TableRow>
+                          {openDevice === a.id && (
+                            <TableRow>
+                              <TableCell colSpan={8} sx={{ bgcolor: "#f8fafc" }}>
+                                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "140px 1fr" }, rowGap: 0.75, columnGap: 2, py: 0.5 }}>
+                                  {(
+                                    [
+                                      ["CPU 구조", a.cpuArch],
+                                      ["CPU 코어", a.cpuCores != null ? `${a.cpuCores}개` : null],
+                                      ["메모리 (근사)", a.memoryGb != null ? `약 ${a.memoryGb}GB${a.memoryGb >= 8 ? " 이상" : ""}` : null],
+                                      ["화면 해상도", a.screenResolution],
+                                      ["User-Agent", a.userAgent],
+                                    ] as [string, string | null | undefined][]
+                                  ).map(([k, v]) => (
+                                    <Fragment key={k}>
+                                      <Typography variant="body2" color="text.secondary" fontWeight={700}>{k}</Typography>
+                                      <Typography variant="body2" sx={{ wordBreak: "break-all", fontFamily: k === "User-Agent" ? "monospace" : undefined }}>
+                                        {v ?? "브라우저가 알려 주지 않음"}
+                                      </Typography>
+                                    </Fragment>
+                                  ))}
+                                </Box>
+                                <Typography variant="caption" color="text.secondary">
+                                  메모리는 브라우저가 0.25~8GB 단위로 반올림해 알려 주는 값이고(8GB가 상한), 사파리·파이어폭스는 메모리·CPU 구조를 알려 주지 않습니다.
+                                </Typography>
+                              </TableCell>
+                            </TableRow>
+                          )}
+                          </Fragment>
                         ))}
                       </TableBody>
                     </Table>
