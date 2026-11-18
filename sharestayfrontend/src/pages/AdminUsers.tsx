@@ -44,6 +44,7 @@ import { api } from "../lib/api";
 import { apiErrorMessage } from "../lib/community";
 import { useAuth } from "../auth/useAuth";
 import UserAvatar from "../components/UserAvatar";
+import { ADMIN_UNLOCK_EVENT, clearUnlock, getUnlockToken, unlockExpiresAt, unlockWithPin } from "../lib/adminUnlock";
 import UserInsightPanel, { timeAgo } from "../components/Admin/UserInsightPanel";
 import PinInput, { slideBack, slideNext, type PinStatus } from "../components/PinInput";
 import type { Roles, UserInfo } from "../auth/types";
@@ -219,6 +220,7 @@ export default function AdminUsers() {
         newPin: pinForm.next,
       });
       setPinStepStatus("success");
+      clearUnlock(); // 비밀번호가 바뀌면 저장된 키는 서버에서 무효가 된다
       window.setTimeout(() => {
         setPinDialog(false);
         setToast("권한 변경 비밀번호를 저장했습니다.");
@@ -260,17 +262,34 @@ export default function AdminUsers() {
     setPinError(null);
     setRoleStatus("idle");
     setRoleRequest({ user: target, role: nextRole });
+    // 저장된 관리자 비밀번호(잠금 해제 키)가 있으면 바로 확인한다
+    const token = getUnlockToken();
+    if (token) void performRoleChange(target, nextRole, token);
   };
 
-  // 4자리가 다 차면 자동으로 호출된다
+  // 4자리가 다 차면 자동으로 호출된다: 비밀번호를 확인해 12시간 저장하고 권한을 바꾼다
   const submitRoleChange = async (pinValue: string) => {
     if (!roleRequest || !/^\d{4}$/.test(pinValue)) return;
-    const { user: target, role: nextRole } = roleRequest;
+    setPinError(null);
+    setRoleStatus("checking");
+    let token: string;
+    try {
+      token = await unlockWithPin(pinValue);
+    } catch (err) {
+      setPinError(apiErrorMessage(err, "비밀번호를 확인하지 못했습니다."));
+      setRoleStatus("error");
+      setPin("");
+      return;
+    }
+    await performRoleChange(roleRequest.user, roleRequest.role, token);
+  };
+
+  const performRoleChange = async (target: AdminUser, nextRole: Roles, token: string) => {
     setRoleSaving(Number(target.id));
     setPinError(null);
     setRoleStatus("checking");
     try {
-      const { data } = await api.patch<BackendUser>(`/admin/users/${target.id}/role`, { role: nextRole, pin: pinValue });
+      const { data } = await api.patch<BackendUser>(`/admin/users/${target.id}/role`, { role: nextRole, unlockToken: token });
       const updated = mapBackendUser({ ...data, id: data.id ?? Number(target.id) });
       setRoleStatus("success");
       window.setTimeout(() => {
@@ -279,6 +298,8 @@ export default function AdminUsers() {
         setRoleRequest(null);
       }, 1100);
     } catch (err) {
+      // 저장된 키가 만료·무효면 지우고 비밀번호를 다시 받는다
+      if (!getUnlockToken() || /비밀번호/.test(apiErrorMessage(err, ""))) clearUnlock();
       setPinError(apiErrorMessage(err, "권한을 바꾸지 못했습니다."));
       setRoleStatus("error");
       setPin("");
@@ -286,6 +307,18 @@ export default function AdminUsers() {
       setRoleSaving(null);
     }
   };
+
+  // 관리자 비밀번호 저장 상태 (상단에 표시, 잠그기 버튼)
+  const [unlockUntil, setUnlockUntil] = useState<string | null>(() => unlockExpiresAt());
+  useEffect(() => {
+    const sync = () => setUnlockUntil(unlockExpiresAt());
+    window.addEventListener(ADMIN_UNLOCK_EVENT, sync);
+    const t = window.setInterval(sync, 60_000);
+    return () => {
+      window.removeEventListener(ADMIN_UNLOCK_EVENT, sync);
+      window.clearInterval(t);
+    };
+  }, []);
 
   const handleOpenDialog = (user: AdminUser) => {
     setSelectedUser(user);
@@ -534,6 +567,13 @@ export default function AdminUsers() {
               >
                 {pinStatus.configured ? "비밀번호 변경" : "비밀번호 설정"}
               </Button>
+            )}
+            {unlockUntil && (
+              <Tooltip title={`${new Date(unlockUntil).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })}까지 다시 묻지 않습니다`}>
+                <Button variant="outlined" color="success" startIcon={<LockIcon />} onClick={clearUnlock}>
+                  비밀번호 저장됨 · 잠그기
+                </Button>
+              </Tooltip>
             )}
             <Button variant="outlined" onClick={fetchUsers} disabled={loading} startIcon={<RefreshIcon />}>
               새로고침
@@ -901,8 +941,8 @@ export default function AdminUsers() {
             }}
             onComplete={submitRoleChange}
             status={roleStatus}
-            label="권한 변경 비밀번호"
-            message={pinError ?? "숫자 4자리를 입력하면 바로 확인합니다."}
+            label={unlockUntil && roleStatus !== "error" ? "저장된 관리자 비밀번호로 확인합니다" : "권한 변경 비밀번호"}
+            message={pinError ?? "숫자 4자리를 입력하면 바로 확인하고 12시간 동안 기억합니다."}
           />
         </DialogContent>
         <DialogActions>

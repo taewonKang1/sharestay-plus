@@ -16,6 +16,7 @@ import {
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { apiErrorMessage } from "../../lib/community";
+import UserActivitySection from "./UserActivitySection";
 
 type LoginRow = {
   id: number;
@@ -42,7 +43,6 @@ type Insight = {
   account: { memberCode?: string; signupDate?: string; signupMethod?: string | null; identityVerified?: boolean; demo?: boolean };
   logins: LoginRow[];
   distinctIps: number;
-  activity: Record<string, number>;
 };
 
 const fmt = (v?: string | null) => (v ? new Date(v).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "medium" }) : "-");
@@ -100,17 +100,6 @@ const CLIENT_LABELS: [string, string][] = [
   ["userAgent", "User-Agent"],
 ];
 
-const ACTIVITY_LABELS: [string, string][] = [
-  ["rooms", "등록한 방"],
-  ["applications", "입주 신청"],
-  ["conversations", "대화방"],
-  ["messages", "보낸 메시지"],
-  ["reviews", "후기"],
-  ["favorites", "찜"],
-  ["inquiries", "고객 문의"],
-  ["bans", "정지 이력"],
-];
-
 function show(key: string, v: string) {
   if (v === "true") return "예";
   if (v === "false") return "아니오";
@@ -152,7 +141,7 @@ export default function UserInsightPanel({ userId }: { userId: number }) {
   if (error) return <Alert severity="error">{error}</Alert>;
   if (!data) return <CircularProgress size={22} sx={{ m: 2 }} />;
 
-  const { presence, logins, activity } = data;
+  const { presence, logins } = data;
   const client = presence.client ?? {};
   const clientRows = CLIENT_LABELS.filter(([k]) => client[k] !== undefined && client[k] !== "");
   const failed = logins.filter((l) => !l.success).length;
@@ -178,18 +167,7 @@ export default function UserInsightPanel({ userId }: { userId: number }) {
         {failed > 0 && <Chip size="small" color="warning" label={`최근 로그인 실패 ${failed}회`} />}
       </Stack>
 
-      <Section title="활동">
-        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(4, 1fr)" }, gap: 1 }}>
-          {ACTIVITY_LABELS.map(([k, label]) => (
-            <Box key={k} sx={{ p: 1.25, borderRadius: 2, bgcolor: "#fff", border: 1, borderColor: "divider" }}>
-              <Typography variant="caption" color="text.secondary">
-                {label}
-              </Typography>
-              <Typography fontWeight={800}>{activity[k] < 0 ? "-" : activity[k] ?? 0}</Typography>
-            </Box>
-          ))}
-        </Box>
-      </Section>
+      <UserActivitySection userId={userId} />
 
       <Section title="접속 환경 (가장 최근)">
         {clientRows.length === 0 ? (

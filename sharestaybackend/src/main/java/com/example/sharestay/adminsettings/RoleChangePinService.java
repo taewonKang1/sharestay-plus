@@ -96,6 +96,77 @@ public class RoleChangePinService {
         attempts.remove(me);
     }
 
+    // ---------- 잠금 해제 키: 비밀번호를 한 번 맞히면 12시간 동안 다시 묻지 않는다 ----------
+    public static final Duration UNLOCK_TTL = Duration.ofHours(12);
+
+    @org.springframework.beans.factory.annotation.Value("${jwt.secret}")
+    private String unlockSecret;
+
+    public record Unlock(String token, Instant expiresAt) {}
+
+    /** 비밀번호를 확인하고 잠금 해제 키를 준다 (브라우저에 저장, 비밀번호 자체는 저장하지 않음) */
+    @Transactional(readOnly = true)
+    public Unlock unlock(String pin) {
+        verify(pin);
+        String me = String.valueOf(SecurityUtils.getCurrentUsername());
+        Instant exp = Instant.now().plus(UNLOCK_TTL);
+        String payload = me + "|" + exp.getEpochSecond() + "|" + fingerprint(storedHash());
+        String b64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return new Unlock(b64 + "." + sign(b64), exp);
+    }
+
+    /** 키가 맞는지 (본인 것, 만료 전, 비밀번호가 그 뒤로 바뀌지 않음) */
+    @Transactional(readOnly = true)
+    public boolean isUnlocked(String token) {
+        if (token == null || token.isBlank()) return false;
+        try {
+            int dot = token.lastIndexOf('.');
+            if (dot <= 0) return false;
+            String b64 = token.substring(0, dot);
+            if (!java.security.MessageDigest.isEqual(sign(b64).getBytes(), token.substring(dot + 1).getBytes())) return false;
+            String[] parts = new String(java.util.Base64.getUrlDecoder().decode(b64), java.nio.charset.StandardCharsets.UTF_8).split("\\|");
+            if (parts.length != 3) return false;
+            String me = String.valueOf(SecurityUtils.getCurrentUsername());
+            String hash = storedHash();
+            return parts[0].equals(me)
+                    && Instant.ofEpochSecond(Long.parseLong(parts[1])).isAfter(Instant.now())
+                    && hash != null && parts[2].equals(fingerprint(hash));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 잠금 해제 키가 있으면 통과, 없으면 비밀번호 확인 */
+    public void verifyPinOrUnlock(String pin, String token) {
+        if (isUnlocked(token)) return;
+        verify(pin);
+    }
+
+    public void requireUnlock(String token) {
+        if (!isUnlocked(token)) {
+            throw new AccessDeniedException("관리자 비밀번호를 다시 입력해 주세요.");
+        }
+    }
+
+    private String sign(String data) {
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(("pin-unlock:" + unlockSecret).getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
+            return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(data.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException("잠금 해제 키를 만들지 못했습니다.");
+        }
+    }
+
+    private static String fingerprint(String hash) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(String.valueOf(hash).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(d).substring(0, 16);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private String storedHash() {
         return repository.findById(KEY).map(AppSetting::getValue).filter(v -> v != null && !v.isBlank()).orElse(null);
     }

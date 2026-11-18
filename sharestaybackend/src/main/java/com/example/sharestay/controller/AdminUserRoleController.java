@@ -18,7 +18,9 @@ public class AdminUserRoleController {
     private final UserService userService;
     private final RoleChangePinService pinService;
 
-    public record RoleChangeRequest(String role, String pin) {}
+    public record RoleChangeRequest(String role, String pin, String unlockToken) {}
+
+    public record UnlockRequest(String pin) {}
 
     public record PinChangeRequest(String currentPin, String newPin) {}
 
@@ -41,8 +43,14 @@ public class AdminUserRoleController {
     /** 권한 변경 전 4자리 비밀번호 확인 */
     @PatchMapping("/{userId}/role")
     public UserProfileResponse changeRole(@PathVariable Long userId, @RequestBody RoleChangeRequest body) {
-        pinService.verify(body == null ? null : body.pin());
+        pinService.verifyPinOrUnlock(body == null ? null : body.pin(), body == null ? null : body.unlockToken());
         return userService.changeRole(userId, body == null ? null : body.role());
+    }
+
+    /** 비밀번호를 한 번 확인하고 12시간짜리 잠금 해제 키를 받는다 */
+    @PostMapping("/role-pin/unlock")
+    public RoleChangePinService.Unlock unlock(@RequestBody UnlockRequest body) {
+        return pinService.unlock(body == null ? null : body.pin());
     }
 
     @GetMapping("/role-pin")
