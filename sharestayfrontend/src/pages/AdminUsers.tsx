@@ -60,10 +60,12 @@ interface BackendUser {
   hostTermsAgreed?: boolean;
   demo?: boolean;
   profileImageUrl?: string | null;
+  identityVerified?: boolean;
 }
 
 interface AdminUser extends UserInfo {
   demo?: boolean;
+  identityVerified?: boolean;
 }
 
 const normalizeRole = (value: string): Roles =>
@@ -96,6 +98,7 @@ const mapBackendUser = (user: BackendUser): AdminUser => {
     hostTermsAgreed: user.hostTermsAgreed,
     demo: Boolean(user.demo),
     profileImageUrl: user.profileImageUrl ?? null,
+    identityVerified: Boolean(user.identityVerified),
   };
 };
 
@@ -339,6 +342,23 @@ export default function AdminUsers() {
       alert(apiErrorMessage(err, "데모 계정 지정을 바꾸지 못했습니다."));
     } finally {
       setDemoSaving(null);
+    }
+  };
+  const [verifySaving, setVerifySaving] = useState<number | null>(null);
+  const toggleIdentity = async (target: AdminUser, next: boolean) => {
+    setVerifySaving(Number(target.id));
+    try {
+      await api.patch(`/admin/users/${target.id}/identity-verified`, { verified: next });
+      setUsers((prev) => prev.map((u) => (u.id === target.id ? { ...u, identityVerified: next } : u)));
+      setToast(
+        next
+          ? `${target.nickname ?? target.username}님에게 '본인 확인 호스트' 배지를 달았습니다.`
+          : `${target.nickname ?? target.username}님의 본인 확인 배지를 뗐습니다.`
+      );
+    } catch (err) {
+      alert(apiErrorMessage(err, "본인 확인 표시를 바꾸지 못했습니다."));
+    } finally {
+      setVerifySaving(null);
     }
   };
   const isBanned = (u: AdminUser) => ["active", "permanent"].includes(banState(banByUser.get(Number(u.id))));
@@ -615,6 +635,25 @@ export default function AdminUsers() {
                                     : "지정하면 '데모 계정 숨기기'가 켜져 있을 때 목록에서 숨겨집니다."}
                                 </Typography>
                               </Stack>
+                              {user.roles?.includes("HOST") && (
+                                <Stack direction="row" alignItems="center" spacing={1} sx={{ pb: 1, px: 1 }}>
+                                  <FormControlLabel
+                                    control={
+                                      <Switch
+                                        size="small"
+                                        color="success"
+                                        checked={Boolean(user.identityVerified)}
+                                        disabled={verifySaving === id}
+                                        onChange={(e) => toggleIdentity(user, e.target.checked)}
+                                      />
+                                    }
+                                    label="본인 확인 호스트"
+                                  />
+                                  <Typography variant="caption" color="text.secondary">
+                                    신분증·연락처를 운영진이 확인했으면 켜 주세요. 이 호스트의 방 상세에 배지가 표시됩니다.
+                                  </Typography>
+                                </Stack>
+                              )}
                             </Collapse>
                           </TableCell>
                         </TableRow>

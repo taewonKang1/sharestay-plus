@@ -4,6 +4,7 @@ import { useState } from "react";
 import AdminUsers from "./AdminUsers";
 import AdminBans from "./AdminBans";
 import AdminInquiries from "./AdminInquiries";
+import AdminRoomTrust from "./AdminRoomTrust";
 import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
 
@@ -33,12 +34,14 @@ export default function AdminDashboard() {
             <Tab label="회원 관리" />
             <Tab label="Ban 관리" />
             <Tab label="고객 문의" />
+            <Tab label="매물 점검" />
           </Tabs>
         </Box>
 
         {tabIndex === 0 && <AdminUsers />}
         {tabIndex === 1 && <AdminBans />}
         {tabIndex === 2 && <AdminInquiries />}
+        {tabIndex === 3 && <AdminRoomTrust />}
       </Container>
 
       <SiteFooter />

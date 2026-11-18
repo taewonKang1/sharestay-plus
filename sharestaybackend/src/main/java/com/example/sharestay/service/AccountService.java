@@ -24,6 +24,7 @@ import java.util.*;
 public class AccountService {
 
     private final CurrentUserService currentUser;
+    private final com.example.sharestay.savedsearch.SavedSearchRepository savedSearchRepository;
     private final PasswordEncoder passwordEncoder;
     private final ConversationRepository conversationRepository;
     private final ChatMessageRepository messageRepository;
@@ -75,6 +76,7 @@ public class AccountService {
             if (RoommateApplication.PENDING.equals(a.getStatus())) a.setStatus(RoommateApplication.CANCELLED);
         }
         resetTokenRepository.deleteAllByUserId(me.getId());
+        savedSearchRepository.deleteAll(savedSearchRepository.findByUserIdOrderByIdDesc(me.getId()));
 
         String photo = me.getProfileImageUrl();
         me.setUsername("deleted-" + me.getId() + WITHDRAWN_DOMAIN);

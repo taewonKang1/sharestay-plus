@@ -25,6 +25,10 @@ public class RoomImage {
     @Column(nullable = false)
     private String imageUrl;
 
+    /** 사진 유사도 비교용 64비트 dHash (계산 못 한 사진은 null) */
+    @Column
+    private Long phash;
+
     public RoomImage(Room room, String imageUrl) {
         this.room = room;
         this.imageUrl = imageUrl;

@@ -74,6 +74,15 @@ const roomSchema = z.object({
     .string()
     .max(2000, "생활 규칙은 2000자 이하로 작성해주세요.")
     .optional(),
+  videoUrl: z
+    .string()
+    .trim()
+    .max(300, "링크가 너무 길어요.")
+    .refine(
+      (v) => !v || /^https:\/\/(www\.|m\.)?(youtube\.com\/(watch\?v=|shorts\/|embed\/)|youtu\.be\/|vimeo\.com\/)/.test(v),
+      "YouTube 또는 Vimeo 링크만 넣을 수 있어요."
+    )
+    .optional(),
 });
 
 type FormValues = z.infer<typeof roomSchema>;
@@ -200,6 +209,7 @@ export default function EditRoom() {
       totalMembers: "",
       description: "",
       houseRules: "",
+      videoUrl: "",
     },
   });
 
@@ -272,6 +282,7 @@ export default function EditRoom() {
             data.totalMembers != null ? String(data.totalMembers) : "",
           description: data.description ?? "",
           houseRules: data.houseRules ?? "",
+          videoUrl: data.videoUrl ?? "",
         };
 
         setSelectedLifestyle(toArray(data.lifestyle));
@@ -429,6 +440,7 @@ export default function EditRoom() {
         options,
         lifestyle,
         houseRules: values.houseRules?.trim() || null,
+        videoUrl: values.videoUrl?.trim() || null,
       };
 
       await api.put(`/rooms/${roomId}`, payload);
@@ -728,6 +740,15 @@ export default function EditRoom() {
                   placeholder={"한 줄에 하나씩 적어주세요.\n예: 밤 11시 이후에는 조용히\n실내 흡연 금지"}
                   multiline
                   minRows={4}
+                />
+
+                <SectionTitle title="영상 투어" />
+                <FormTextField
+                  name="videoUrl"
+                  control={control}
+                  label="영상 투어 링크 (선택)"
+                  placeholder="https://youtu.be/... 또는 https://vimeo.com/..."
+                  helperText="방을 둘러보는 영상을 YouTube(일부 공개도 가능)나 Vimeo에 올리고 링크를 넣으면 상세 페이지에 바로 보여요."
                 />
 
                 <SectionTitle title="이미지 업로드" />

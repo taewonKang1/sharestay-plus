@@ -119,7 +119,12 @@ public class RoomService {
                 room.getHouseRules(),
                 safetyDataService.roomSafety(room.getAddress()).orElse(null),
                 (room.getHost() != null && room.getHost().getUser() != null)
-                        ? room.getHost().getUser().getProfileImageUrl() : null
+                        ? room.getHost().getUser().getProfileImageUrl() : null,
+                room.getVideoUrl(),
+                room.isVerifiedRoom(),
+                room.getHost() != null && room.getHost().getUser() != null
+                        && room.getHost().getUser().isIdentityVerified(),
+                room.isDuplicateSuspect()
         );
     }
 
@@ -127,22 +132,43 @@ public class RoomService {
     // 이미지 수정때문에 이미지 저장 공통 메서드 추가
     private static final int MAX_ROOM_IMAGES = 10;
 
+    /** 다른 호스트 매물에 거의 같은 사진이 있으면 운영진 확인용 표시를 남긴다 (등록은 막지 않음) */
+    private void flagDuplicatePhotos(Room room, List<Long> hashes) {
+        if (hashes.isEmpty() || room.getHost() == null) return;
+        for (Object[] row : roomImageRepository.findPhashesOfOtherHosts(room.getHost().getId())) {
+            long other = (Long) row[0];
+            for (long h : hashes) {
+                if (com.example.sharestay.photo.ImageHash.distance(h, other) <= com.example.sharestay.photo.ImageHash.SAME_PHOTO_DISTANCE) {
+                    room.setDuplicatePhotoSuspect(true);
+                    log.info("사진 중복 의심: room {} ↔ room {}", room.getId(), row[1]);
+                    return;
+                }
+            }
+        }
+    }
+
     private void saveRoomImages(Room room, List<MultipartFile> files) {
         if (files == null || files.isEmpty()) {
             return; // 업로드할 이미지가 없으면 아무 것도 안 함
         }
 
+        List<Long> newHashes = new java.util.ArrayList<>();
         for (MultipartFile file : files) {
             if (file == null || file.isEmpty()) continue;
             // 1) Firebase에 파일 업로드하고 URL 받기
             String imageUrl = firebaseService.uploadFile(file);
 
-            // 2) RoomImage 엔티티 생성 (room 연관관계 포함)
+            // 2) RoomImage 엔티티 생성 (room 연관관계 포함) + 유사도 비교용 해시
             RoomImage image = new RoomImage(room, imageUrl);
+            try {
+                image.setPhash(com.example.sharestay.photo.ImageHash.dHash(file.getBytes()));
+            } catch (java.io.IOException ignored) { }
+            if (image.getPhash() != null) newHashes.add(image.getPhash());
 
             // 3) room → roomImages 컬렉션에 추가
             room.getRoomImages().add(image);
         }
+        flagDuplicatePhotos(room, newHashes);
 
         // 4) room 저장 (cascade 설정되어 있으면 같이 저장됨)
         roomRepository.save(room);
@@ -213,11 +239,17 @@ public class RoomService {
             throw new IllegalArgumentException("사진은 최대 " + MAX_ROOM_IMAGES + "장까지 등록할 수 있습니다.");
         }
 
-        // 1) 기존 이미지 행 삭제 후, 남길 사진을 순서대로 다시 넣는다
+        // 1) 기존 이미지 행 삭제 후, 남길 사진을 순서대로 다시 넣는다 (유사도 해시는 유지)
+        java.util.Map<String, Long> oldHash = new java.util.HashMap<>();
+        for (RoomImage img : roomImageRepository.findByRoomId(roomId)) {
+            if (img.getPhash() != null) oldHash.put(img.getImageUrl(), img.getPhash());
+        }
         roomImageRepository.deleteAllByRoomId(roomId);
         room.getRoomImages().clear();  // JPA 엔티티의 컬렉션 내역도 같이 비워줌(1차 캐시 상태 정리)
         for (String url : kept) {
-            room.getRoomImages().add(new RoomImage(room, url));
+            RoomImage keptImage = new RoomImage(room, url);
+            keptImage.setPhash(oldHash.get(url));
+            room.getRoomImages().add(keptImage);
         }
 
         // 2) 새 이미지들 저장 (공통 메서드 활용)
@@ -268,6 +300,36 @@ public class RoomService {
         roomRepository.delete(room);
         roomRepository.flush();
         cleanupUnusedImages(imageUrls);
+    }
+
+    /** 관리자: 매물 확인 표시 지정·해제 */
+    @Transactional
+    public void setRoomVerified(Long roomId, boolean verified) {
+        Room room = roomRepository.findById(roomId)
+                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다."));
+        room.setVerified(verified ? Boolean.TRUE : null);
+        room.setVerifiedAt(verified ? java.time.LocalDateTime.now() : null);
+        roomListCache.invalidate();
+    }
+
+    /** 관리자: 사진 중복 의심 표시 해제 (확인 결과 문제없음) */
+    @Transactional
+    public void clearDuplicateSuspect(Long roomId) {
+        Room room = roomRepository.findById(roomId)
+                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다."));
+        room.setDuplicatePhotoSuspect(null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<java.util.Map<String, Object>> duplicateSuspects() {
+        return roomRepository.findByDuplicatePhotoSuspectTrue().stream().map(r -> {
+            java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("id", r.getId());
+            m.put("title", r.getTitle());
+            m.put("address", r.getAddress());
+            m.put("hostNickname", r.getHost() != null && r.getHost().getUser() != null ? r.getHost().getUser().getNickname() : null);
+            return m;
+        }).toList();
     }
 
     private static List<String> imageUrlsOf(Room room) {
@@ -377,7 +439,9 @@ public class RoomService {
                 hostId,
                 hostUserId,
                 room.getHouseRules(),
-                safetyDataService.roomSafety(room.getAddress()).orElse(null)
+                safetyDataService.roomSafety(room.getAddress()).orElse(null),
+                room.isVerifiedRoom(),
+                room.getVideoUrl() != null
         );
     }
 }

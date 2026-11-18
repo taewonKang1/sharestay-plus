@@ -30,6 +30,8 @@ import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import UserAvatar from "../components/UserAvatar";
 import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
+import ScamWarning from "../components/ScamWarning";
+import { detectScamSignals } from "../lib/scamGuard";
 import {
   apiErrorMessage,
   fetchConversations,
@@ -67,6 +69,20 @@ export default function Messages() {
     () => conversations.find((c) => c.id === activeId) ?? null,
     [conversations, activeId]
   );
+
+  // 상대가 보낸 메시지에서만 사기 위험 표현을 찾는다
+  const flagged = useMemo(() => {
+    const map = new Map<number, string[]>();
+    for (const m of messages) {
+      if (m.mine) continue;
+      const s = detectScamSignals(m.content);
+      if (s.length) map.set(m.id, s);
+    }
+    return map;
+  }, [messages]);
+  const threadSignals = useMemo(() => Array.from(new Set(Array.from(flagged.values()).flat())), [flagged]);
+  const [dismissedWarning, setDismissedWarning] = useState<number | null>(null);
+  const draftSignals = useMemo(() => detectScamSignals(draft), [draft]);
 
   const loadList = useCallback(async (silent = false) => {
     if (!silent) setListLoading(true);
@@ -306,6 +322,16 @@ export default function Messages() {
                       </Typography>
                     ) : (
                       <Stack spacing={1.25}>
+                        {activeId && threadSignals.length > 0 && dismissedWarning !== activeId && (
+                          <ScamWarning
+                            signals={threadSignals}
+                            conversationId={activeId}
+                            roomId={active?.roomId}
+                            roomTitle={active?.roomTitle}
+                            counterpart={active?.counterpartNickname}
+                            onDismiss={() => setDismissedWarning(activeId)}
+                          />
+                        )}
                         {messages.map((m) => (
                           <Stack key={m.id} alignItems={m.mine ? "flex-end" : "flex-start"}>
                             <Box
@@ -325,6 +351,11 @@ export default function Messages() {
                             >
                               {m.content}
                             </Box>
+                            {flagged.has(m.id) && (
+                              <Typography variant="caption" sx={{ mt: 0.25, px: 0.5, color: "warning.dark", fontWeight: 700 }}>
+                                ⚠ 주의: {flagged.get(m.id)!.join(", ")}
+                              </Typography>
+                            )}
                             <Typography variant="caption" color="text.secondary" sx={{ mt: 0.25, px: 0.5 }}>
                               {formatDateTime(m.createdAt)}
                               {m.mine && (m.readAt ? " · 읽음" : "")}
@@ -337,6 +368,11 @@ export default function Messages() {
                   </Box>
 
                   <Divider />
+                  {draftSignals.length > 0 && (
+                    <Typography variant="caption" sx={{ px: 2, pt: 1, color: "warning.dark" }} role="status">
+                      송금·외부 연락 관련 내용이 있어요. 계약 전 입금 요구나 외부 메신저 이동은 사기에 자주 쓰여요.
+                    </Typography>
+                  )}
                   <Stack direction="row" spacing={1} sx={{ p: 1.5 }} alignItems="flex-end">
                     <TextField
                       fullWidth

@@ -28,4 +28,6 @@ public class RoomResponse {
     private Long hostUserId;
     private String houseRules;
     private com.example.sharestay.safety.RoomSafety safety;
+    private boolean verified;
+    private boolean hasVideo;
 }

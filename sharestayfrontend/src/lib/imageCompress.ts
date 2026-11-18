@@ -21,13 +21,32 @@ function loadImage(file: File): Promise<HTMLImageElement> {
   });
 }
 
-/** 긴 변 1920px, JPEG 85%로 줄인다. 실패하거나 더 커지면 원본을 돌려준다. GIF는 움직임 보존을 위해 그대로 둔다. */
-export async function compressImage(file: File): Promise<File> {
+/** 오른쪽 아래에 반투명 워터마크를 넣는다 (매물 사진 도용 방지) */
+function drawWatermark(ctx: CanvasRenderingContext2D, w: number, h: number, text: string) {
+  const size = Math.max(14, Math.round(Math.min(w, h) * 0.045));
+  const pad = Math.round(size * 0.8);
+  ctx.save();
+  ctx.font = `800 ${size}px "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif`;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "bottom";
+  ctx.shadowColor = "rgba(0,0,0,0.45)";
+  ctx.shadowBlur = Math.round(size * 0.35);
+  ctx.fillStyle = "rgba(255,255,255,0.72)";
+  ctx.fillText(text, w - pad, h - pad);
+  ctx.restore();
+}
+
+/**
+ * 긴 변 1920px, JPEG 85%로 줄인다. 실패하면 원본을 돌려준다. GIF는 움직임 보존을 위해 그대로 둔다.
+ * watermark를 주면 크기와 상관없이 다시 그려서 워터마크를 넣는다.
+ */
+export async function compressImage(file: File, options: { watermark?: string } = {}): Promise<File> {
   if (file.type === "image/gif") return file;
+  const { watermark } = options;
   try {
     const img = await loadImage(file);
     const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
-    if (scale === 1 && file.size <= SKIP_BELOW) return file;
+    if (!watermark && scale === 1 && file.size <= SKIP_BELOW) return file;
     const w = Math.round(img.naturalWidth * scale);
     const h = Math.round(img.naturalHeight * scale);
     const canvas = document.createElement("canvas");
@@ -38,8 +57,10 @@ export async function compressImage(file: File): Promise<File> {
     ctx.fillStyle = "#fff"; // 투명 PNG가 JPEG에서 검게 나오지 않도록
     ctx.fillRect(0, 0, w, h);
     ctx.drawImage(img, 0, 0, w, h);
+    if (watermark) drawWatermark(ctx, w, h, watermark);
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", QUALITY));
-    if (!blob || blob.size >= file.size) return file;
+    if (!blob) return file;
+    if (!watermark && blob.size >= file.size) return file;
     const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";
     return new File([blob], name, { type: "image/jpeg", lastModified: file.lastModified });
   } catch {

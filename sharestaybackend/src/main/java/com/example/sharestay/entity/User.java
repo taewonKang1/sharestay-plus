@@ -54,6 +54,12 @@ public class User {
     @Column(name = "profile_image_url", length = 500)
     private String profileImageUrl;
 
+    /** 운영진이 본인 확인을 마친 호스트 */
+    @Column
+    private Boolean identityVerified;
+
+    public boolean isIdentityVerified() { return Boolean.TRUE.equals(identityVerified); }
+
     public boolean isDemo() {
         return Boolean.TRUE.equals(demoAccount)
                 || (username != null && username.endsWith("@sharestay.demo"));

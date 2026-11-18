@@ -93,7 +93,7 @@ export default function RoomImagePicker({
 
     setBusy(true);
     try {
-      const compressed = await Promise.all(accepted.map(compressImage));
+      const compressed = await Promise.all(accepted.map((f) => compressImage(f, { watermark: "ShareStay+" })));
       const ok = compressed.filter((f) => {
         if (f.size > MAX_BYTES) {
           messages.push(`${f.name}: 5MB를 넘어서 올릴 수 없어요.`);
@@ -157,7 +157,7 @@ export default function RoomImagePicker({
         </Alert>
       )}
       <Typography variant="caption" color="text.secondary">
-        여러 번 나눠서 추가할 수 있어요. 최대 {max}장, 큰 사진은 자동으로 줄여서 올립니다.
+        여러 번 나눠서 추가할 수 있어요. 최대 {max}장, 큰 사진은 자동으로 줄이고 도용 방지 워터마크를 넣어 올립니다.
         {existing.length > 0 && " 등록된 사진의 ✕를 누르면 저장할 때 삭제됩니다."}
       </Typography>
     </Stack>

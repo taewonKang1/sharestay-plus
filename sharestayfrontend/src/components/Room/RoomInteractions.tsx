@@ -1,6 +1,7 @@
 // src/components/Room/RoomInteractions.tsx
 // 방 상세: 룸메이트 신청, 호스트 문의, 생활 규칙, 후기, 호스트 통계
 import UserAvatar from "../UserAvatar";
+import VisitRequestButton from "./VisitRequest";
 import {
   Alert,
   Box,
@@ -209,6 +210,7 @@ export function RoomContactActions({ roomId, roomTitle, hostUserId }: ContactPro
         <Button fullWidth variant="outlined" sx={{ borderRadius: 999, py: 1.2 }} onClick={openInquiry}>
           문의하기
         </Button>
+        <VisitRequestButton roomId={roomId} roomTitle={roomTitle} />
       </Stack>
 
       <Dialog open={applyOpen} onClose={() => !applying && setApplyOpen(false)} fullWidth maxWidth="sm">

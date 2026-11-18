@@ -37,6 +37,22 @@ public class RoomRequest {   // 방 등록, 수정 할 때 필요함
     // 생활 규칙 (자유 입력)
     private String houseRules;
 
+    // 영상 투어 링크 (선택)
+    private String videoUrl;
+
+    private static final java.util.regex.Pattern VIDEO_URL = java.util.regex.Pattern.compile(
+            "^https://(www\\.|m\\.)?(youtube\\.com/(watch\\?v=|shorts/|embed/)|youtu\\.be/|vimeo\\.com/)[A-Za-z0-9_\\-?=&/.]{3,200}$");
+
+    /** YouTube·Vimeo 링크만 받는다. 비어 있으면 null */
+    public static String cleanVideoUrl(String url) {
+        if (url == null || url.isBlank()) return null;
+        String v = url.trim();
+        if (!VIDEO_URL.matcher(v).matches()) {
+            throw new IllegalArgumentException("영상 링크는 YouTube 또는 Vimeo 주소만 넣을 수 있어요.");
+        }
+        return v;
+    }
+
     public String cleanHouseRules() {
         if (houseRules == null || houseRules.isBlank()) return null;
         String v = houseRules.trim();
@@ -81,6 +97,7 @@ public class RoomRequest {   // 방 등록, 수정 할 때 필요함
         room.setPreferredAge(this.preferredAge);
         room.setTotalMembers(this.totalMembers);
         room.setHouseRules(cleanHouseRules());
+        room.setVideoUrl(cleanVideoUrl(this.videoUrl));
         return room;
     }
     //    private List<MultipartFile> images; // 여러 이미지 업로드 가능

@@ -153,6 +153,15 @@ public class UserService {
         return toResponse(userRepository.save(user));
     }
 
+    /** 관리자 전용: 본인 확인 호스트 표시 */
+    @org.springframework.transaction.annotation.Transactional
+    public UserProfileResponse setIdentityVerified(Long userId, boolean verified) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("회원을 찾을 수 없습니다."));
+        user.setIdentityVerified(verified ? Boolean.TRUE : null);
+        return toResponse(user, hostRepository.findByUser(user).orElse(null));
+    }
+
     /** 관리자 전용: 데모 계정 지정·해제. @sharestay.demo 계정은 항상 데모이고, 최고 관리자는 지정할 수 없다 */
     @org.springframework.transaction.annotation.Transactional
     public UserProfileResponse setDemo(Long userId, boolean demo) {
@@ -207,7 +216,8 @@ public class UserService {
                 host != null ? host.getIntroduction() : null,
                 host != null ? host.isTermsAgreed() : false,
                 user.isDemo(),
-                user.getProfileImageUrl()
+                user.getProfileImageUrl(),
+                user.isIdentityVerified()
         );
     }
 

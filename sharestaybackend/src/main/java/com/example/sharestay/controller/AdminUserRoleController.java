@@ -24,6 +24,14 @@ public class AdminUserRoleController {
 
     public record DemoRequest(Boolean demo) {}
 
+    public record VerifyRequest(Boolean verified) {}
+
+    /** 본인 확인 호스트 표시 지정·해제 */
+    @PatchMapping("/{userId}/identity-verified")
+    public UserProfileResponse setIdentityVerified(@PathVariable Long userId, @RequestBody VerifyRequest body) {
+        return userService.setIdentityVerified(userId, body != null && Boolean.TRUE.equals(body.verified()));
+    }
+
     /** 데모 계정 지정·해제 (회원 관리의 '데모 계정 숨기기' 대상) */
     @PatchMapping("/{userId}/demo")
     public UserProfileResponse setDemo(@PathVariable Long userId, @RequestBody DemoRequest body) {

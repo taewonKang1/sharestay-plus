@@ -55,6 +55,11 @@ export interface RoomSummary {
   hostIntroduction?: string;
   hostNickname?: string | null;
   houseRules?: string | null;
+  verified?: boolean;
+  hasVideo?: boolean;
+  videoUrl?: string | null;
+  hostVerified?: boolean;
+  duplicatePhotoSuspect?: boolean;
 }
 
 export interface RoomRequestPayload {
@@ -74,6 +79,7 @@ export interface RoomRequestPayload {
   options?: string[];
   lifestyle?: string[];
   houseRules?: string | null;
+  videoUrl?: string | null;
 }
 
 
@@ -104,6 +110,8 @@ export interface RoomApiResponse {
   hostNickname?: string | null;
   houseRules?: string | null;
   safety?: RoomSafety | null;
+  verified?: boolean;
+  hasVideo?: boolean;
 
   // ✅ 백엔드에서 좋아요 정보 내려줄 때 받을 용도
   isFavorite?: boolean;
@@ -138,6 +146,10 @@ export interface RoomDetailApiResponse {
   houseRules?: string | null;
   safety?: RoomSafety | null;
   hostProfileImageUrl?: string | null;
+  videoUrl?: string | null;
+  verified?: boolean;
+  hostVerified?: boolean;
+  duplicatePhotoSuspect?: boolean;
 
   // ✅ 상세 API에도 옵션으로 붙을 수 있으니 같이 둠
   isFavorite?: boolean;
@@ -208,6 +220,11 @@ export const mapRoomFromApi = (
         hostNickname:
           "hostNickname" in room ? room.hostNickname ?? undefined : undefined,
     houseRules: "houseRules" in room ? room.houseRules ?? null : null,
+    verified: Boolean(room.verified),
+    hasVideo: "hasVideo" in room ? Boolean(room.hasVideo) : Boolean("videoUrl" in room && room.videoUrl),
+    videoUrl: "videoUrl" in room ? room.videoUrl ?? null : null,
+    hostVerified: "hostVerified" in room ? Boolean(room.hostVerified) : false,
+    duplicatePhotoSuspect: "duplicatePhotoSuspect" in room ? Boolean(room.duplicatePhotoSuspect) : false,
 
     // hostIntroduction: "hostIntroduction" in room ? room.hostIntroduction ?? undefined : undefined,
     // hostNickname: "hostNickname" in room ? room.hostNickname ?? undefined : undefined,

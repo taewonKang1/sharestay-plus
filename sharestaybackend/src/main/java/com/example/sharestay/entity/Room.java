@@ -80,6 +80,24 @@ public class Room {
     @Column(length = 2000)
     private String houseRules;
 
+    /** 영상 투어 링크 (YouTube·Vimeo만 허용) */
+    @Column(length = 300)
+    private String videoUrl;
+
+    /** 운영진이 확인한 매물 */
+    @Column
+    private Boolean verified;
+
+    @Column
+    private java.time.LocalDateTime verifiedAt;
+
+    /** 다른 호스트 매물과 사진이 매우 비슷함 (자동 감지, 운영진 확인용) */
+    @Column
+    private Boolean duplicatePhotoSuspect;
+
+    public boolean isVerifiedRoom() { return Boolean.TRUE.equals(verified); }
+    public boolean isDuplicateSuspect() { return Boolean.TRUE.equals(duplicatePhotoSuspect); }
+
 
 
 //    // Room 이 저장될 때 함께 저장, 삭제 될 때 함께 삭제
@@ -137,6 +155,7 @@ RoomImage와 ShareLink의 cascade 관계는 명확히 관리되지만, 순환참
         this.preferredAge = request.getPreferredAge();
         this.totalMembers = request.getTotalMembers();
         this.houseRules = request.cleanHouseRules();
+        this.videoUrl = RoomRequest.cleanVideoUrl(request.getVideoUrl());
         setOptionsFromList(request.safeOptions());
         setLifestyleFromList(request.safeLifestyle());
     }

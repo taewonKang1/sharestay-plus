@@ -20,11 +20,17 @@ import {
   Typography,
 } from "@mui/material";
 import {
+  BookmarkAddOutlined,
   GridView,
   ListAlt,
   LocationOn,
   Search,
+  VerifiedRounded,
+  VideocamOutlined,
 } from "@mui/icons-material";
+import { computeCompatibility, compatibilityColor } from "../lib/compatibility";
+import { createSavedSearch, markSavedSearchSeen } from "../lib/savedSearch";
+import { apiErrorMessage } from "../lib/community";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Link as RouterLink,
@@ -403,6 +409,16 @@ export default function Rooms() {
     const hasCustomRange = !Number.isNaN(parsedMin) && !Number.isNaN(parsedMax);
     const nextRange = hasCustomRange ? [parsedMin, parsedMax] : undefined;
 
+    const initialFacilities = (searchParams.get("facilities") ?? "")
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean);
+    if (initialFacilities.length) setSelectedFacilities(initialFacilities);
+    const savedParam = Number(searchParams.get("saved"));
+    if (Number.isFinite(savedParam) && savedParam > 0) {
+      markSavedSearchSeen(savedParam).catch(() => undefined);
+    }
+
     if (initialKeyword) setKeyword(initialKeyword);
     if (initialRegion) setRegion(initialRegion);
     if (initialDistrict) setDistrict(initialDistrict);
@@ -415,9 +431,34 @@ export default function Rooms() {
       district: initialDistrict || undefined,
       roomType: initialType || undefined,
       priceRange: nextRange,
+      facility: initialFacilities.length ? initialFacilities : undefined,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const handleSaveSearch = async () => {
+    if (!user) {
+      setSaveNotice("검색 조건 저장은 로그인 후 쓸 수 있어요.");
+      return;
+    }
+    const customPrice =
+      priceRange[0] !== defaultPriceRange[0] || priceRange[1] !== defaultPriceRange[1];
+    try {
+      const saved = await createSavedSearch({
+        keyword: keyword.trim() || null,
+        region: region || null,
+        district: district || null,
+        type: roomType || null,
+        minPrice: customPrice ? priceRange[0] : null,
+        maxPrice: customPrice ? priceRange[1] : null,
+        facilities: selectedFacilities,
+      });
+      setSaveNotice(`'${saved.name}' 조건을 저장했어요. 새 방이 올라오면 상단 알림과 프로필에서 알려 드려요.`);
+    } catch (err) {
+      setSaveNotice(apiErrorMessage(err, "검색 조건을 저장하지 못했습니다."));
+    }
+  };
 
   useEffect(() => {
     if (!highlightedRoomId) return;
@@ -850,8 +891,22 @@ export default function Rooms() {
                     <Typography variant="body2" color="text.secondary">
                       {rooms.length}개의 매물을 찾았습니다
                     </Typography>
+                    {saveNotice && (
+                      <Typography variant="caption" color="primary" role="status">
+                        {saveNotice}
+                      </Typography>
+                    )}
                   </Stack>
-                  <Stack direction="row" spacing={1}>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<BookmarkAddOutlined />}
+                      onClick={handleSaveSearch}
+                      sx={{ borderRadius: 999 }}
+                    >
+                      이 조건 저장
+                    </Button>
                     <Select
                       value={sortOrder}
                       onChange={(e) => {
@@ -916,6 +971,7 @@ export default function Rooms() {
                       const isHighlighted =
                         roomId !== null && highlightedRoomId === roomId;
                       const tags = extractTags(room);
+                      const compat = computeCompatibility(user?.lifeStyle, room.lifestyle);
                       const imageUrl =
                         room.images?.[0]?.imageUrl ?? fallbackImage;
                       return (
@@ -995,6 +1051,42 @@ export default function Rooms() {
                                 sx={{ borderRadius: 999 }}
                               />
                             </Stack>
+                            {(compat || room.verified || room.hasVideo) && (
+                              <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                                {compat && (
+                                  <Chip
+                                    size="small"
+                                    label={`생활 궁합 ${compat.score}%`}
+                                    sx={{
+                                      borderRadius: 999,
+                                      fontWeight: 700,
+                                      color: compatibilityColor(compat.level),
+                                      bgcolor: "transparent",
+                                      border: `1px solid ${compatibilityColor(compat.level)}`,
+                                    }}
+                                  />
+                                )}
+                                {room.verified && (
+                                  <Chip
+                                    size="small"
+                                    icon={<VerifiedRounded sx={{ fontSize: 16 }} />}
+                                    label="확인된 매물"
+                                    color="success"
+                                    variant="outlined"
+                                    sx={{ borderRadius: 999 }}
+                                  />
+                                )}
+                                {room.hasVideo && (
+                                  <Chip
+                                    size="small"
+                                    icon={<VideocamOutlined sx={{ fontSize: 16 }} />}
+                                    label="영상 투어"
+                                    variant="outlined"
+                                    sx={{ borderRadius: 999 }}
+                                  />
+                                )}
+                              </Stack>
+                            )}
 
                             <Typography variant="h6" fontWeight={700}>
                               {room.title}

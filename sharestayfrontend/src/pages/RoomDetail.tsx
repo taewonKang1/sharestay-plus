@@ -35,6 +35,7 @@ import {
   RoomReviewsSection,
 } from "../components/Room/RoomInteractions";
 import { useAuth } from "../auth/useAuth";
+import { AdminTrustPanel, CompatibilityCard, TrustBadges, VideoTour } from "../components/Room/TrustBits";
 import { fetchFavoriteRooms, toggleFavoriteRoom } from "../lib/favorites";
 import { Avatar } from "@mui/material";
 import PersonIcon from "@mui/icons-material/PersonOutline";
@@ -198,6 +199,7 @@ const ageLabel = (value?: string | null) => {
 
 export default function RoomDetail() {
   const { user } = useAuth(); // ⭐ 추가: 로그인 사용자 정보
+  const isAdminUser = (user?.roles ?? (user?.role ? [user.role] : [])).includes("ADMIN");
   const [favorites, setFavorites] = useState<Set<number>>(new Set()); // ⭐ 추가
 
   const { roomId } = useParams<{ roomId: string }>();
@@ -507,6 +509,7 @@ const isLiked = room
                       {shareButtonLabel}
                     </Button>
                   </Stack>
+                  <TrustBadges verified={room.verified} hostVerified={room.hostVerified} />
                 </Stack>
 
                 {/* 방 정보 */}
@@ -644,7 +647,20 @@ const isLiked = room
                       </Stack>
                     </>
                   )}
+                  <Box sx={{ mt: 3 }}>
+                    <CompatibilityCard
+                      myLifestyle={user?.lifeStyle}
+                      roomLifestyle={room.lifestyle}
+                      loggedIn={Boolean(user)}
+                    />
+                  </Box>
                 </SectionPaper>
+
+                {room.videoUrl && (
+                  <SectionPaper title="영상 투어">
+                    <VideoTour url={room.videoUrl} />
+                  </SectionPaper>
+                )}
 
                 <SectionPaper title="주소">
                   <Typography>{room.address}</Typography>
@@ -816,6 +832,15 @@ const isLiked = room
                       )}
                     </Stack>
                   </Stack>
+
+                  {isAdminUser && (
+                    <AdminTrustPanel
+                      roomId={room.roomId}
+                      verified={room.verified}
+                      duplicatePhotoSuspect={room.duplicatePhotoSuspect}
+                      onChange={(next) => setRoom((prev) => (prev ? { ...prev, ...next } : prev))}
+                    />
+                  )}
 
                   {/* 버튼들 */}
                   <Stack spacing={1.5}>

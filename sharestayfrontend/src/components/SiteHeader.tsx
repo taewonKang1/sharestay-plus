@@ -23,6 +23,8 @@ import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
 import { useEffect, useState } from "react";
 import { Link as RouterLink, useLocation } from "react-router-dom";
 import { fetchUnreadCount } from "../lib/community";
+import BookmarkBorderIcon from "@mui/icons-material/BookmarkBorder";
+import { SAVED_SEARCH_EVENT, savedSearchSummary } from "../lib/savedSearch";
 import { useAuth } from "../auth/useAuth";
 import type { Roles } from "../auth/types";
 
@@ -69,6 +71,39 @@ export default function SiteHeader(_: Props) {
       stop();
     };
   }, [user, location.pathname]);
+
+  // 저장한 검색의 새 방 수: 5분마다, 그리고 저장·확인할 때 다시 센다
+  const [newRooms, setNewRooms] = useState(0);
+  useEffect(() => {
+    if (!user) {
+      setNewRooms(0);
+      return;
+    }
+    let cancelled = false;
+    const load = () =>
+      savedSearchSummary()
+        .then((n) => !cancelled && setNewRooms(n))
+        .catch(() => undefined);
+    load();
+    const stop = startVisiblePolling(load, 300000);
+    window.addEventListener(SAVED_SEARCH_EVENT, load);
+    return () => {
+      cancelled = true;
+      stop();
+      window.removeEventListener(SAVED_SEARCH_EVENT, load);
+    };
+  }, [user]);
+
+  const savedSearchButton =
+    user && newRooms > 0 ? (
+      <Tooltip title={`저장한 검색에 새 방 ${newRooms}개`}>
+        <IconButton component={RouterLink} to="/profile?section=saved" color="inherit" aria-label={`저장한 검색 새 방 ${newRooms}개`}>
+          <Badge color="error" badgeContent={newRooms} max={99}>
+            <BookmarkBorderIcon fontSize="small" />
+          </Badge>
+        </IconButton>
+      </Tooltip>
+    ) : null;
 
   const allowedLinks = navLinks.filter((link) => {
     if (!link.requireRoles) return true;
@@ -142,6 +177,7 @@ export default function SiteHeader(_: Props) {
           </Box>
 
           <Stack direction="row" alignItems="center" spacing={0.5} sx={{ display: { xs: "flex", md: "none" } }}>
+            {savedSearchButton}
             {user && (
               <IconButton component={RouterLink} to="/messages" color="inherit" aria-label="메시지">
                 <Badge color="error" badgeContent={unread} max={99}>
@@ -186,6 +222,7 @@ export default function SiteHeader(_: Props) {
                     {user.nickname ?? user.email ?? user.username}
                   </Typography>
                 </Stack>
+                {savedSearchButton}
                 <Tooltip title="메시지">
                   <IconButton component={RouterLink} to="/messages" color="inherit" aria-label="메시지">
                     <Badge color="error" badgeContent={unread} max={99}>

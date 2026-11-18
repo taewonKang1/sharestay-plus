@@ -84,6 +84,15 @@ const roomSchema = z.object({
     .string()
     .max(2000, "생활 규칙은 2000자 이하로 작성해주세요.")
     .optional(),
+  videoUrl: z
+    .string()
+    .trim()
+    .max(300, "링크가 너무 길어요.")
+    .refine(
+      (v) => !v || /^https:\/\/(www\.|m\.)?(youtube\.com\/(watch\?v=|shorts\/|embed\/)|youtu\.be\/|vimeo\.com\/)/.test(v),
+      "YouTube 또는 Vimeo 링크만 넣을 수 있어요."
+    )
+    .optional(),
 });
 
 type FormValues = z.infer<typeof roomSchema>;
@@ -191,6 +200,7 @@ export default function ListRoom() {
       totalMembers: "",
       description: "",
       houseRules: "",
+      videoUrl: "",
     },
   });
 
@@ -315,6 +325,7 @@ export default function ListRoom() {
     formData.append("preferredAge", values.preferredAge ?? "");
     formData.append("totalMembers", String(totalMembersValue ?? ""));
     if (values.houseRules?.trim()) formData.append("houseRules", values.houseRules.trim());
+    if (values.videoUrl?.trim()) formData.append("videoUrl", values.videoUrl.trim());
     selectedFacilities.forEach((option) => formData.append("options", option));
     selectedLifestyle.forEach((life) => formData.append("lifestyle", life));
 
@@ -586,6 +597,16 @@ export default function ListRoom() {
                   placeholder={"한 줄에 하나씩 적어주세요.\n예: 밤 11시 이후에는 조용히\n실내 흡연 금지\n공용 공간은 사용 후 바로 정리"}
                   multiline
                   minRows={4}
+                />
+              </SectionPaper>
+
+              <SectionPaper title="영상 투어">
+                <FormTextField
+                  name="videoUrl"
+                  control={control}
+                  label="영상 투어 링크 (선택)"
+                  placeholder="https://youtu.be/... 또는 https://vimeo.com/..."
+                  helperText="방을 둘러보는 영상을 YouTube(일부 공개도 가능)나 Vimeo에 올리고 링크를 넣으면 상세 페이지에 바로 보여요."
                 />
               </SectionPaper>
 

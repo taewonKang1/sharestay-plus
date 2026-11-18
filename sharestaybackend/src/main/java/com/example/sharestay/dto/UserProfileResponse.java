@@ -24,4 +24,5 @@ public class UserProfileResponse {
     private Boolean hostTermsAgreed;
     private Boolean demo;
     private String profileImageUrl;
+    private Boolean identityVerified;
 }

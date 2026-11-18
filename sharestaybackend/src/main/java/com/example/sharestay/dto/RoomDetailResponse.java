@@ -39,4 +39,8 @@ public class RoomDetailResponse {
     private String houseRules;
     private com.example.sharestay.safety.RoomSafety safety;
     private String hostProfileImageUrl;
+    private String videoUrl;
+    private boolean verified;
+    private boolean hostVerified;
+    private boolean duplicatePhotoSuspect;
 }
