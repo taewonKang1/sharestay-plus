@@ -203,7 +203,7 @@ type RoomSearchOverrides = {
 };
 
 export default function Rooms() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const highlightParam = searchParams.get("highlight");
   const highlightedRoomId = (() => {
@@ -903,6 +903,7 @@ export default function Rooms() {
                       variant="outlined"
                       startIcon={<BookmarkAddOutlined />}
                       onClick={handleSaveSearch}
+                      disabled={authLoading}
                       sx={{ borderRadius: 999 }}
                     >
                       이 조건 저장
