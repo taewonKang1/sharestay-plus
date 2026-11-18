@@ -61,7 +61,7 @@ public class RoleChangePinService {
     public void change(String currentPin, String newPin) {
         String me = SecurityUtils.getCurrentUsername();
         if (!isOwner(me)) {
-            throw new AccessDeniedException("권한 변경 비밀번호는 " + ownerUsername + " 계정만 바꿀 수 있습니다.");
+            throw new AccessDeniedException("관리자 비밀번호는 " + ownerUsername + " 계정만 바꿀 수 있습니다.");
         }
         String next = newPin == null ? "" : newPin.trim();
         if (!next.matches("\\d{4}")) {
@@ -78,7 +78,7 @@ public class RoleChangePinService {
         s.update(passwordEncoder.encode(next), me);
         repository.save(s);
         attempts.remove(me);
-        log.info("권한 변경 비밀번호가 {} 계정에 의해 {}되었습니다.", me, hash == null ? "설정" : "변경");
+        log.info("관리자 비밀번호가 {} 계정에 의해 {}되었습니다.", me, hash == null ? "설정" : "변경");
     }
 
     /** 권한 변경 직전에 호출 */
@@ -86,12 +86,12 @@ public class RoleChangePinService {
     public void verify(String pin) {
         String hash = storedHash();
         if (hash == null) {
-            throw new IllegalStateException("권한 변경 비밀번호가 아직 없습니다. " + ownerUsername + " 계정으로 먼저 설정해 주세요.");
+            throw new IllegalStateException("관리자 비밀번호가 아직 없습니다. " + ownerUsername + " 계정으로 먼저 설정해 주세요.");
         }
         String me = String.valueOf(SecurityUtils.getCurrentUsername());
         checkLock(me);
         if (pin == null || !pin.trim().matches("\\d{4}") || !passwordEncoder.matches(pin.trim(), hash)) {
-            fail(me, "권한 변경 비밀번호가 올바르지 않습니다.");
+            fail(me, "관리자 비밀번호가 올바르지 않습니다.");
         }
         attempts.remove(me);
     }
@@ -188,7 +188,7 @@ public class RoleChangePinService {
         int failures = (a == null ? 0 : a.failures()) + 1;
         if (failures >= MAX_FAILURES) {
             attempts.put(who, new Attempts(0, Instant.now().plus(LOCK)));
-            log.warn("권한 변경 비밀번호 {}회 오류로 잠금: {}", MAX_FAILURES, who);
+            log.warn("관리자 비밀번호 {}회 오류로 잠금: {}", MAX_FAILURES, who);
             throw new IllegalStateException("비밀번호를 " + MAX_FAILURES + "번 틀려 15분 동안 잠겼습니다.");
         }
         attempts.put(who, new Attempts(failures, null));

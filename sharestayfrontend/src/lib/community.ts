@@ -26,7 +26,7 @@ export interface RoommateApplication {
 
 export interface Conversation {
   id: number;
-  roomId: number;
+  roomId: number | null;
   roomCode?: string | null;
   roomTitle: string;
   guestId: number;
@@ -40,6 +40,10 @@ export interface Conversation {
   lastMessageAt?: string | null;
   unreadCount: number;
   createdAt: string;
+  /** 운영진 1:1 대화 (방 없음) */
+  support?: boolean;
+  /** false면 관리자가 남의 대화를 보는 중 */
+  participant?: boolean;
 }
 
 export interface ChatMessage {
@@ -51,6 +55,8 @@ export interface ChatMessage {
   content: string;
   createdAt: string;
   readAt?: string | null;
+  /** 운영진(관리자)이 보낸 메시지 */
+  fromStaff?: boolean;
 }
 
 export type InquiryCategory =
@@ -269,3 +275,7 @@ export const changePassword = async (currentPassword: string, newPassword: strin
 
 export const fetchHostStats = async (hostUserId: number) =>
   (await api.get<HostStats>(`/hosts/${hostUserId}/stats`)).data;
+
+/** 관리자: 회원과의 운영진 1:1 대화를 열고(없으면 만들고) 대화방을 돌려준다 */
+export const openSupportConversation = async (userId: number, message?: string) =>
+  (await api.post<Conversation>(`/admin/users/${userId}/support-conversation`, { message })).data;

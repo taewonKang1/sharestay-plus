@@ -25,6 +25,7 @@ public class ConversationService {
     private final ChatMessageRepository messageRepository;
     private final RoomRepository roomRepository;
     private final CurrentUserService currentUser;
+    private final com.example.sharestay.repository.UserRepository userRepository;
 
     /** 게스트가 방 호스트에게 문의 시작 (이미 있으면 기존 대화 반환) */
     @Transactional
@@ -88,7 +89,8 @@ public class ConversationService {
     @Transactional
     public MessageResponse send(Long id, MessageCreateRequest req) {
         User me = currentUser.require();
-        Conversation c = load(id, me, false);
+        // 관리자는 참여하지 않은 대화방에도 운영진으로 메시지를 보낼 수 있다
+        Conversation c = load(id, me, true);
         String content = CurrentUserService.clean(req == null ? null : req.content(), 1000, "메시지", true);
         return toMessage(append(c, me, content), me);
     }
@@ -117,20 +119,50 @@ public class ConversationService {
         return c.getGuest().getId().equals(me.getId()) || c.getHostUser().getId().equals(me.getId());
     }
 
+    /** 관리자: 회원과의 운영진 1:1 대화를 찾거나 만든다 */
+    @Transactional
+    public ConversationResponse openSupport(Long userId, String firstMessage) {
+        User me = currentUser.require();
+        if (!currentUser.isAdmin()) throw new AccessDeniedException("관리자만 사용할 수 있습니다.");
+        User target = userRepository.findById(userId)
+                .orElseThrow(() -> new EntityNotFoundException("회원을 찾을 수 없습니다."));
+        if (target.getId().equals(me.getId())) throw new IllegalArgumentException("본인에게는 보낼 수 없습니다.");
+        Conversation c = conversationRepository.findFirstByGuestIdAndSupportTrueOrderByIdAsc(target.getId())
+                .orElseGet(() -> {
+                    Conversation n = new Conversation();
+                    n.setGuest(target);
+                    n.setHostUser(me);
+                    n.setSupport(true);
+                    return conversationRepository.save(n);
+                });
+        String content = CurrentUserService.clean(firstMessage, 1000, "메시지", false);
+        if (content != null && !content.isBlank()) append(c, me, content);
+        return toResponse(c, me);
+    }
+
     private ConversationResponse toResponse(Conversation c, User me) {
+        boolean participant = isParticipant(c, me);
         boolean iAmHost = c.getHostUser().getId().equals(me.getId());
         User other = iAmHost ? c.getGuest() : c.getHostUser();
-        long unread = isParticipant(c, me) ? messageRepository.countUnread(c.getId(), me.getId()) : 0;
-        return new ConversationResponse(c.getId(), c.getRoom().getId(), c.getRoom().getTitle(),
+        long unread = participant ? messageRepository.countUnread(c.getId(), me.getId()) : 0;
+        Room room = c.getRoom();
+        String title = room != null ? room.getTitle() : "운영진 1:1 대화";
+        String counterpart;
+        if (!participant) counterpart = c.getGuest().getNickname() + " ↔ " + c.getHostUser().getNickname();
+        else if (c.isSupportThread() && !iAmHost) counterpart = "ShareStay+ 운영진";
+        else counterpart = other.getNickname();
+        return new ConversationResponse(c.getId(), room != null ? room.getId() : null, title,
                 c.getGuest().getId(), c.getGuest().getNickname(),
                 c.getHostUser().getId(), c.getHostUser().getNickname(),
-                other.getNickname(), iAmHost, c.getLastMessagePreview(), c.getLastMessageAt(),
-                unread, c.getCreatedAt(), other.getProfileImageUrl(), c.getRoom().getCode());
+                counterpart, iAmHost, c.getLastMessagePreview(), c.getLastMessageAt(),
+                unread, c.getCreatedAt(), other.getProfileImageUrl(), room != null ? room.getCode() : null,
+                c.isSupportThread(), participant);
     }
 
     private static MessageResponse toMessage(ChatMessage m, User me) {
         return new MessageResponse(m.getId(), m.getConversation().getId(), m.getSender().getId(),
                 m.getSender().getNickname(), m.getSender().getId().equals(me.getId()),
-                m.getContent(), m.getCreatedAt(), m.getReadAt());
+                m.getContent(), m.getCreatedAt(), m.getReadAt(),
+                "ADMIN".equalsIgnoreCase(m.getSender().getRole()));
     }
 }

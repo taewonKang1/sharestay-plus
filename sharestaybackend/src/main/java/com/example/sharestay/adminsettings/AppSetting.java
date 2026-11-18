@@ -9,7 +9,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 운영 설정 값 (예: 권한 변경 비밀번호 해시) */
+/** 운영 설정 값 (예: 관리자 비밀번호 해시) */
 @Entity
 @Table(name = "app_settings")
 @Getter

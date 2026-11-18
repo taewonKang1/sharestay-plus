@@ -34,6 +34,7 @@ import ScamWarning from "../components/ScamWarning";
 import { detectScamSignals } from "../lib/scamGuard";
 import {
   apiErrorMessage,
+  fetchConversation,
   fetchConversations,
   fetchMessages,
   formatDateTime,
@@ -66,16 +67,27 @@ export default function Messages() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const lastCountRef = useRef(0);
 
-  const active = useMemo(
-    () => conversations.find((c) => c.id === activeId) ?? null,
-    [conversations, activeId]
-  );
+  // 관리자가 관리자 페이지에서 남의 대화방으로 들어오면 목록에 없으므로 따로 불러온다
+  const [extra, setExtra] = useState<Conversation | null>(null);
+  const listed = useMemo(() => conversations.find((c) => c.id === activeId) ?? null, [conversations, activeId]);
+  useEffect(() => {
+    if (!activeId || listed || listLoading) return;
+    let cancelled = false;
+    fetchConversation(activeId)
+      .then((c) => !cancelled && setExtra(c))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeId, listed, listLoading]);
+  const active = listed ?? (extra && extra.id === activeId ? extra : null);
+  const watching = Boolean(active && active.participant === false);
 
   // 상대가 보낸 메시지에서만 사기 위험 표현을 찾는다
   const flagged = useMemo(() => {
     const map = new Map<number, string[]>();
     for (const m of messages) {
-      if (m.mine) continue;
+      if (m.mine || m.fromStaff) continue;
       const s = detectScamSignals(m.content);
       if (s.length) map.set(m.id, s);
     }
@@ -252,7 +264,7 @@ export default function Messages() {
                         secondary={
                           <>
                             <Typography component="span" variant="caption" color="primary" display="block" noWrap>
-                              {c.iAmHost ? "내 방 문의 · " : ""}
+                              {c.support ? (c.iAmHost ? `${c.guestNickname}님 · ` : "") : c.iAmHost ? "내 방 문의 · " : ""}
                               {c.roomTitle}
                             </Typography>
                             <Typography component="span" variant="body2" color="text.secondary" display="block" noWrap>
@@ -294,11 +306,17 @@ export default function Messages() {
                       </Typography>
                       {active && (
                         <Typography variant="caption" color="text.secondary" noWrap display="block">
-                          {active.iAmHost ? "내 방에 온 문의" : "호스트와의 대화"} · {active.roomTitle}
+                          {active.support
+                            ? active.iAmHost
+                              ? `운영진 1:1 대화 · ${active.guestNickname}님에게`
+                              : "운영진 1:1 대화"
+                            : watching
+                            ? `관리자 보기 · ${active.roomTitle}`
+                            : `${active.iAmHost ? "내 방에 온 문의" : "호스트와의 대화"} · ${active.roomTitle}`}
                         </Typography>
                       )}
                     </Box>
-                    {active && (
+                    {active && active.roomId && (
                       <Button
                         size="small"
                         startIcon={<HomeWorkOutlinedIcon />}
@@ -327,7 +345,7 @@ export default function Messages() {
                           <ScamWarning
                             signals={threadSignals}
                             conversationId={activeId}
-                            roomId={active?.roomId}
+                            roomId={active?.roomId ?? undefined}
                             roomTitle={active?.roomTitle}
                             counterpart={active?.counterpartNickname}
                             onDismiss={() => setDismissedWarning(activeId)}
@@ -335,6 +353,11 @@ export default function Messages() {
                         )}
                         {messages.map((m) => (
                           <Stack key={m.id} alignItems={m.mine ? "flex-end" : "flex-start"}>
+                            {!m.mine && (m.fromStaff || watching) && (
+                              <Typography variant="caption" sx={{ px: 0.5, mb: 0.25, fontWeight: 700, color: m.fromStaff ? "success.dark" : "text.secondary" }}>
+                                {m.fromStaff ? "✓ ShareStay+ 운영진" : m.senderNickname}
+                              </Typography>
+                            )}
                             <Box
                               sx={{
                                 maxWidth: "78%",
@@ -343,7 +366,8 @@ export default function Messages() {
                                 borderRadius: 3,
                                 borderTopRightRadius: m.mine ? 6 : undefined,
                                 borderTopLeftRadius: m.mine ? undefined : 6,
-                                bgcolor: m.mine ? "primary.main" : "#fff",
+                                bgcolor: m.mine ? "primary.main" : m.fromStaff ? "#ecfdf3" : "#fff",
+                                border: !m.mine && m.fromStaff ? "1px solid #86efac" : undefined,
                                 color: m.mine ? "primary.contrastText" : "text.primary",
                                 boxShadow: m.mine ? "none" : "0 2px 8px rgba(15,40,105,0.08)",
                                 whiteSpace: "pre-wrap",
@@ -380,7 +404,11 @@ export default function Messages() {
                       multiline
                       maxRows={4}
                       size="small"
-                      placeholder="메시지를 입력하세요 (Enter 전송, Shift+Enter 줄바꿈)"
+                      placeholder={
+                        watching || (active?.support && active.iAmHost)
+                          ? "운영진 이름으로 보냅니다 (Enter 전송, Shift+Enter 줄바꿈)"
+                          : "메시지를 입력하세요 (Enter 전송, Shift+Enter 줄바꿈)"
+                      }
                       value={draft}
                       inputProps={{ maxLength: 1000 }}
                       onChange={(e) => setDraft(e.target.value)}

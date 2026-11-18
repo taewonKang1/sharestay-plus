@@ -60,6 +60,10 @@ public class LoginRecord {
     @Column(length = 40)
     private String language;
 
+    /** 예: 휴대폰 (iPhone), 윈도우 PC, 애플 Mac */
+    @Column(length = 60)
+    private String deviceName;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
@@ -77,6 +81,7 @@ public class LoginRecord {
         this.os = os;
         this.device = device;
         this.language = language;
-        this.createdAt = LocalDateTime.now();
+        this.deviceName = LoginRecordService.deviceName(userAgent, null);
+        this.createdAt = LoginRecordService.now();
     }
 }

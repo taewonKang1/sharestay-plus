@@ -11,6 +11,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class PresenceController {
 
     private final PresenceService presenceService;
+    private final com.example.sharestay.loginlog.LoginRecordService loginRecordService;
+    private final com.example.sharestay.repository.UserRepository userRepository;
+    /** username → user id (접속 이력 저장용) */
+    private final java.util.Map<String, Long> idCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * 화면이 열려 있는 동안 1분마다 부른다. 인터셉터가 활동 시각을 남기고,
@@ -44,7 +48,11 @@ public class PresenceController {
             put(info, "browser", p[0], 40);
             put(info, "os", p[1], 40);
             put(info, "device", p[2], 16);
+            put(info, "deviceName", com.example.sharestay.loginlog.LoginRecordService.deviceName(ua, params.get("uaModel")), 60);
             presenceService.updateClient(auth.getName(), info);
+            Long uid = idCache.computeIfAbsent(auth.getName(),
+                    n -> userRepository.findByUsername(n).map(com.example.sharestay.entity.User::getId).orElse(null));
+            loginRecordService.recordAccess(req, uid, params.get("uaModel"));
         }
         return Map.of("ok", true);
     }

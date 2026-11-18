@@ -23,6 +23,96 @@ public class LoginRecordService {
     static final int KEEP_DAYS = 180;
 
     private final LoginRecordRepository repository;
+    private final AccessRecordRepository accessRepository;
+
+    /** 서버가 UTC라도 한국 시각으로 남긴다 */
+    public static LocalDateTime now() {
+        return LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+    }
+
+    /** 같은 회원·IP·기기는 10분에 한 번만 DB에 쓴다 */
+    private final java.util.Map<String, Long> accessThrottle = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 로그인한 회원의 접속을 접속 이력에 남긴다 (자동 로그인 상태 포함) */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordAccess(HttpServletRequest req, Long userId, String model) {
+        if (userId == null) return;
+        try {
+            String ua = cut(req.getHeader("User-Agent"), 400);
+            String ip = cut(clientIp(req), 64);
+            String[] p = parseUserAgent(ua);
+            String device = cut(deviceName(ua, model), 60);
+            String key = userId + "|" + ip + "|" + device + "|" + p[0];
+            long nowMs = System.currentTimeMillis();
+            Long last = accessThrottle.get(key);
+            if (last != null && nowMs - last < 10 * 60_000L) return;
+            accessThrottle.put(key, nowMs);
+            if (accessThrottle.size() > 20_000) accessThrottle.clear();
+            LocalDateTime now = now();
+            String country = cut(req.getHeader("CF-IPCountry"), 8);
+            AccessRecord rec = accessRepository.findFirstByUserIdAndIpAndDeviceNameAndBrowser(userId, ip, device, p[0])
+                    .orElse(null);
+            if (rec == null) {
+                accessRepository.save(new AccessRecord(userId, ip, country, device, p[0], p[1], ua, now));
+            } else {
+                rec.touch(country, p[1], ua, now);
+                accessRepository.save(rec);
+            }
+        } catch (Exception e) {
+            log.warn("접속 이력 저장 실패: {}", e.getMessage());
+        }
+    }
+
+    /** 사람이 읽기 쉬운 기기 이름: 휴대폰 (iPhone), 윈도우 PC, 애플 Mac ... */
+    public static String deviceName(String ua, String model) {
+        if (ua == null || ua.isBlank()) return "알 수 없음";
+        String m = (model == null || model.isBlank()) ? "" : " · " + model.trim();
+        if (ua.contains("iPhone") || ua.contains("iPod")) return "휴대폰 (iPhone" + m + ")";
+        if (ua.contains("iPad")) return "태블릿 (iPad" + m + ")";
+        if (ua.contains("Android")) {
+            String brand = androidModel(ua);
+            String label = !m.isEmpty() ? model.trim() : brand;
+            return (ua.contains("Mobile") ? "휴대폰 (Android" : "태블릿 (Android") + (label == null ? "" : " · " + label) + ")";
+        }
+        if (ua.contains("CrOS")) return "크롬북";
+        if (ua.contains("Windows")) return "윈도우 PC";
+        if (ua.contains("Macintosh") || ua.contains("Mac OS X")) return "애플 Mac";
+        if (ua.contains("Linux")) return "리눅스 PC";
+        return "기타 기기";
+    }
+
+    /** "Android 14; SM-S918N Build/..." 에서 모델명 */
+    private static String androidModel(String ua) {
+        java.util.regex.Matcher mt = java.util.regex.Pattern.compile("Android [^;)]*; ([^;)]+?)(?: Build/|\\))").matcher(ua);
+        if (mt.find()) {
+            String v = mt.group(1).trim();
+            if (!v.isEmpty() && !v.equalsIgnoreCase("K") && !v.startsWith("wv")) return v;
+        }
+        return null;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> accessHistory(Long userId, int limit) {
+        return accessRepository.findByUserIdOrderByLastSeenAtDesc(userId, PageRequest.of(0, clamp(limit))).stream().map(a -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", a.getId());
+            m.put("ip", a.getIp());
+            m.put("country", a.getCountry());
+            m.put("deviceName", a.getDeviceName());
+            m.put("browser", a.getBrowser());
+            m.put("os", a.getOs());
+            m.put("userAgent", a.getUserAgent());
+            m.put("firstSeenAt", a.getFirstSeenAt());
+            m.put("lastSeenAt", a.getLastSeenAt());
+            m.put("hits", a.getHits());
+            return m;
+        }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public long distinctIps(Long userId) {
+        return accessRepository.countDistinctIps(userId);
+    }
 
     /** 로그인 처리에 영향을 주지 않도록 실패해도 삼킨다 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -97,6 +187,7 @@ public class LoginRecordService {
     @Transactional
     public void deleteForUser(Long userId) {
         repository.deleteByUserId(userId);
+        accessRepository.deleteByUserId(userId);
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -104,7 +195,8 @@ public class LoginRecordService {
     @Transactional
     public void purgeOld() {
         try {
-            int n = repository.deleteOlderThan(LocalDateTime.now().minusDays(KEEP_DAYS));
+            int n = repository.deleteOlderThan(now().minusDays(KEEP_DAYS));
+            n += accessRepository.deleteOlderThan(now().minusDays(KEEP_DAYS));
             if (n > 0) log.info("오래된 로그인 기록 {}건 삭제", n);
         } catch (Exception e) {
             log.warn("로그인 기록 정리 실패: {}", e.getMessage());
@@ -124,6 +216,7 @@ public class LoginRecordService {
         m.put("browser", r.getBrowser());
         m.put("os", r.getOs());
         m.put("device", r.getDevice());
+        m.put("deviceName", r.getDeviceName());
         m.put("language", r.getLanguage());
         m.put("userAgent", r.getUserAgent());
         m.put("createdAt", r.getCreatedAt());

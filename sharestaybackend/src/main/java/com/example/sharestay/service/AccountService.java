@@ -26,6 +26,7 @@ public class AccountService {
     private final CurrentUserService currentUser;
     private final com.example.sharestay.savedsearch.SavedSearchRepository savedSearchRepository;
     private final com.example.sharestay.loginlog.LoginRecordRepository loginRecordRepository;
+    private final com.example.sharestay.loginlog.AccessRecordRepository accessRecordRepository;
     private final PasswordEncoder passwordEncoder;
     private final ConversationRepository conversationRepository;
     private final ChatMessageRepository messageRepository;
@@ -79,6 +80,7 @@ public class AccountService {
         resetTokenRepository.deleteAllByUserId(me.getId());
         savedSearchRepository.deleteAll(savedSearchRepository.findByUserIdOrderByIdDesc(me.getId()));
         loginRecordRepository.deleteByUserId(me.getId());
+        accessRecordRepository.deleteByUserId(me.getId());
 
         String photo = me.getProfileImageUrl();
         me.setUsername("deleted-" + me.getId() + WITHDRAWN_DOMAIN);

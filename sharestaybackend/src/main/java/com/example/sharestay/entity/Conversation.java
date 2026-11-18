@@ -25,9 +25,13 @@ public class Conversation {
     @Column(name = "conversation_id")
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "room_id", nullable = false)
+    /** 방 문의 대화의 방. 운영진 1:1 대화는 방이 없다(null). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "room_id")
     private Room room;
+
+    /** 운영진(관리자)이 회원에게 직접 연 대화 */
+    private Boolean support;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "guest_id", nullable = false)
@@ -44,6 +48,8 @@ public class Conversation {
 
     @Column(length = 200)
     private String lastMessagePreview;
+
+    public boolean isSupportThread() { return Boolean.TRUE.equals(support); }
 
     @PrePersist
     void onCreate() {

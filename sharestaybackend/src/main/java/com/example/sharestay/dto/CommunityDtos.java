@@ -35,11 +35,13 @@ public final class CommunityDtos {
                                        String counterpartNickname, boolean iAmHost,
                                        String lastMessagePreview, LocalDateTime lastMessageAt,
                                        long unreadCount, LocalDateTime createdAt,
-                                       String counterpartProfileImageUrl, String roomCode) {
+                                       String counterpartProfileImageUrl, String roomCode,
+                                       boolean support, boolean participant) {
     }
 
     public record MessageResponse(Long id, Long conversationId, Long senderId, String senderNickname,
-                                  boolean mine, String content, LocalDateTime createdAt, LocalDateTime readAt) {
+                                  boolean mine, String content, LocalDateTime createdAt, LocalDateTime readAt,
+                                  boolean fromStaff) {
     }
 
     public record UnreadCountResponse(long count) {

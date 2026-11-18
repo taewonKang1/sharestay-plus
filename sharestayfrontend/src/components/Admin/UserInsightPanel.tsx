@@ -1,22 +1,15 @@
 // src/components/Admin/UserInsightPanel.tsx
-// 관리자: 회원 한 명의 접속 상태·접속 환경·활동·로그인 기록
-import {
-  Alert,
-  Box,
-  Chip,
-  CircularProgress,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
-  Typography,
-} from "@mui/material";
-import { useEffect, useState } from "react";
+// 관리자: 회원 한 명의 접속 상태(바로 보임) + 접속 환경·IP 이력·로그인 기록·활동 내역(관리자 비밀번호 필요)
+import { Alert, Box, Button, Chip, CircularProgress, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
+import LockOpenRoundedIcon from "@mui/icons-material/LockOpenRounded";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { apiErrorMessage } from "../../lib/community";
+import { ADMIN_UNLOCK_EVENT, clearUnlock, getUnlockToken } from "../../lib/adminUnlock";
 import UserActivitySection from "./UserActivitySection";
+import AdminPinDialog from "./AdminPinDialog";
+import SendStaffMessage from "./SendStaffMessage";
+import { fmtDate, timeAgo } from "./format";
 
 type LoginRow = {
   id: number;
@@ -26,43 +19,40 @@ type LoginRow = {
   ip?: string | null;
   country?: string | null;
   browser?: string | null;
-  os?: string | null;
-  device?: string | null;
-  language?: string | null;
+  deviceName?: string | null;
   userAgent?: string | null;
   createdAt: string;
 };
 
-type Insight = {
-  presence: {
-    online: boolean;
-    lastSeenAt: string | null;
-    client: Record<string, string> | null;
-    pages: { path: string; title?: string; at: string }[];
-  };
-  account: { memberCode?: string; signupDate?: string; signupMethod?: string | null; identityVerified?: boolean; demo?: boolean };
-  logins: LoginRow[];
-  distinctIps: number;
+type AccessRow = {
+  id: number;
+  ip: string | null;
+  country: string | null;
+  deviceName: string | null;
+  browser: string | null;
+  os: string | null;
+  userAgent: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  hits: number;
 };
 
-const fmt = (v?: string | null) => (v ? new Date(v).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "medium" }) : "-");
-
-export function timeAgo(v?: string | null) {
-  if (!v) return "기록 없음";
-  const s = Math.max(0, (Date.now() - new Date(v).getTime()) / 1000);
-  if (s < 60) return "방금 전";
-  if (s < 3600) return `${Math.floor(s / 60)}분 전`;
-  if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
-  return `${Math.floor(s / 86400)}일 전`;
-}
+type Summary = { online: boolean; lastSeenAt: string | null; memberCode?: string | null; signupMethod?: string | null };
+type Connection = {
+  client: Record<string, string> | null;
+  pages: { path: string; title?: string; at: string }[];
+  accessHistory: AccessRow[];
+  distinctIps: number;
+  logins: LoginRow[];
+};
 
 const CLIENT_LABELS: [string, string][] = [
   ["ip", "IP 주소"],
   ["country", "국가"],
+  ["deviceName", "기기"],
   ["path", "보고 있는 페이지"],
   ["title", "페이지 제목"],
   ["visible", "창이 앞에 있음"],
-  ["device", "기기"],
   ["uaModel", "기기 모델"],
   ["os", "운영체제"],
   ["uaPlatformVersion", "OS 버전"],
@@ -104,7 +94,7 @@ function show(key: string, v: string) {
   if (v === "true") return "예";
   if (v === "false") return "아니오";
   if (key === "theme") return v === "dark" ? "예" : "아니오";
-  if (key === "sessionStart" || key === "updatedAt") return fmt(v);
+  if (key === "sessionStart" || key === "updatedAt") return fmtDate(v);
   return v;
 }
 
@@ -119,17 +109,34 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export default function UserInsightPanel({ userId }: { userId: number }) {
-  const [data, setData] = useState<Insight | null>(null);
-  const [error, setError] = useState<string | null>(null);
+const head = (cols: string[]) => (
+  <TableHead>
+    <TableRow>
+      {cols.map((h) => (
+        <TableCell key={h} sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>
+          {h}
+        </TableCell>
+      ))}
+    </TableRow>
+  </TableHead>
+);
 
+export default function UserInsightPanel({ userId, nickname, withdrawn }: { userId: number; nickname?: string | null; withdrawn?: boolean }) {
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [conn, setConn] = useState<Connection | null>(null);
+  const [token, setToken] = useState<string | null>(() => getUnlockToken());
+  const [askOpen, setAskOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  // 비밀번호 없이 보이는 요약 (30초마다)
   useEffect(() => {
     let cancelled = false;
     const load = () =>
       api
-        .get<Insight>(`/admin/users/${userId}/insight`)
-        .then((r) => !cancelled && (setData(r.data), setError(null)))
-        .catch((e) => !cancelled && setError(apiErrorMessage(e, "회원 정보를 불러오지 못했습니다.")));
+        .get<Summary>(`/admin/users/${userId}/insight`)
+        .then((r) => !cancelled && setSummary(r.data))
+        .catch(() => undefined);
     load();
     const t = window.setInterval(load, 30_000);
     return () => {
@@ -138,116 +145,199 @@ export default function UserInsightPanel({ userId }: { userId: number }) {
     };
   }, [userId]);
 
-  if (error) return <Alert severity="error">{error}</Alert>;
-  if (!data) return <CircularProgress size={22} sx={{ m: 2 }} />;
+  // 잠그기 / 다른 곳에서 잠금 해제
+  useEffect(() => {
+    const sync = () => setToken(getUnlockToken());
+    window.addEventListener(ADMIN_UNLOCK_EVENT, sync);
+    return () => window.removeEventListener(ADMIN_UNLOCK_EVENT, sync);
+  }, []);
 
-  const { presence, logins } = data;
-  const client = presence.client ?? {};
+  const loadConnection = useCallback(
+    async (tk: string) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const { data } = await api.get<Connection>(`/admin/users/${userId}/connection`, { headers: { "X-Admin-Unlock": tk } });
+        setConn(data);
+      } catch (err) {
+        clearUnlock();
+        setConn(null);
+        setError(apiErrorMessage(err, "관리자 비밀번호를 다시 입력해 주세요."));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [userId]
+  );
+
+  useEffect(() => {
+    if (token) void loadConnection(token);
+    else setConn(null);
+  }, [token, loadConnection]);
+
+  const client = conn?.client ?? {};
   const clientRows = CLIENT_LABELS.filter(([k]) => client[k] !== undefined && client[k] !== "");
-  const failed = logins.filter((l) => !l.success).length;
+  const failed = conn?.logins.filter((l) => !l.success).length ?? 0;
 
   return (
     <Stack spacing={2.5} sx={{ py: 2, px: 1 }}>
       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-        <Chip
-          size="small"
-          label={presence.online ? "접속 중" : "접속 안 함"}
-          sx={{
-            fontWeight: 700,
-            bgcolor: presence.online ? "rgba(22,163,74,0.12)" : "rgba(107,114,128,0.12)",
-            color: presence.online ? "#15803d" : "#4b5563",
-          }}
-        />
-        <Typography variant="body2" color="text.secondary">
-          마지막 활동 {timeAgo(presence.lastSeenAt)} ({fmt(presence.lastSeenAt)})
-        </Typography>
-        {data.account.memberCode && <Chip size="small" variant="outlined" label={`회원번호 ${data.account.memberCode}`} />}
-        {data.account.signupMethod === "GOOGLE" && <Chip size="small" variant="outlined" label="Google 가입" />}
-        <Chip size="small" variant="outlined" label={`로그인한 IP ${data.distinctIps}곳`} />
+        {summary ? (
+          <>
+            <Chip
+              size="small"
+              label={summary.online ? "접속 중" : "접속 안 함"}
+              sx={{
+                fontWeight: 700,
+                bgcolor: summary.online ? "rgba(22,163,74,0.12)" : "rgba(107,114,128,0.12)",
+                color: summary.online ? "#15803d" : "#4b5563",
+              }}
+            />
+            <Typography variant="body2" color="text.secondary">
+              마지막 활동 {timeAgo(summary.lastSeenAt)} ({fmtDate(summary.lastSeenAt)})
+            </Typography>
+            {summary.memberCode && <Chip size="small" variant="outlined" label={`회원번호 ${summary.memberCode}`} />}
+            {summary.signupMethod === "GOOGLE" && <Chip size="small" variant="outlined" label="Google 가입" />}
+          </>
+        ) : (
+          <CircularProgress size={18} />
+        )}
+        {conn && <Chip size="small" variant="outlined" label={`접속한 IP ${conn.distinctIps}곳`} />}
         {failed > 0 && <Chip size="small" color="warning" label={`최근 로그인 실패 ${failed}회`} />}
+        {!withdrawn && <SendStaffMessage userId={userId} nickname={nickname} />}
       </Stack>
 
-      <UserActivitySection userId={userId} />
-
-      <Section title="접속 환경 (가장 최근)">
-        {clientRows.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            서버가 다시 시작된 뒤로 이 회원의 접속이 없습니다.
-          </Typography>
-        ) : (
-          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, columnGap: 2, rowGap: 0.75 }}>
-            {clientRows.map(([k, label]) => (
-              <Box key={k} sx={{ gridColumn: k === "userAgent" ? { md: "1 / -1" } : undefined, minWidth: 0 }}>
-                <Typography variant="caption" color="text.secondary">
-                  {label}
-                </Typography>
-                <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
-                  {show(k, client[k])}
-                </Typography>
-              </Box>
-            ))}
-          </Box>
-        )}
-      </Section>
-
-      {presence.pages.length > 0 && (
-        <Section title="최근 본 페이지">
-          <Stack spacing={0.5}>
-            {presence.pages.slice(0, 15).map((p, i) => (
-              <Stack key={`${p.at}-${i}`} direction="row" spacing={1.5}>
-                <Typography variant="caption" color="text.secondary" sx={{ width: 140, flexShrink: 0 }}>
-                  {fmt(p.at)}
-                </Typography>
-                <Typography variant="body2" noWrap title={p.title}>
-                  {p.path}
-                </Typography>
-              </Stack>
-            ))}
+      {!token ? (
+        <Box sx={{ p: 2, borderRadius: 2, border: "1px dashed", borderColor: "divider", bgcolor: "#fff" }}>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
+            <Button variant="contained" startIcon={<LockOpenRoundedIcon />} onClick={() => setAskOpen(true)}>
+              상세 정보 보기
+            </Button>
+            <Typography variant="body2" color="text.secondary">
+              접속 환경, IP·기기 접속 이력, 로그인 기록, 활동 내역, 대화 내용은 관리자 비밀번호를 입력해야 볼 수 있습니다.
+            </Typography>
           </Stack>
-        </Section>
-      )}
+        </Box>
+      ) : (
+        <>
+          {loading && !conn && <CircularProgress size={22} />}
+          {conn && (
+            <>
+              <Section title={`IP·기기 접속 이력 (${conn.accessHistory.length}건)`}>
+                {conn.accessHistory.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
+                    아직 기록이 없습니다. 이 회원이 사이트를 열면 IP와 기기가 저장됩니다.
+                  </Typography>
+                ) : (
+                  <Box sx={{ overflowX: "auto", maxHeight: 360, bgcolor: "#fff", border: 1, borderColor: "divider", borderRadius: 2 }}>
+                    <Table size="small" stickyHeader>
+                      {head(["기기", "IP", "국가", "브라우저 · OS", "처음 접속", "마지막 접속", "횟수"])}
+                      <TableBody>
+                        {conn.accessHistory.map((a) => (
+                          <TableRow key={a.id} title={a.userAgent ?? ""}>
+                            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>{a.deviceName ?? "-"}</TableCell>
+                            <TableCell sx={{ fontFamily: "monospace", whiteSpace: "nowrap" }}>{a.ip ?? "-"}</TableCell>
+                            <TableCell>{a.country ?? "-"}</TableCell>
+                            <TableCell sx={{ whiteSpace: "nowrap" }}>{[a.browser, a.os].filter(Boolean).join(" · ") || "-"}</TableCell>
+                            <TableCell sx={{ whiteSpace: "nowrap" }}>{fmtDate(a.firstSeenAt)}</TableCell>
+                            <TableCell sx={{ whiteSpace: "nowrap" }}>{fmtDate(a.lastSeenAt)}</TableCell>
+                            <TableCell>{a.hits}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </Box>
+                )}
+              </Section>
 
-      <Section title="로그인 기록 (최근 30건, 180일 보관)">
-        {logins.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            기록이 없습니다. (이 기능을 넣은 뒤부터 쌓입니다)
-          </Typography>
-        ) : (
-          <Box sx={{ overflowX: "auto" }}>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  {["시각", "결과", "방법", "IP", "국가", "기기", "브라우저"].map((h) => (
-                    <TableCell key={h} sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>
-                      {h}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {logins.map((l) => (
-                  <TableRow key={l.id} title={l.userAgent ?? ""}>
-                    <TableCell sx={{ whiteSpace: "nowrap" }}>{fmt(l.createdAt)}</TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        color={l.success ? "success" : "error"}
-                        variant="outlined"
-                        label={l.success ? "성공" : l.failReason === "BANNED" ? "정지됨" : "실패"}
-                      />
-                    </TableCell>
-                    <TableCell>{l.method === "GOOGLE" ? "Google" : "비밀번호"}</TableCell>
-                    <TableCell sx={{ fontFamily: "monospace" }}>{l.ip ?? "-"}</TableCell>
-                    <TableCell>{l.country ?? "-"}</TableCell>
-                    <TableCell sx={{ whiteSpace: "nowrap" }}>{[l.device, l.os].filter(Boolean).join(" · ") || "-"}</TableCell>
-                    <TableCell>{l.browser ?? "-"}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Box>
-        )}
-      </Section>
+              <Section title="접속 환경 (가장 최근)">
+                {clientRows.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
+                    서버가 다시 시작된 뒤로 이 회원의 접속이 없습니다.
+                  </Typography>
+                ) : (
+                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, columnGap: 2, rowGap: 0.75 }}>
+                    {clientRows.map(([k, label]) => (
+                      <Box key={k} sx={{ gridColumn: k === "userAgent" ? { md: "1 / -1" } : undefined, minWidth: 0 }}>
+                        <Typography variant="caption" color="text.secondary">
+                          {label}
+                        </Typography>
+                        <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
+                          {show(k, client[k])}
+                        </Typography>
+                      </Box>
+                    ))}
+                  </Box>
+                )}
+              </Section>
+
+              {conn.pages.length > 0 && (
+                <Section title="최근 본 페이지">
+                  <Stack spacing={0.5}>
+                    {conn.pages.map((p, i) => (
+                      <Stack key={`${p.at}-${i}`} direction="row" spacing={1.5}>
+                        <Typography variant="caption" color="text.secondary" sx={{ width: 140, flexShrink: 0 }}>
+                          {fmtDate(p.at)}
+                        </Typography>
+                        <Typography variant="body2" noWrap title={p.title}>
+                          {p.path}
+                        </Typography>
+                      </Stack>
+                    ))}
+                  </Stack>
+                </Section>
+              )}
+
+              <Section title={`로그인 기록 (최근 ${conn.logins.length}건, 180일 보관)`}>
+                {conn.logins.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
+                    기록이 없습니다. 아이디·비밀번호나 Google로 로그인할 때 남습니다.
+                  </Typography>
+                ) : (
+                  <Box sx={{ overflowX: "auto", maxHeight: 320, bgcolor: "#fff", border: 1, borderColor: "divider", borderRadius: 2 }}>
+                    <Table size="small" stickyHeader>
+                      {head(["시각", "결과", "방법", "기기", "IP", "국가", "브라우저"])}
+                      <TableBody>
+                        {conn.logins.map((l) => (
+                          <TableRow key={l.id} title={l.userAgent ?? ""}>
+                            <TableCell sx={{ whiteSpace: "nowrap" }}>{fmtDate(l.createdAt)}</TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                color={l.success ? "success" : "error"}
+                                variant="outlined"
+                                label={l.success ? "성공" : l.failReason === "BANNED" ? "정지됨" : "실패"}
+                              />
+                            </TableCell>
+                            <TableCell>{l.method === "GOOGLE" ? "Google" : "비밀번호"}</TableCell>
+                            <TableCell sx={{ whiteSpace: "nowrap" }}>{l.deviceName ?? "-"}</TableCell>
+                            <TableCell sx={{ fontFamily: "monospace" }}>{l.ip ?? "-"}</TableCell>
+                            <TableCell>{l.country ?? "-"}</TableCell>
+                            <TableCell>{l.browser ?? "-"}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </Box>
+                )}
+              </Section>
+
+              <UserActivitySection userId={userId} token={token} />
+            </>
+          )}
+        </>
+      )}
+      {error && <Alert severity="warning">{error}</Alert>}
+
+      <AdminPinDialog
+        open={askOpen}
+        onClose={() => setAskOpen(false)}
+        purpose="이 회원의 접속 환경, IP 이력, 활동 내역, 대화 내용을 봅니다."
+        onUnlocked={(tk) => {
+          setAskOpen(false);
+          setToken(tk);
+        }}
+      />
     </Stack>
   );
 }

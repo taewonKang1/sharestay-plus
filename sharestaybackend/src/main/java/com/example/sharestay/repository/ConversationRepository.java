@@ -19,6 +19,9 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
 
     List<Conversation> findAllByHostUserId(Long hostUserId);
 
+    /** 이 회원과의 운영진 1:1 대화 (있으면 다시 쓴다) */
+    Optional<Conversation> findFirstByGuestIdAndSupportTrueOrderByIdAsc(Long guestId);
+
     @Modifying
     @Query("delete from Conversation c where c.room.id = :roomId")
     void deleteAllByRoomId(@Param("roomId") Long roomId);

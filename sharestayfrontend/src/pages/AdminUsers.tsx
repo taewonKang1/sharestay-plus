@@ -45,7 +45,8 @@ import { apiErrorMessage } from "../lib/community";
 import { useAuth } from "../auth/useAuth";
 import UserAvatar from "../components/UserAvatar";
 import { ADMIN_UNLOCK_EVENT, clearUnlock, getUnlockToken, unlockExpiresAt, unlockWithPin } from "../lib/adminUnlock";
-import UserInsightPanel, { timeAgo } from "../components/Admin/UserInsightPanel";
+import UserInsightPanel from "../components/Admin/UserInsightPanel";
+import { timeAgo } from "../components/Admin/format";
 import PinInput, { slideBack, slideNext, type PinStatus } from "../components/PinInput";
 import type { Roles, UserInfo } from "../auth/types";
 
@@ -191,7 +192,7 @@ export default function AdminUsers() {
   };
   const pinSteps: PinStep[] = pinStatus?.configured ? ["current", "next", "confirm"] : ["next", "confirm"];
   const pinStepLabel: Record<PinStep, string> = {
-    current: "현재 비밀번호를 입력하세요",
+    current: "현재 관리자 비밀번호를 입력하세요",
     next: "새 비밀번호 숫자 4자리",
     confirm: "새 비밀번호를 한 번 더 입력하세요",
   };
@@ -223,7 +224,7 @@ export default function AdminUsers() {
       clearUnlock(); // 비밀번호가 바뀌면 저장된 키는 서버에서 무효가 된다
       window.setTimeout(() => {
         setPinDialog(false);
-        setToast("권한 변경 비밀번호를 저장했습니다.");
+        setToast("관리자 비밀번호를 저장했습니다.");
         loadPinStatus();
       }, 1100);
     } catch (err) {
@@ -240,8 +241,21 @@ export default function AdminUsers() {
   const handlePinStepComplete = (value: string) => {
     setPinFormError(null);
     if (pinStep === "current") {
-      setPinStepStatus("idle");
-      window.setTimeout(() => goPinStep("next", "next"), 250);
+      // 현재 비밀번호가 맞아야 다음 단계로 넘어간다
+      setPinStepStatus("checking");
+      unlockWithPin(value)
+        .then(() => {
+          setPinStepStatus("success");
+          window.setTimeout(() => {
+            setPinStepStatus("idle");
+            goPinStep("next", "next");
+          }, 650);
+        })
+        .catch((err) => {
+          setPinFormError(apiErrorMessage(err, "현재 관리자 비밀번호가 올바르지 않습니다."));
+          setPinStepStatus("error");
+          setPinForm((f) => ({ ...f, current: "" }));
+        });
     } else if (pinStep === "next") {
       setPinStepStatus("idle");
       window.setTimeout(() => goPinStep("confirm", "next"), 250);
@@ -544,7 +558,7 @@ export default function AdminUsers() {
               회원 관리
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              역할은 표에서 바로 바꿀 수 있습니다. 바꿀 때 권한 변경 비밀번호(숫자 4자리)를 확인합니다.
+              역할은 표에서 바로 바꿀 수 있습니다. 바꿀 때 관리자 비밀번호(숫자 4자리)를 확인합니다.
             </Typography>
             <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mt: 0.75 }}>
               <Box sx={{ width: 10, height: 10, borderRadius: "50%", bgcolor: presence.onlineCount > 0 ? "#22c55e" : "#9ca3af", boxShadow: presence.onlineCount > 0 ? "0 0 0 3px rgba(34,197,94,0.2)" : "none" }} />
@@ -582,7 +596,7 @@ export default function AdminUsers() {
         </Stack>
         {pinStatus && !pinStatus.configured && (
           <Alert severity="warning" sx={{ mb: 2 }}>
-            권한 변경 비밀번호가 아직 없습니다. {pinStatus.ownerUsername} 계정으로 먼저 설정해야 권한을 바꿀 수 있습니다.
+            관리자 비밀번호가 아직 없습니다. {pinStatus.ownerUsername} 계정으로 먼저 설정해야 권한을 바꿀 수 있습니다.
           </Alert>
         )}
 
@@ -800,7 +814,7 @@ export default function AdminUsers() {
                                 ))}
                               </Box>
                               <Divider />
-                              <UserInsightPanel userId={id} />
+                              <UserInsightPanel userId={id} nickname={user.nickname} withdrawn={withdrawn} />
                               <Divider />
                               <Stack direction="row" alignItems="center" spacing={1} sx={{ py: 1, px: 1 }}>
                                 <FormControlLabel
@@ -941,7 +955,7 @@ export default function AdminUsers() {
             }}
             onComplete={submitRoleChange}
             status={roleStatus}
-            label={unlockUntil && roleStatus !== "error" ? "저장된 관리자 비밀번호로 확인합니다" : "권한 변경 비밀번호"}
+            label={unlockUntil && roleStatus !== "error" ? "저장된 관리자 비밀번호로 확인합니다" : "관리자 비밀번호"}
             message={pinError ?? "숫자 4자리를 입력하면 바로 확인하고 12시간 동안 기억합니다."}
           />
         </DialogContent>
@@ -953,12 +967,12 @@ export default function AdminUsers() {
       </Dialog>
       <Dialog open={pinDialog} onClose={() => setPinDialog(false)} maxWidth="xs" fullWidth>
         <DialogTitle fontWeight={800}>
-          {pinStatus?.configured ? "권한 변경 비밀번호 변경" : "권한 변경 비밀번호 설정"}
+          {pinStatus?.configured ? "관리자 비밀번호 변경" : "관리자 비밀번호 설정"}
         </DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             <Typography variant="body2" color="text.secondary">
-              관리자가 회원 권한을 바꿀 때 입력하는 숫자 4자리입니다. 이 비밀번호는 {pinStatus?.ownerUsername} 계정만 바꿀 수
+              회원 권한 변경과 회원 상세 정보(접속 환경·IP 이력·활동 내역)를 볼 때 입력하는 숫자 4자리입니다. 이 비밀번호는 {pinStatus?.ownerUsername} 계정만 바꿀 수
               있습니다.
             </Typography>
             <Stack direction="row" spacing={1} justifyContent="center" aria-hidden>

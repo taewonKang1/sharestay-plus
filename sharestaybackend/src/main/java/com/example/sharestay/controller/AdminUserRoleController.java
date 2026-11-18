@@ -8,7 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-/** 관리자: 회원 권한(GUEST / HOST / ADMIN) 변경과 권한 변경 비밀번호 관리 */
+/** 관리자: 회원 권한(GUEST / HOST / ADMIN) 변경과 관리자 비밀번호 관리 */
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/admin/users")
@@ -62,6 +62,6 @@ public class AdminUserRoleController {
     @PutMapping("/role-pin")
     public Map<String, String> changePin(@RequestBody PinChangeRequest body) {
         pinService.change(body == null ? null : body.currentPin(), body == null ? null : body.newPin());
-        return Map.of("message", "권한 변경 비밀번호를 저장했습니다.");
+        return Map.of("message", "관리자 비밀번호를 저장했습니다.");
     }
 }

@@ -1,161 +1,250 @@
 // src/components/Admin/UserActivitySection.tsx
-// 관리자: 회원 활동 내역 (관리자 비밀번호가 있어야 열림, 한 번 맞히면 12시간 기억)
-import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, Typography } from "@mui/material";
-import LockOpenRoundedIcon from "@mui/icons-material/LockOpenRounded";
+// 관리자: 회원 활동 내역 전체 (잠금 해제 키 필요). 각 항목을 펼치면 전체 내용, 대화방은 메시지 전체를 본다.
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Collapse,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Stack,
+  Tab,
+  Tabs,
+  Typography,
+} from "@mui/material";
 import { Link as RouterLink } from "react-router-dom";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { apiErrorMessage } from "../../lib/community";
-import { ADMIN_UNLOCK_EVENT, clearUnlock, getUnlockToken, unlockWithPin } from "../../lib/adminUnlock";
-import PinInput, { type PinStatus } from "../PinInput";
+import { clearUnlock } from "../../lib/adminUnlock";
+import { fmtDate } from "./format";
 
 type Row = Record<string, string | number | boolean | null>;
-type Activity = { counts: Record<string, number> } & Record<string, Row[]>;
+type Activity = { counts: Record<string, number>; limit: number } & Record<string, Row[]>;
+type Message = { id: number; byUser: boolean; sender: string; content: string; createdAt: string; readAt: string | null };
 
 const TABS: { key: string; label: string }[] = [
   { key: "rooms", label: "등록한 방" },
-  { key: "applications", label: "입주 신청" },
+  { key: "applications", label: "보낸 입주 신청" },
+  { key: "receivedApplications", label: "받은 입주 신청" },
   { key: "conversations", label: "대화방" },
   { key: "reviews", label: "후기" },
   { key: "favorites", label: "찜" },
   { key: "inquiries", label: "고객 문의" },
   { key: "bans", label: "정지 이력" },
 ];
-
-const fmt = (v: unknown) =>
-  v ? new Date(String(v)).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" }) : "-";
-const roomLink = (r: Row, codeKey = "roomCode", idKey = "") => {
+const STATUS: Record<string, string> = { PENDING: "대기", ACCEPTED: "수락", REJECTED: "거절", CANCELLED: "취소" };
+const ROOM_STATUS: Record<string, string> = { "0": "모집 중", "1": "협의 중", "2": "마감" };
+const won = (v: unknown) => (v == null ? "-" : `${Math.round(Number(v)).toLocaleString()}원`);
+const roomTo = (r: Row, codeKey = "roomCode", idKey = "") => {
   const key = (r[codeKey] as string) || (idKey ? r[idKey] : null);
   return key ? `/rooms/${key}` : null;
 };
-const STATUS: Record<string, string> = { PENDING: "대기", ACCEPTED: "수락", REJECTED: "거절", CANCELLED: "취소" };
 
-function Line({ title, to, meta, body }: { title: string; to?: string | null; meta: string; body?: string | null }) {
+function Field({ label, value }: { label: string; value: React.ReactNode }) {
+  if (value === null || value === undefined || value === "") return null;
   return (
-    <Box sx={{ py: 1, borderBottom: 1, borderColor: "divider" }}>
-      <Stack direction="row" justifyContent="space-between" spacing={1}>
-        {to ? (
-          <Typography component={RouterLink} to={to} target="_blank" variant="body2" fontWeight={700} color="primary" sx={{ textDecoration: "none" }} noWrap>
-            {title}
-          </Typography>
-        ) : (
-          <Typography variant="body2" fontWeight={700} noWrap>
-            {title}
-          </Typography>
-        )}
+    <Box sx={{ minWidth: 0 }}>
+      <Typography variant="caption" color="text.secondary">
+        {label}
+      </Typography>
+      <Typography variant="body2" sx={{ whiteSpace: "pre-line", wordBreak: "break-word" }}>
+        {value}
+      </Typography>
+    </Box>
+  );
+}
+
+function Item({ title, to, meta, children }: { title: string; to?: string | null; meta: string; children?: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
+      <Stack
+        direction="row"
+        justifyContent="space-between"
+        spacing={1}
+        onClick={() => children && setOpen((v) => !v)}
+        sx={{ py: 1, cursor: children ? "pointer" : "default" }}
+      >
+        <Typography variant="body2" fontWeight={700} noWrap>
+          {children && (open ? "▾ " : "▸ ")}
+          {title}
+        </Typography>
         <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
           {meta}
         </Typography>
       </Stack>
-      {body && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, whiteSpace: "pre-line", wordBreak: "break-word" }}>
-          {body}
-        </Typography>
+      {children && (
+        <Collapse in={open} unmountOnExit>
+          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" }, gap: 1, pb: 1.5, pl: 2 }}>
+            {children}
+            {to && (
+              <Box>
+                <Button size="small" component={RouterLink} to={to} target="_blank">
+                  방 페이지 열기
+                </Button>
+              </Box>
+            )}
+          </Box>
+        </Collapse>
       )}
     </Box>
   );
 }
 
-function renderRow(tab: string, r: Row) {
-  switch (tab) {
-    case "rooms":
-      return <Line key={String(r.id)} title={String(r.title)} to={roomLink(r, "code", "id")} meta={fmt(r.createdAt)} body={`${r.address ?? ""} · 월 ${Number(r.rentPrice ?? 0).toLocaleString()}원`} />;
-    case "applications":
-      return <Line key={String(r.id)} title={String(r.roomTitle)} to={roomLink(r)} meta={`${STATUS[String(r.status)] ?? r.status} · ${fmt(r.createdAt)}`} body={r.message as string} />;
-    case "conversations":
-      return <Line key={String(r.id)} title={String(r.roomTitle)} to={roomLink(r)} meta={`마지막 ${fmt(r.lastMessageAt)}`} body={`게스트 ${r.guestNickname} · 호스트 ${r.hostNickname} · 이 회원이 보낸 메시지 ${r.sentByUser}개`} />;
-    case "reviews":
-      return <Line key={String(r.id)} title={`${r.roomTitle} · ★${r.rating}`} to={roomLink(r)} meta={fmt(r.createdAt)} body={r.content as string} />;
-    case "favorites":
-      return <Line key={String(r.id)} title={String(r.roomTitle)} to={roomLink(r)} meta={fmt(r.likedAt)} />;
-    case "inquiries":
-      return <Line key={String(r.id)} title={`[${r.category ?? "문의"}] ${r.title}`} meta={`${r.answeredAt ? "답변 완료" : "답변 대기"} · ${fmt(r.createdAt)}`} />;
-    case "bans":
-      return <Line key={String(r.id)} title={String(r.reason ?? "정지")} meta={`${r.active ? "진행 중" : "종료"} · ${fmt(r.bannedAt)} ~ ${r.endDate ? fmt(r.endDate) : "영구"}`} />;
-    default:
-      return null;
-  }
-}
-
-export default function UserActivitySection({ userId }: { userId: number }) {
+export default function UserActivitySection({ userId, token }: { userId: number; token: string }) {
   const [data, setData] = useState<Activity | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState("rooms");
-  const [askOpen, setAskOpen] = useState(false);
-  const [pin, setPin] = useState("");
-  const [status, setStatus] = useState<PinStatus>("idle");
-  const [pinMessage, setPinMessage] = useState<string | null>(null);
+  const [chat, setChat] = useState<{ row: Row; messages: Message[] | null } | null>(null);
 
   const load = useCallback(
-    async (token: string) => {
+    async (limit: number) => {
       setLoading(true);
       setError(null);
       try {
-        const { data } = await api.get<Activity>(`/admin/users/${userId}/activity`, { headers: { "X-Admin-Unlock": token } });
+        const { data } = await api.get<Activity>(`/admin/users/${userId}/activity`, {
+          params: { limit },
+          headers: { "X-Admin-Unlock": token },
+        });
         setData(data);
       } catch (err) {
-        clearUnlock();
-        setData(null);
-        setError(apiErrorMessage(err, "활동 내역을 불러오지 못했습니다. 관리자 비밀번호를 다시 입력해 주세요."));
+        if ((err as { response?: { status?: number } })?.response?.status === 403) clearUnlock();
+        setError(apiErrorMessage(err, "활동 내역을 불러오지 못했습니다."));
       } finally {
         setLoading(false);
       }
     },
-    [userId]
+    [userId, token]
   );
 
-  // 저장된 비밀번호가 있으면 바로 연다
   useEffect(() => {
-    const token = getUnlockToken();
-    if (token) void load(token);
-    const onLock = () => !getUnlockToken() && setData(null);
-    window.addEventListener(ADMIN_UNLOCK_EVENT, onLock);
-    return () => window.removeEventListener(ADMIN_UNLOCK_EVENT, onLock);
+    void load(100);
   }, [load]);
 
-  const open = () => {
-    const token = getUnlockToken();
-    if (token) return void load(token);
-    setPin("");
-    setStatus("idle");
-    setPinMessage(null);
-    setAskOpen(true);
-  };
-
-  const submit = async (value: string) => {
-    setStatus("checking");
+  const openChat = async (row: Row) => {
+    setChat({ row, messages: null });
     try {
-      const token = await unlockWithPin(value);
-      setStatus("success");
-      window.setTimeout(() => {
-        setAskOpen(false);
-        void load(token);
-      }, 900);
+      const { data } = await api.get<{ messages: Message[] }>(`/admin/users/${userId}/conversations/${row.id}/messages`, {
+        headers: { "X-Admin-Unlock": token },
+      });
+      setChat({ row, messages: data.messages });
     } catch (err) {
-      setPinMessage(apiErrorMessage(err, "비밀번호가 올바르지 않습니다."));
-      setStatus("error");
-      setPin("");
+      setChat(null);
+      setError(apiErrorMessage(err, "대화 내용을 불러오지 못했습니다."));
     }
   };
 
-  const rows = data ? (data[tab] as Row[] | undefined) ?? [] : [];
+  const rows = data ? ((data[tab] as Row[] | undefined) ?? []) : [];
+  const total = data?.counts[tab] ?? 0;
+
+  const render = (r: Row) => {
+    switch (tab) {
+      case "rooms":
+        return (
+          <Item key={String(r.id)} title={String(r.title)} to={roomTo(r, "code", "id")} meta={fmtDate(r.createdAt)}>
+            <Field label="방 코드" value={r.code as string} />
+            <Field label="주소" value={r.address as string} />
+            <Field label="종류" value={r.type as string} />
+            <Field label="월세 / 보증금" value={`${won(r.rentPrice)} / ${won(r.deposit)}`} />
+            <Field label="모집 상태" value={ROOM_STATUS[String(r.availabilityStatus)] ?? String(r.availabilityStatus)} />
+            <Field label="사진" value={`${r.images ?? 0}장`} />
+            <Field label="확인 매물" value={r.verified ? "예" : "아니오"} />
+            <Field label="사진 중복 의심" value={r.duplicateSuspect ? "예" : "아니오"} />
+          </Item>
+        );
+      case "applications":
+      case "receivedApplications":
+        return (
+          <Item
+            key={String(r.id)}
+            title={`${r.roomTitle}${r.applicantNickname ? ` · ${r.applicantNickname}` : ""}`}
+            to={roomTo(r)}
+            meta={`${STATUS[String(r.status)] ?? r.status} · ${fmtDate(r.createdAt)}`}
+          >
+            {r.applicantNickname && <Field label="신청자" value={r.applicantNickname as string} />}
+            <Field label="상태" value={STATUS[String(r.status)] ?? String(r.status)} />
+            <Field label="입주 희망일" value={r.moveInDate as string} />
+            <Field label="신청 메시지" value={r.message as string} />
+            <Field label="호스트 메모" value={r.hostNote as string} />
+            <Field label="마지막 변경" value={r.updatedAt ? fmtDate(r.updatedAt) : null} />
+          </Item>
+        );
+      case "conversations":
+        return (
+          <Box key={String(r.id)} sx={{ py: 1, borderBottom: 1, borderColor: "divider" }}>
+            <Stack direction="row" justifyContent="space-between" spacing={1} alignItems="center">
+              <Box sx={{ minWidth: 0 }}>
+                <Typography variant="body2" fontWeight={700} noWrap>
+                  {String(r.roomTitle)}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" component="div" noWrap>
+                  {r.support ? `운영진 ${String(r.hostNickname)}` : `게스트 ${String(r.guestNickname)} · 호스트 ${String(r.hostNickname)}`} · 메시지 {String(r.totalMessages)}개 (이 회원{" "}
+                  {String(r.sentByUser)}개) · 마지막 {fmtDate(r.lastMessageAt)}
+                </Typography>
+                {r.lastMessagePreview && (
+                  <Typography variant="caption" color="text.secondary" component="div" noWrap>
+                    “{String(r.lastMessagePreview)}”
+                  </Typography>
+                )}
+              </Box>
+              <Stack direction="row" spacing={0.75} sx={{ flexShrink: 0 }}>
+                <Button size="small" variant="outlined" onClick={() => openChat(r)}>
+                  대화 보기
+                </Button>
+                <Button size="small" variant="contained" component={RouterLink} to={`/messages/${r.id}`}>
+                  대화방으로 이동
+                </Button>
+              </Stack>
+            </Stack>
+          </Box>
+        );
+      case "reviews":
+        return (
+          <Item key={String(r.id)} title={`${r.roomTitle} · ★${r.rating}`} to={roomTo(r)} meta={fmtDate(r.createdAt)}>
+            <Field label="내용" value={r.content as string} />
+          </Item>
+        );
+      case "favorites":
+        return (
+          <Item key={String(r.id)} title={String(r.roomTitle)} to={roomTo(r)} meta={fmtDate(r.likedAt)}>
+            <Field label="주소" value={r.address as string} />
+            <Field label="월세" value={won(r.rentPrice)} />
+          </Item>
+        );
+      case "inquiries":
+        return (
+          <Item key={String(r.id)} title={`[${r.category ?? "문의"}] ${r.title}`} meta={`${r.answeredAt ? "답변 완료" : "답변 대기"} · ${fmtDate(r.createdAt)}`}>
+            <Field label="문의 내용" value={r.content as string} />
+            <Field label="답변" value={(r.answer as string) || "아직 답변 없음"} />
+            <Field label="답변 일시" value={r.answeredAt ? fmtDate(r.answeredAt) : null} />
+          </Item>
+        );
+      case "bans":
+        return (
+          <Item key={String(r.id)} title={String(r.reason ?? "정지")} meta={`${r.active ? "진행 중" : "종료"} · ${fmtDate(r.bannedAt)}`}>
+            <Field label="사유" value={r.reason as string} />
+            <Field label="메모" value={r.memo as string} />
+            <Field label="기간" value={`${fmtDate(r.bannedAt)} ~ ${r.endDate ? fmtDate(r.endDate) : "영구"}`} />
+          </Item>
+        );
+      default:
+        return null;
+    }
+  };
 
   return (
     <Box>
       <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>
-        활동 내역
+        활동 내역 {data && <Typography component="span" variant="caption" color="text.secondary">· 보낸 메시지 {data.counts.messages ?? 0}개</Typography>}
       </Typography>
-      {!data ? (
-        <Stack direction="row" spacing={1.5} alignItems="center">
-          <Button variant="outlined" startIcon={loading ? <CircularProgress size={16} /> : <LockOpenRoundedIcon />} onClick={open} disabled={loading}>
-            활동 내역 보기
-          </Button>
-          <Typography variant="caption" color="text.secondary">
-            관리자 비밀번호(숫자 4자리)가 필요합니다. 한 번 입력하면 12시간 동안 기억합니다.
-          </Typography>
-        </Stack>
-      ) : (
+      {!data && loading && <CircularProgress size={22} />}
+      {data && (
         <>
           <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ minHeight: 40, "& .MuiTab-root": { minHeight: 40, py: 0.5 } }}>
             {TABS.map((t) => (
@@ -171,18 +260,25 @@ export default function UserActivitySection({ userId }: { userId: number }) {
               />
             ))}
           </Tabs>
-          <Box sx={{ mt: 1, maxHeight: 320, overflowY: "auto", bgcolor: "#fff", borderRadius: 2, border: 1, borderColor: "divider", px: 1.5 }}>
+          <Box sx={{ mt: 1, maxHeight: 480, overflowY: "auto", bgcolor: "#fff", borderRadius: 2, border: 1, borderColor: "divider", px: 1.5 }}>
             {rows.length === 0 ? (
               <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
                 내역이 없습니다.
               </Typography>
             ) : (
-              rows.map((r) => renderRow(tab, r))
+              rows.map(render)
             )}
           </Box>
-          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
-            보낸 메시지 {data.counts.messages ?? 0}개 · 각 목록은 최근 50건까지. 대화 내용 자체는 보여 주지 않습니다.
-          </Typography>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.75 }}>
+            <Typography variant="caption" color="text.secondary">
+              {rows.length}/{total}건 표시 · 항목을 누르면 전체 내용이 펼쳐집니다.
+            </Typography>
+            {total > rows.length && (
+              <Button size="small" onClick={() => load(2000)} disabled={loading}>
+                {loading ? "불러오는 중..." : "전체 보기"}
+              </Button>
+            )}
+          </Stack>
         </>
       )}
       {error && (
@@ -191,25 +287,49 @@ export default function UserActivitySection({ userId }: { userId: number }) {
         </Alert>
       )}
 
-      <Dialog open={askOpen} onClose={() => status !== "checking" && setAskOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle fontWeight={800}>관리자 비밀번호 확인</DialogTitle>
-        <DialogContent>
-          <PinInput
-            value={pin}
-            onChange={(v) => {
-              setPin(v);
-              if (status === "error") setStatus("idle");
-            }}
-            onComplete={submit}
-            status={status}
-            label="권한 변경 비밀번호"
-            message={pinMessage ?? "맞으면 12시간 동안 다시 묻지 않습니다."}
-          />
+      <Dialog open={Boolean(chat)} onClose={() => setChat(null)} maxWidth="sm" fullWidth scroll="paper">
+        <DialogTitle fontWeight={800}>
+          {chat ? String(chat.row.roomTitle) : ""}
+          <Typography variant="caption" color="text.secondary" component="div">
+            게스트 {chat ? String(chat.row.guestNickname) : ""} · 호스트 {chat ? String(chat.row.hostNickname) : ""} · 파란 말풍선이 이 회원
+          </Typography>
+        </DialogTitle>
+        <DialogContent dividers sx={{ bgcolor: "#f6f8fc" }}>
+          {!chat?.messages ? (
+            <CircularProgress size={22} />
+          ) : chat.messages.length === 0 ? (
+            <Typography color="text.secondary">메시지가 없습니다.</Typography>
+          ) : (
+            <Stack spacing={1}>
+              {chat.messages.map((m) => (
+                <Box key={m.id} sx={{ alignSelf: m.byUser ? "flex-end" : "flex-start", maxWidth: "80%" }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", textAlign: m.byUser ? "right" : "left" }}>
+                    {m.sender} · {fmtDate(m.createdAt)}
+                    {m.readAt ? " · 읽음" : ""}
+                  </Typography>
+                  <Box
+                    sx={{
+                      px: 1.5,
+                      py: 1,
+                      borderRadius: 2,
+                      bgcolor: m.byUser ? "#0c51ff" : "#fff",
+                      color: m.byUser ? "#fff" : "text.primary",
+                      border: m.byUser ? 0 : 1,
+                      borderColor: "divider",
+                      whiteSpace: "pre-line",
+                      wordBreak: "break-word",
+                      fontSize: 14,
+                    }}
+                  >
+                    {m.content}
+                  </Box>
+                </Box>
+              ))}
+            </Stack>
+          )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setAskOpen(false)} disabled={status === "checking" || status === "success"}>
-            취소
-          </Button>
+          <Button onClick={() => setChat(null)}>닫기</Button>
         </DialogActions>
       </Dialog>
     </Box>
