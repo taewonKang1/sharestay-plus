@@ -28,6 +28,7 @@ public class AccountService {
     private final com.example.sharestay.loginlog.LoginRecordRepository loginRecordRepository;
     private final com.example.sharestay.loginlog.AccessRecordRepository accessRecordRepository;
     private final com.example.sharestay.push.PushSubscriptionRepository pushSubscriptionRepository;
+    private final com.example.sharestay.roommate.RoommatePostRepository roommatePostRepository;
     private final PasswordEncoder passwordEncoder;
     private final ConversationRepository conversationRepository;
     private final ChatMessageRepository messageRepository;
@@ -83,6 +84,7 @@ public class AccountService {
         loginRecordRepository.deleteByUserId(me.getId());
         accessRecordRepository.deleteByUserId(me.getId());
         pushSubscriptionRepository.deleteByUserId(me.getId());
+        for (var post : roommatePostRepository.findByAuthorId(me.getId())) post.setStatus(com.example.sharestay.roommate.RoommatePost.DELETED);
 
         String photo = me.getProfileImageUrl();
         me.setUsername("deleted-" + me.getId() + WITHDRAWN_DOMAIN);

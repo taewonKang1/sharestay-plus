@@ -268,7 +268,7 @@ export default function Messages() {
                         secondary={
                           <>
                             <Typography component="span" variant="caption" color="primary" display="block" noWrap>
-                              {c.support ? (c.iAmHost ? `${c.guestNickname}님 · ` : "") : c.iAmHost ? "내 방 문의 · " : ""}
+                              {c.support ? (c.iAmHost ? `${c.guestNickname}님 · ` : "") : c.postCode ? "" : c.iAmHost ? "내 방 문의 · " : ""}
                               {c.roomTitle}
                             </Typography>
                             <Typography component="span" variant="body2" color="text.secondary" display="block" noWrap>
@@ -316,10 +316,17 @@ export default function Messages() {
                               : "운영진 1:1 대화"
                             : watching
                             ? `관리자 보기 · ${active.roomTitle}`
+                            : active.postCode
+                            ? active.roomTitle
                             : `${active.iAmHost ? "내 방에 온 문의" : "호스트와의 대화"} · ${active.roomTitle}`}
                         </Typography>
                       )}
                     </Box>
+                    {active && !active.roomId && active.postCode && (
+                      <Button size="small" component={RouterLink} to={`/roommates/${active.postCode}`}>
+                        글 보기
+                      </Button>
+                    )}
                     {active && active.roomId && (
                       <Button
                         size="small"

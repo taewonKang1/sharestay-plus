@@ -36,7 +36,7 @@ public final class CommunityDtos {
                                        String lastMessagePreview, LocalDateTime lastMessageAt,
                                        long unreadCount, LocalDateTime createdAt,
                                        String counterpartProfileImageUrl, String roomCode,
-                                       boolean support, boolean participant) {
+                                       boolean support, boolean participant, String postCode) {
     }
 
     public record MessageResponse(Long id, Long conversationId, Long senderId, String senderNickname,

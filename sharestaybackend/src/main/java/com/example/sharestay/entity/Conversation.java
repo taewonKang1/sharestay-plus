@@ -33,6 +33,11 @@ public class Conversation {
     /** 운영진(관리자)이 회원에게 직접 연 대화 */
     private Boolean support;
 
+    /** 룸메이트 구해요 글에서 시작한 대화 (방 없음) */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "post_id")
+    private com.example.sharestay.roommate.RoommatePost post;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "guest_id", nullable = false)
     private User guest;

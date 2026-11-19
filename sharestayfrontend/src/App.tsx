@@ -28,6 +28,9 @@ const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 const Terms = lazy(() => import("./pages/Terms"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const LifestyleSetup = lazy(() => import("./pages/LifestyleSetup"));
+const Roommates = lazy(() => import("./pages/Roommates"));
+const RoommatePostDetail = lazy(() => import("./pages/RoommatePostDetail"));
+const RoommatePostForm = lazy(() => import("./pages/RoommatePostForm"));
 const LoginSuccess = lazy(() => import("./pages/LoginSuccess"));
 import ProtectedRoute from "./routes/ProtectedRoute";
 const RoomMap = lazy(() => import("./pages/RoomMap"));
@@ -120,6 +123,24 @@ function App() {
                 }
               />
               <Route path="/safety-map" element={<SafetyRegions />} />
+              <Route path="/roommates" element={<Roommates />} />
+              <Route
+                path="/roommates/new"
+                element={
+                  <ProtectedRoute>
+                    <RoommatePostForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/roommates/:code/edit"
+                element={
+                  <ProtectedRoute>
+                    <RoommatePostForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/roommates/:code" element={<RoommatePostDetail />} />
               <Route
                 path="/list-room"
                 element={

@@ -44,6 +44,8 @@ export interface Conversation {
   support?: boolean;
   /** false면 관리자가 남의 대화를 보는 중 */
   participant?: boolean;
+  /** 룸메이트 구해요 글에서 시작한 대화의 글 코드 */
+  postCode?: string | null;
 }
 
 export interface ChatMessage {

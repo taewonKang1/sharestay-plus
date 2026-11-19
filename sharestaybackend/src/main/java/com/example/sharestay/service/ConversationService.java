@@ -128,6 +128,25 @@ public class ConversationService {
         return c.getGuest().getId().equals(me.getId()) || c.getHostUser().getId().equals(me.getId());
     }
 
+    /** 룸메이트 구해요 글 작성자에게 대화 시작 (이미 있으면 기존 대화) */
+    @Transactional
+    public ConversationResponse openForPost(com.example.sharestay.roommate.RoommatePost post, String firstMessage) {
+        User me = currentUser.require();
+        User author = post.getAuthor();
+        if (author.getId().equals(me.getId())) throw new IllegalArgumentException("본인 글에는 연락할 수 없습니다.");
+        Conversation c = conversationRepository.findFirstByPostIdAndGuestId(post.getId(), me.getId())
+                .orElseGet(() -> {
+                    Conversation n = new Conversation();
+                    n.setPost(post);
+                    n.setGuest(me);
+                    n.setHostUser(author);
+                    return conversationRepository.save(n);
+                });
+        String content = CurrentUserService.clean(firstMessage, 1000, "메시지", false);
+        if (content != null && !content.isBlank()) append(c, me, content);
+        return toResponse(c, me);
+    }
+
     /** 관리자: 회원과의 운영진 1:1 대화를 찾거나 만든다 */
     @Transactional
     public ConversationResponse openSupport(Long userId, String firstMessage) {
@@ -155,7 +174,10 @@ public class ConversationService {
         User other = iAmHost ? c.getGuest() : c.getHostUser();
         long unread = participant ? messageRepository.countUnread(c.getId(), me.getId()) : 0;
         Room room = c.getRoom();
-        String title = room != null ? room.getTitle() : "운영진 1:1 대화";
+        var post = c.getPost();
+        String title = room != null ? room.getTitle()
+                : post != null ? "룸메이트 찾기 · " + post.getTitle()
+                : "운영진 1:1 대화";
         String counterpart;
         if (!participant) counterpart = c.getGuest().getNickname() + " ↔ " + c.getHostUser().getNickname();
         else if (c.isSupportThread() && !iAmHost) counterpart = "ShareStay+ 운영진";
@@ -165,7 +187,7 @@ public class ConversationService {
                 c.getHostUser().getId(), c.getHostUser().getNickname(),
                 counterpart, iAmHost, c.getLastMessagePreview(), c.getLastMessageAt(),
                 unread, c.getCreatedAt(), other.getProfileImageUrl(), room != null ? room.getCode() : null,
-                c.isSupportThread(), participant);
+                c.isSupportThread(), participant, post != null ? post.getCode() : null);
     }
 
     private static MessageResponse toMessage(ChatMessage m, User me) {
