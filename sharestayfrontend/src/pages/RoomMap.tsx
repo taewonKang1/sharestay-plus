@@ -19,6 +19,7 @@ import fallbackImageSrc from "../img/no_img.jpg";
 import { fetchFavoriteRooms, toggleFavoriteRoom } from "../lib/favorites";
 import FavoriteButton from "../components/FavoriteButton";
 import { roomPath } from "../types/room";
+import DummyBadge from "../components/DummyBadge";
 
 
 const fallbackImage = fallbackImageSrc;
@@ -679,6 +680,7 @@ const RoomMap: React.FC = () => {
 
             <Typography variant="h5" fontWeight={700}>
               {room.title}
+              <DummyBadge />
             </Typography>
             <Typography variant="h6" color="primary">
               {room.rentPrice.toLocaleString()}원/월
@@ -760,7 +762,7 @@ const RoomMap: React.FC = () => {
         sx={{
           display: "flex",
           flexDirection: "row",
-          height: "calc(100vh - 65px)", // 전체 화면 높이에서 헤더 높이(약 65px)를 뺌
+          height: "calc(100vh - 93px)", // 헤더(약 65px)와 더미 데이터 안내 띠(약 28px)를 뺌
         }}
       >
         {/* 왼쪽 패널 */}

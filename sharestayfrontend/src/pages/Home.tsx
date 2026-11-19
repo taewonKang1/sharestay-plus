@@ -31,6 +31,7 @@ import SiteFooter from "../components/SiteFooter";
 import HomeSafetySection from "../components/Safety/HomeSafetySection";
 import type { RoomApiResponse, RoomSummary } from "../types/room";
 import { mapRoomFromApi } from "../types/room";
+import DummyBadge from "../components/DummyBadge";
 
 const heroBackground =
   "https://firebasestorage.googleapis.com/v0/b/sharestay-4d2c6.firebasestorage.app/o/rooms%2Fnew-york-7577186_1280.jpg?alt=media&token=e16af7f6-5c8c-4045-bad7-681e46617c8c";
@@ -626,6 +627,7 @@ export default function Home() {
                           </Stack>
                           <Typography variant="h6" fontWeight={700}>
                             {room.title}
+                            <DummyBadge />
                           </Typography>
                           {room.address && (
                             <Typography variant="body2" color="text.secondary">

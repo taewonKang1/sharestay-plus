@@ -45,6 +45,7 @@ import PersonIcon from "@mui/icons-material/PersonOutline";
 
 
 import Grid from "@mui/material/Unstable_Grid2";
+import DummyBadge from "../components/DummyBadge";
 
 const fallbackImage = fallbackImageSrc;
 const lifestyleOptionSet = new Set([
@@ -515,6 +516,7 @@ const isLiked = room
                     <Typography variant="h4" fontWeight={800}>
                       {room.title}
                     </Typography>
+                    <DummyBadge size="medium" />
                     <Chip
                       label={getRoomTypeLabel(room.type)}
                       color="primary"
@@ -780,7 +782,7 @@ const isLiked = room
             <Grid xs={12} md={4}
               sx={{
                 position: { md: "sticky" }, // md 이상에서만 sticky 적용
-                top: { md: 96 },            // 화면 상단에서 96px 아래에 붙도록
+                top: { md: 124 },           // 헤더와 더미 데이터 안내 띠 아래에 붙도록
                 alignSelf: "flex-start",    // 위쪽에 붙게 (세로 가운데 방지)
               }}>
               

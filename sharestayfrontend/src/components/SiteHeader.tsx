@@ -27,6 +27,7 @@ import BookmarkBorderIcon from "@mui/icons-material/BookmarkBorder";
 import { SAVED_SEARCH_EVENT, savedSearchSummary } from "../lib/savedSearch";
 import { useAuth } from "../auth/useAuth";
 import type { Roles } from "../auth/types";
+import { DummyBanner } from "./DummyBadge";
 
 const navLinks: { label: string; href: string; requireRoles?: Roles[] }[] = [
   { label: "방찾기", href: "/rooms" },
@@ -124,6 +125,7 @@ export default function SiteHeader(_: Props) {
           boxShadow: "0px 2px 4px rgba(0,0,0,0.08)",
         }}
       >
+        <DummyBanner />
         <Toolbar sx={{ display: "flex", justifyContent: "space-between" }}>
           <Box sx={{ flex: "0 0 auto", minWidth: { xs: 0, md: 160 } }}>
             <Typography
@@ -330,6 +332,7 @@ export default function SiteHeader(_: Props) {
           )}
         </Box>
       </Drawer>
+      <Box aria-hidden sx={{ visibility: "hidden" }}><DummyBanner /></Box>
       <Toolbar />
     </>
   );

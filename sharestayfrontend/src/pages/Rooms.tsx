@@ -52,6 +52,7 @@ import fallbackImageSrc from "../img/no_img.jpg";
 // ✅ 1) Grid는 따로 디폴트 import
 import Grid from "@mui/material/Unstable_Grid2";
 import { roomPath } from "../types/room";
+import DummyBadge from "../components/DummyBadge";
 // 칩 심는 거 해야함
 
 const filterFacilities = [
@@ -1177,6 +1178,7 @@ export default function Rooms() {
 
                             <Typography variant="h6" fontWeight={700}>
                               {room.title}
+                              <DummyBadge />
                             </Typography>
 
                             <Stack direction="row" spacing={1} alignItems="center">

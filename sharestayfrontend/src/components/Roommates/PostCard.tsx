@@ -5,6 +5,7 @@ import UserAvatar from "../UserAvatar";
 import { compatibilityColor, type Compatibility } from "../../lib/compatibility";
 import { budgetLabel, GENDER_LABEL, KIND_LABEL, type RoommatePost } from "../../lib/roommates";
 import { formatRelative } from "../../lib/community";
+import DummyBadge from "../DummyBadge";
 
 export default function PostCard({ post, compat }: { post: RoommatePost; compat: Compatibility | null }) {
   return (
@@ -22,7 +23,7 @@ export default function PostCard({ post, compat }: { post: RoommatePost; compat:
               />
             )}
           </Stack>
-          <Typography fontWeight={800} sx={{ lineHeight: 1.35 }}>{post.title}</Typography>
+          <Typography fontWeight={800} sx={{ lineHeight: 1.35 }}>{post.title}<DummyBadge /></Typography>
           <Typography variant="body2" color="text.secondary" sx={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
             {post.intro}
           </Typography>

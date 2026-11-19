@@ -17,6 +17,7 @@ import {
   budgetLabel, contactRoommatePost, fetchRoommatePost, GENDER_LABEL, KIND_HINT, KIND_LABEL, setRoommatePostStatus,
   type RoommatePost,
 } from "../lib/roommates";
+import DummyBadge from "../components/DummyBadge";
 
 export default function RoommatePostDetail() {
   const { code = "" } = useParams();
@@ -92,7 +93,7 @@ export default function RoommatePostDetail() {
                 )}
               </Stack>
               <Box>
-                <Typography variant="h5" fontWeight={800}>{post.title}</Typography>
+                <Typography variant="h5" fontWeight={800}>{post.title}<DummyBadge /></Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{KIND_HINT[post.kind]}</Typography>
               </Box>
               <Stack direction="row" spacing={1.5} alignItems="center">
