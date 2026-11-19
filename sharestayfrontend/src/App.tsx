@@ -31,6 +31,7 @@ const LifestyleSetup = lazy(() => import("./pages/LifestyleSetup"));
 const Roommates = lazy(() => import("./pages/Roommates"));
 const RoommatePostDetail = lazy(() => import("./pages/RoommatePostDetail"));
 const RoommatePostForm = lazy(() => import("./pages/RoommatePostForm"));
+const MoveIn = lazy(() => import("./pages/MoveIn"));
 const LoginSuccess = lazy(() => import("./pages/LoginSuccess"));
 import ProtectedRoute from "./routes/ProtectedRoute";
 const RoomMap = lazy(() => import("./pages/RoomMap"));
@@ -141,6 +142,14 @@ function App() {
                 }
               />
               <Route path="/roommates/:code" element={<RoommatePostDetail />} />
+              <Route
+                path="/move-in/:applicationId"
+                element={
+                  <ProtectedRoute>
+                    <MoveIn />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/list-room"
                 element={

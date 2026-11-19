@@ -155,9 +155,14 @@ export function MyApplicationsSection() {
                 </Box>
               )}
               {app.status === "ACCEPTED" && (
-                <Typography variant="body2" color="success.main">
-                  입주가 수락되었습니다. 입주 후 방 상세 페이지에서 후기를 남길 수 있어요.
-                </Typography>
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
+                  <Button size="small" variant="contained" component={RouterLink} to={`/move-in/${app.id}`}>
+                    입주 준비하기
+                  </Button>
+                  <Typography variant="body2" color="success.main">
+                    입주가 수락되었습니다. 입주 후 방 상세 페이지에서 후기를 남길 수 있어요.
+                  </Typography>
+                </Stack>
               )}
             </Stack>
           ))}
@@ -266,6 +271,11 @@ export function ReceivedApplicationsSection() {
                       거절
                     </Button>
                   </>
+                )}
+                {app.status === "ACCEPTED" && (
+                  <Button size="small" variant="contained" component={RouterLink} to={`/move-in/${app.id}`}>
+                    입주 준비
+                  </Button>
                 )}
                 <Button size="small" component={RouterLink} to={roomPath({ code: app.roomCode, roomId: app.roomId })}>
                   방 보기
