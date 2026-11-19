@@ -1,5 +1,6 @@
 // src/pages/Messages.tsx
 // 방 문의 1:1 메시지함 (게스트 ↔ 호스트)
+import NotificationSettings from "../components/NotificationSettings";
 import { startVisiblePolling } from "../lib/visiblePolling";
 import {
   Alert,
@@ -192,6 +193,9 @@ export default function Messages() {
         <Typography color="text.secondary" sx={{ mb: 3 }}>
           방 문의와 룸메이트 대화를 한곳에서 확인하세요.
         </Typography>
+        <Box sx={{ mb: 2 }}>
+          <NotificationSettings compact />
+        </Box>
 
         <Paper
           sx={{

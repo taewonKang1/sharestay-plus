@@ -1,0 +1,22 @@
+{
+  "name": "ShareStay+ 룸쉐어·룸메이트",
+  "short_name": "ShareStay+",
+  "description": "위치, 가격, 생활 패턴으로 나에게 맞는 방과 룸메이트를 찾는 룸쉐어 플랫폼",
+  "id": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f6fb",
+  "theme_color": "#0c51ff",
+  "lang": "ko",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "방 찾기", "url": "/rooms" },
+    { "name": "메시지", "url": "/messages" },
+    { "name": "룸메이트 찾기", "url": "/roommates" }
+  ]
+}

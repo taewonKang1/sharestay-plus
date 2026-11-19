@@ -237,6 +237,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/inquiries").permitAll()
                         // 🔹 비회원 방문 표시 (관리자 '접속 중'용)
                         .requestMatchers(HttpMethod.GET, "/api/presence/visit").permitAll()
+                        // 🔹 푸시 알림 공개 키
+                        .requestMatchers(HttpMethod.GET, "/api/push/public-key").permitAll()
                         // 🔹 비밀번호 재설정 (메일 링크)
                         .requestMatchers(HttpMethod.GET, "/api/password-reset/status").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/password-reset/request", "/api/password-reset/confirm").permitAll()

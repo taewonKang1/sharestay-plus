@@ -62,6 +62,12 @@ dependencies {
 
     // Firebase Admin SDK
     implementation 'com.google.firebase:firebase-admin:9.2.0'
+
+    // 웹 푸시 알림 (VAPID)
+    implementation('nl.martijndwars:web-push:5.1.1') {
+        exclude group: 'org.bouncycastle', module: 'bcprov-jdk15on'
+    }
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.78.1'
     // 버전은 대략 이 정도면 충분, 최신 쓰고 싶으면 나중에 올려도 됨
 }
 

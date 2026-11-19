@@ -26,6 +26,7 @@ public class ConversationService {
     private final RoomRepository roomRepository;
     private final CurrentUserService currentUser;
     private final com.example.sharestay.repository.UserRepository userRepository;
+    private final com.example.sharestay.push.Notifier notifier;
 
     /** 게스트가 방 호스트에게 문의 시작 (이미 있으면 기존 대화 반환) */
     @Transactional
@@ -103,6 +104,14 @@ public class ConversationService {
         messageRepository.save(m);
         c.setLastMessageAt(m.getCreatedAt());
         c.setLastMessagePreview(content.length() > 100 ? content.substring(0, 100) + "…" : content);
+        // 상대방(들)에게 푸시 알림
+        boolean staff = "ADMIN".equalsIgnoreCase(sender.getRole()) && (c.isSupportThread() || !isParticipant(c, sender));
+        String title = staff ? "ShareStay+ 운영진" : (sender.getNickname() == null ? "새 메시지" : sender.getNickname());
+        for (User u : new User[]{c.getGuest(), c.getHostUser()}) {
+            if (u != null && !u.getId().equals(sender.getId())) {
+                notifier.notifyUser(u.getId(), title, content, "/messages/" + c.getId(), "conv-" + c.getId());
+            }
+        }
         return m;
     }
 

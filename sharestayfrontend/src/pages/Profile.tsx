@@ -1,4 +1,5 @@
 // src/pages/Profile.tsx
+import NotificationSettings from "../components/NotificationSettings";
 import Grid from "@mui/material/Unstable_Grid2";
 import {
   Box,
@@ -294,14 +295,14 @@ export default function Profile() {
         { key: "rooms" as const, label: "내 방 관리", icon: <HomeWork /> },
         { key: "roommate" as const, label: "룸메이트 신청", icon: <Group /> },
         { key: "saved" as const, label: "저장한 검색", icon: <BookmarkBorder /> },
-        { key: "security" as const, label: "보안 설정", icon: <SecurityOutlined /> },
+        { key: "security" as const, label: "알림 · 보안 설정", icon: <SecurityOutlined /> },
       ]
     : [
         { key: "profile" as const, label: "프로필 관리", icon: <PersonOutline /> },
         { key: "favorites" as const, label: "찜한 방", icon: <FavoriteBorder /> },
         { key: "saved" as const, label: "저장한 검색", icon: <BookmarkBorder /> },
         { key: "reservations" as const, label: "신청 내역", icon: <CalendarToday /> },
-        { key: "security" as const, label: "보안 설정", icon: <SecurityOutlined /> },
+        { key: "security" as const, label: "알림 · 보안 설정", icon: <SecurityOutlined /> },
       ];
 
   if (!user) {
@@ -641,7 +642,12 @@ export default function Profile() {
               </Card>
             )}
 
-            {activeSection === "security" && <SecuritySection />}
+            {activeSection === "security" && (
+              <Stack spacing={3}>
+                <NotificationSettings />
+                <SecuritySection />
+              </Stack>
+            )}
             {activeSection === "saved" && <SavedSearchSection />}
             {activeSection === "reservations" && !isHostView && (
               <MyApplicationsSection />

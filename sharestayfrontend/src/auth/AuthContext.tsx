@@ -1,4 +1,5 @@
 // src/auth/AuthContext.tsx
+import { resyncPush } from "../lib/push";
 import React, { createContext, useEffect, useMemo, useState } from "react";
 import {
   api,
@@ -103,6 +104,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const mapped = mapUser(data);
     setUser(mapped);
+    // 이 기기의 알림 구독을 지금 로그인한 계정으로 다시 연결
+    void resyncPush();
 
     return mapped;
   };

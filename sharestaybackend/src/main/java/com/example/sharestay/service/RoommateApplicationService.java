@@ -26,6 +26,7 @@ public class RoommateApplicationService {
     private final RoommateApplicationRepository applicationRepository;
     private final RoomRepository roomRepository;
     private final CurrentUserService currentUser;
+    private final com.example.sharestay.push.Notifier notifier;
 
     static User ownerOf(Room room) {
         return room.getHost() != null ? room.getHost().getUser() : null;
@@ -51,7 +52,12 @@ public class RoommateApplicationService {
         app.setMessage(CurrentUserService.clean(req.message(), 1000, "자기소개 및 신청 메시지", true));
         app.setMoveInDate(CurrentUserService.clean(req.moveInDate(), 100, "희망 입주 시기", false));
         app.setStatus(PENDING);
-        return toResponse(applicationRepository.save(app));
+        RoommateApplication saved = applicationRepository.save(app);
+        if (owner != null) {
+            notifier.notifyUser(owner.getId(), "새 룸메이트 지원",
+                    me.getNickname() + "님이 '" + room.getTitle() + "'에 지원했어요.", "/profile?section=roommate", "app-" + saved.getId());
+        }
+        return toResponse(saved);
     }
 
     @Transactional(readOnly = true)
@@ -99,6 +105,16 @@ public class RoommateApplicationService {
             default -> throw new IllegalArgumentException("변경할 수 없는 상태입니다.");
         }
         app.setStatus(target);
+        String roomTitle = app.getRoom().getTitle();
+        switch (target) {
+            case ACCEPTED -> notifier.notifyUser(app.getApplicant().getId(), "지원이 수락됐어요 🎉",
+                    "'" + roomTitle + "' 호스트가 지원을 수락했어요. 입주 준비를 시작하세요.", "/move-in/" + app.getId(), "app-" + app.getId());
+            case REJECTED -> notifier.notifyUser(app.getApplicant().getId(), "지원 결과 안내",
+                    "'" + roomTitle + "' 지원이 이번에는 어렵다는 답을 받았어요.", "/profile?section=reservations", "app-" + app.getId());
+            case CANCELLED -> { if (owner != null) notifier.notifyUser(owner.getId(), "지원 취소",
+                    app.getApplicant().getNickname() + "님이 '" + roomTitle + "' 지원을 취소했어요.", "/profile?section=roommate", "app-" + app.getId()); }
+            default -> { }
+        }
         return toResponse(app);
     }
 
