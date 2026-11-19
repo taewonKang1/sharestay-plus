@@ -9,6 +9,7 @@ import {
   Typography,
   Divider
 } from "@mui/material";
+import { stationLabel } from "../lib/geo";
 import { useEffect, useMemo, useState } from "react";
 import { Link as RouterLink, useParams } from "react-router-dom";
 import SiteFooter from "../components/SiteFooter";
@@ -814,6 +815,38 @@ const isLiked = room
                         {formatMoney(room.deposit ?? 0)}
                       </Typography>
                     </Stack>
+                    {(room.maintenanceIncluded != null || room.maintenanceFee != null) && (
+                      <Stack direction="row" justifyContent="space-between" sx={{ mt: 0.5 }}>
+                        <Typography variant="body2" color="text.secondary">
+                          관리비
+                        </Typography>
+                        <Typography variant="body2" fontWeight={600}>
+                          {room.maintenanceIncluded === true
+                            ? "월세에 포함"
+                            : room.maintenanceFee != null
+                            ? `${formatMoney(room.maintenanceFee)} (별도)`
+                            : "별도"}
+                        </Typography>
+                      </Stack>
+                    )}
+                    <Stack direction="row" justifyContent="space-between" sx={{ mt: 0.5 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        최소 거주
+                      </Typography>
+                      <Typography variant="body2" fontWeight={600}>
+                        {room.minStayMonths ? `${room.minStayMonths}개월 이상` : "제한 없음"}
+                      </Typography>
+                    </Stack>
+                    {stationLabel(room.nearestStation, room.stationDistanceM) && (
+                      <Stack direction="row" justifyContent="space-between" sx={{ mt: 0.5 }}>
+                        <Typography variant="body2" color="text.secondary">
+                          가까운 역
+                        </Typography>
+                        <Typography variant="body2" fontWeight={600} textAlign="right">
+                          🚇 {stationLabel(room.nearestStation, room.stationDistanceM)}
+                        </Typography>
+                      </Stack>
+                    )}
                   </Box>
 
                   {/* 룸메이트 조건 요약 (있을 때만, 한 줄로) */}

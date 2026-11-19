@@ -44,4 +44,11 @@ public class RoomDetailResponse {
     private boolean hostVerified;
     private boolean duplicatePhotoSuspect;
     private String code;
+
+    /** 관리비·최소 거주·가까운 역 */
+    private Integer maintenanceFee;
+    private Boolean maintenanceIncluded;
+    private Integer minStayMonths;
+    private String nearestStation;
+    private Integer stationDistanceM;
 }

@@ -52,3 +52,40 @@ export function preferFullAddress(typed: string, info: AddressInfo | null): stri
   const hasRegion = sigungu ? typed.replace(/\s/g, "").includes(sigungu) : true;
   return hasRegion ? typed : info.fullAddress;
 }
+
+export type NearestStation = { name: string; distanceM: number };
+
+/** 좌표에서 가장 가까운 지하철역 (반경 3km 안, 카카오 지도 '지하철역' 분류). 없으면 null */
+export async function nearestStation(lat: number, lng: number): Promise<NearestStation | null> {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return null;
+  if (!(await loadKakaoMaps()) || !services()) return null;
+  return new Promise((resolve) => {
+    const kakao = (window as any).kakao;
+    try {
+      new (services().Places)().categorySearch(
+        "SW8",
+        (result: any[], status: string) => {
+          if (status !== services().Status.OK || !result?.length) return resolve(null);
+          const r = [...result].sort((a, b) => Number(a.distance) - Number(b.distance))[0];
+          // "강남역 2호선" → "강남역 (2호선)"
+          const name = String(r.place_name ?? "").replace(/^(.+역)\s+(.+)$/, "$1 ($2)");
+          resolve({ name, distanceM: Math.round(Number(r.distance)) });
+        },
+        { location: new kakao.maps.LatLng(lat, lng), radius: 3000, sort: services().SortBy.DISTANCE }
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/** 직선거리 → 도보 시간 (길 돌아가는 것을 감안해 분당 약 67m) */
+export const walkMinutes = (distanceM?: number | null) =>
+  distanceM == null ? null : Math.max(1, Math.ceil(distanceM / 67));
+
+/** "강남역 (2호선) · 도보 약 7분" */
+export const stationLabel = (name?: string | null, distanceM?: number | null) => {
+  if (!name || name === "-") return null;
+  const m = walkMinutes(distanceM);
+  return m == null ? name : `${name} · 도보 약 ${m}분`;
+};

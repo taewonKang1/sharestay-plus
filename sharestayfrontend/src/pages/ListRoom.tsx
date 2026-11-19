@@ -1,6 +1,7 @@
 // src/pages/ListRoom.tsx  방등록
 import Grid from "@mui/material/Unstable_Grid2";
-import { lookupAddress, preferFullAddress, regionFromCoords } from "../lib/geo";
+import { lookupAddress, nearestStation, preferFullAddress, regionFromCoords } from "../lib/geo";
+import RoomExtraFields, { extraPayload } from "../components/RoomExtraFields";
 import {
   Alert,
   Box,
@@ -86,6 +87,12 @@ const roomSchema = z.object({
     .string()
     .min(10, "상세 설명을 10자 이상 작성해주세요.")
     .max(1000, "상세 설명은 1000자 이하로 작성해주세요."),
+  maintenanceMode: z.string().optional(),
+  maintenanceFee: z
+    .string()
+    .optional()
+    .refine((v) => !v || !Number.isNaN(Number(v.replace(/[,\s원₩]/g, ""))), "관리비는 숫자로 입력해주세요."),
+  minStayMonths: z.string().optional(),
   houseRules: z
     .string()
     .max(2000, "생활 규칙은 2000자 이하로 작성해주세요.")
@@ -207,6 +214,9 @@ export default function ListRoom() {
       preferredAge: "",
       totalMembers: "",
       description: "",
+      maintenanceMode: "",
+      maintenanceFee: "",
+      minStayMonths: "",
       houseRules: "",
       videoUrl: "",
     },
@@ -389,6 +399,18 @@ export default function ListRoom() {
     formData.append("preferredAge", values.preferredAge ?? "");
     formData.append("totalMembers", String(totalMembersValue ?? ""));
     if (values.houseRules?.trim()) formData.append("houseRules", values.houseRules.trim());
+    const extra = extraPayload(values);
+    if (extra.maintenanceFee != null) formData.append("maintenanceFee", String(extra.maintenanceFee));
+    if (extra.maintenanceIncluded != null) formData.append("maintenanceIncluded", String(extra.maintenanceIncluded));
+    if (extra.minStayMonths != null) formData.append("minStayMonths", String(extra.minStayMonths));
+    // 가장 가까운 지하철역 (찾지 못하면 비워 두고, 관리자 '역 정보 채우기'로 나중에 채운다)
+    if (latitudeValue != null && longitudeValue != null) {
+      const st = await nearestStation(Number(latitudeValue), Number(longitudeValue));
+      if (st) {
+        formData.append("nearestStation", st.name);
+        formData.append("stationDistanceM", String(st.distanceM));
+      }
+    }
     if (values.videoUrl?.trim()) formData.append("videoUrl", values.videoUrl.trim());
     selectedFacilities.forEach((option) => formData.append("options", option));
     selectedLifestyle.forEach((life) => formData.append("lifestyle", life));
@@ -668,6 +690,10 @@ export default function ListRoom() {
                   multiline
                   minRows={6}
                 />
+              </SectionPaper>
+
+              <SectionPaper title="비용 · 거주 조건">
+                <RoomExtraFields control={control} />
               </SectionPaper>
 
               <SectionPaper title="생활 규칙">

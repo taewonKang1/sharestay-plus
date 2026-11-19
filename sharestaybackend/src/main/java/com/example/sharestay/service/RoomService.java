@@ -135,7 +135,12 @@ public class RoomService {
                 room.getHost() != null && room.getHost().getUser() != null
                         && room.getHost().getUser().isIdentityVerified(),
                 room.isDuplicateSuspect(),
-                room.getCode()
+                room.getCode(),
+                room.getMaintenanceFee(),
+                room.getMaintenanceIncluded(),
+                room.getMinStayMonths(),
+                room.getNearestStation(),
+                room.getStationDistanceM()
         );
     }
 
@@ -454,8 +459,44 @@ public class RoomService {
                 room.isVerifiedRoom(),
                 room.getVideoUrl() != null,
                 room.getCreatedAt(),
-                room.getCode()
+                room.getCode(),
+                room.getMaintenanceFee(),
+                room.getMaintenanceIncluded(),
+                room.getMinStayMonths(),
+                room.getNearestStation(),
+                room.getStationDistanceM()
         );
+    }
+
+    /** 관리자: 가까운 역 정보가 없는 방 (좌표·주소 포함) */
+    @Transactional(readOnly = true)
+    public List<java.util.Map<String, Object>> roomsMissingStation(int limit) {
+        return roomRepository.findAll().stream()
+                .filter(r -> r.getNearestStation() == null)
+                .limit(Math.max(1, Math.min(limit, 500)))
+                .map(r -> {
+                    java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("id", r.getId());
+                    m.put("address", r.getAddress());
+                    m.put("latitude", r.getLatitude());
+                    m.put("longitude", r.getLongitude());
+                    return m;
+                }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public long countMissingStation() {
+        return roomRepository.findAll().stream().filter(r -> r.getNearestStation() == null).count();
+    }
+
+    /** 관리자: 가까운 역 저장 (역이 없으면 '없음'으로 표시해 다시 묻지 않는다) */
+    @Transactional
+    public void setRoomStation(Long roomId, String station, Integer distanceM) {
+        Room room = roomRepository.findById(roomId)
+                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다."));
+        room.setStation(station == null || station.isBlank() ? "-" : station, distanceM);
+        roomRepository.save(room);
+        roomListCache.invalidate();
     }
 
     /** 주소로 못 찾으면 등록 때 저장한 '시도 시군구'로 찾는다 */

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { api } from "../lib/api";
 import { apiErrorMessage } from "../lib/community";
+import StationBackfill from "../components/Admin/StationBackfill";
 
 type Suspect = { id: number; title: string; address: string; hostNickname?: string | null };
 
@@ -37,6 +38,7 @@ export default function AdminRoomTrust() {
 
   return (
     <Stack spacing={2}>
+      <StationBackfill />
       <Box>
         <Typography variant="h6" fontWeight={800}>
           사진 중복 의심 매물

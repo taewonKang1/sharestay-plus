@@ -25,6 +25,20 @@ public class AdminRoomTrustController {
         return Map.of("roomId", roomId, "verified", v);
     }
 
+    public record StationRequest(String station, Integer distanceM) {}
+
+    /** 가까운 역 정보 채우기: 비어 있는 방 목록 (관리자 브라우저가 카카오 지도로 찾아 채운다) */
+    @GetMapping("/missing-station")
+    public Map<String, Object> missingStation(@RequestParam(defaultValue = "200") int limit) {
+        return Map.of("remaining", roomService.countMissingStation(), "rooms", roomService.roomsMissingStation(limit));
+    }
+
+    @PutMapping("/{roomId}/station")
+    public Map<String, Object> setStation(@PathVariable Long roomId, @RequestBody StationRequest body) {
+        roomService.setRoomStation(roomId, body == null ? null : body.station(), body == null ? null : body.distanceM());
+        return Map.of("roomId", roomId, "ok", true);
+    }
+
     @GetMapping("/duplicate-suspects")
     public List<Map<String, Object>> duplicateSuspects() {
         return roomService.duplicateSuspects();

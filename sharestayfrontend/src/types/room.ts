@@ -66,6 +66,11 @@ export interface RoomSummary {
   videoUrl?: string | null;
   hostVerified?: boolean;
   duplicatePhotoSuspect?: boolean;
+  maintenanceFee?: number | null;
+  maintenanceIncluded?: boolean | null;
+  minStayMonths?: number | null;
+  nearestStation?: string | null;
+  stationDistanceM?: number | null;
 }
 
 export interface RoomRequestPayload {
@@ -88,6 +93,11 @@ export interface RoomRequestPayload {
   videoUrl?: string | null;
   /** 지도 검색으로 얻은 '시도 시군구' */
   region?: string;
+  maintenanceFee?: number | null;
+  maintenanceIncluded?: boolean | null;
+  minStayMonths?: number | null;
+  nearestStation?: string | null;
+  stationDistanceM?: number | null;
 }
 
 
@@ -120,6 +130,11 @@ export interface RoomApiResponse {
   safety?: RoomSafety | null;
   verified?: boolean;
   hasVideo?: boolean;
+  maintenanceFee?: number | null;
+  maintenanceIncluded?: boolean | null;
+  minStayMonths?: number | null;
+  nearestStation?: string | null;
+  stationDistanceM?: number | null;
 
   // ✅ 백엔드에서 좋아요 정보 내려줄 때 받을 용도
   isFavorite?: boolean;
@@ -158,6 +173,11 @@ export interface RoomDetailApiResponse {
   verified?: boolean;
   hostVerified?: boolean;
   duplicatePhotoSuspect?: boolean;
+  maintenanceFee?: number | null;
+  maintenanceIncluded?: boolean | null;
+  minStayMonths?: number | null;
+  nearestStation?: string | null;
+  stationDistanceM?: number | null;
 
   // ✅ 상세 API에도 옵션으로 붙을 수 있으니 같이 둠
   isFavorite?: boolean;
@@ -234,6 +254,11 @@ export const mapRoomFromApi = (
     videoUrl: "videoUrl" in room ? room.videoUrl ?? null : null,
     hostVerified: "hostVerified" in room ? Boolean(room.hostVerified) : false,
     duplicatePhotoSuspect: "duplicatePhotoSuspect" in room ? Boolean(room.duplicatePhotoSuspect) : false,
+    maintenanceFee: room.maintenanceFee ?? null,
+    maintenanceIncluded: room.maintenanceIncluded ?? null,
+    minStayMonths: room.minStayMonths ?? null,
+    nearestStation: room.nearestStation && room.nearestStation !== "-" ? room.nearestStation : null,
+    stationDistanceM: room.stationDistanceM ?? null,
 
     // hostIntroduction: "hostIntroduction" in room ? room.hostIntroduction ?? undefined : undefined,
     // hostNickname: "hostNickname" in room ? room.hostNickname ?? undefined : undefined,

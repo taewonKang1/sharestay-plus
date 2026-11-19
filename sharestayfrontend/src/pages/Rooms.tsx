@@ -1,4 +1,5 @@
 ﻿// src/pages/Rooms.tsx  방검색
+import { stationLabel, walkMinutes } from "../lib/geo";
 import {
   Box,
   Button,
@@ -243,6 +244,10 @@ export default function Rooms() {
   const [favorites, setFavorites] = useState<Set<number>>(new Set());
   // ⭐ 추가: 현재 선택된 편의시설 (없으면 빈 문자열)
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
+  // 추가 조건: 역까지 도보 N분 이내, 관리비 포함만, 최소 거주 기간 N개월 이하
+  const [walkMax, setWalkMax] = useState<number | null>(() => Number(searchParams.get("walk")) || null);
+  const [maintenanceIncludedOnly, setMaintenanceIncludedOnly] = useState(() => searchParams.get("mgmt") === "1");
+  const [stayMax, setStayMax] = useState<number | null>(() => Number(searchParams.get("stay")) || null);
 
   const priceLabel = useMemo(
     () =>
@@ -254,8 +259,29 @@ export default function Rooms() {
     return region ? provinceDistrictMap[region] ?? [] : [];
   }, [region]);
 
+  const filteredRooms = useMemo(
+    () =>
+      rooms.filter((r) => {
+        if (walkMax != null) {
+          const m = walkMinutes(r.stationDistanceM);
+          if (!r.nearestStation || m == null || m > walkMax) return false;
+        }
+        if (maintenanceIncludedOnly && r.maintenanceIncluded !== true) return false;
+        if (stayMax != null && (r.minStayMonths ?? 0) > stayMax) return false;
+        return true;
+      }),
+    [rooms, walkMax, maintenanceIncludedOnly, stayMax]
+  );
+  const setExtraParam = (key: string, value: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setSearchParams(next, { replace: true });
+    setCurrentPage(1);
+  };
+
   const pageSize = 6;
-  const totalPages = Math.max(1, Math.ceil(rooms.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(filteredRooms.length / pageSize));
   const pageWindowSize = 10;
   const pageWindowStart = useMemo(
     () => Math.floor((currentPage - 1) / pageWindowSize) * pageWindowSize + 1,
@@ -274,15 +300,15 @@ export default function Rooms() {
     [pageWindowEnd, pageWindowStart]
   );
   const sortedRooms = useMemo(() => {
-    if (sortOrder === "추천순") return rooms;
+    if (sortOrder === "추천순") return filteredRooms;
     const price = (r: RoomSummary) => Number(r.rentPrice) || 0;
     const id = (r: RoomSummary) => Number(r.roomId ?? r.id) || 0;
-    const copy = [...rooms];
+    const copy = [...filteredRooms];
     if (sortOrder === "가격낮은순") copy.sort((a, b) => price(a) - price(b));
     else if (sortOrder === "가격높은순") copy.sort((a, b) => price(b) - price(a));
     else copy.sort((a, b) => id(b) - id(a));
     return copy;
-  }, [rooms, sortOrder]);
+  }, [filteredRooms, sortOrder]);
   const paginatedRooms = useMemo(
     () =>
       sortedRooms.slice(
@@ -875,6 +901,67 @@ export default function Rooms() {
                     })}
                   </Stack>
                 </Stack>
+                <Stack spacing={1}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    지하철역까지
+                  </Typography>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    {[null, 5, 10, 15].map((m) => (
+                      <Chip
+                        key={String(m)}
+                        label={m == null ? "전체" : `도보 ${m}분 이내`}
+                        clickable
+                        onClick={() => {
+                          setWalkMax(m);
+                          setExtraParam("walk", m == null ? null : String(m));
+                        }}
+                        variant={walkMax === m ? "filled" : "outlined"}
+                        color={walkMax === m ? "primary" : "default"}
+                        sx={{ borderRadius: 2 }}
+                      />
+                    ))}
+                  </Stack>
+                </Stack>
+                <Stack spacing={1}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    관리비 · 거주 기간
+                  </Typography>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    <Chip
+                      label="관리비 포함만"
+                      clickable
+                      onClick={() => {
+                        setMaintenanceIncludedOnly((v) => !v);
+                        setExtraParam("mgmt", maintenanceIncludedOnly ? null : "1");
+                      }}
+                      variant={maintenanceIncludedOnly ? "filled" : "outlined"}
+                      color={maintenanceIncludedOnly ? "primary" : "default"}
+                      sx={{ borderRadius: 2 }}
+                    />
+                    {[
+                      { v: null, label: "기간 전체" },
+                      { v: 1, label: "1개월부터 가능" },
+                      { v: 3, label: "3개월 이하" },
+                      { v: 6, label: "6개월 이하" },
+                    ].map((o) => (
+                      <Chip
+                        key={o.label}
+                        label={o.label}
+                        clickable
+                        onClick={() => {
+                          setStayMax(o.v);
+                          setExtraParam("stay", o.v == null ? null : String(o.v));
+                        }}
+                        variant={stayMax === o.v ? "filled" : "outlined"}
+                        color={stayMax === o.v ? "primary" : "default"}
+                        sx={{ borderRadius: 2 }}
+                      />
+                    ))}
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary">
+                    거주 기간: 최소 거주 기간이 고른 값 이하인 방만 보여 줍니다.
+                  </Typography>
+                </Stack>
               </Stack>
               </Paper>
             </Grid>
@@ -891,7 +978,7 @@ export default function Rooms() {
                       검색 결과
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      {rooms.length}개의 매물을 찾았습니다
+                      {filteredRooms.length}개의 매물을 찾았습니다
                     </Typography>
                     {saveNotice && (
                       <Typography variant="caption" color="primary" role="status">
@@ -960,7 +1047,7 @@ export default function Rooms() {
                   >
                     <CircularProgress />
                   </Box>
-                ) : rooms.length === 0 ? (
+                ) : filteredRooms.length === 0 ? (
                   <Paper sx={{ p: 4, borderRadius: 3 }}>
                     <Typography color="text.secondary" textAlign="center">
                       표시할 매물이 없습니다. 검색 조건을 변경해보세요.
@@ -1054,6 +1141,21 @@ export default function Rooms() {
                                 sx={{ borderRadius: 999 }}
                               />
                             </Stack>
+                            {(stationLabel(room.nearestStation, room.stationDistanceM) || room.maintenanceIncluded != null) && (
+                              <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                                {[
+                                  stationLabel(room.nearestStation, room.stationDistanceM) && `🚇 ${stationLabel(room.nearestStation, room.stationDistanceM)}`,
+                                  room.maintenanceIncluded === true
+                                    ? "관리비 포함"
+                                    : room.maintenanceFee
+                                    ? `관리비 ${room.maintenanceFee.toLocaleString()}원`
+                                    : null,
+                                  room.minStayMonths ? `최소 ${room.minStayMonths}개월` : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </Typography>
+                            )}
                             {(compat || room.verified || room.hasVideo) && (
                               <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
                                 {compat && (

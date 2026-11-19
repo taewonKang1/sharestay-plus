@@ -32,4 +32,11 @@ public class RoomResponse {
     private boolean hasVideo;
     private java.time.LocalDateTime createdAt;
     private String code;
+
+    /** 관리비·최소 거주·가까운 역 */
+    private Integer maintenanceFee;
+    private Boolean maintenanceIncluded;
+    private Integer minStayMonths;
+    private String nearestStation;
+    private Integer stationDistanceM;
 }

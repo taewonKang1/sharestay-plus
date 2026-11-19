@@ -43,6 +43,14 @@ public class RoomRequest {   // 방 등록, 수정 할 때 필요함
     /** 지도 검색 결과의 '시도 시군구' */
     private String region;
 
+    /** 관리비(월, 원), 관리비 포함 여부, 최소 거주 기간(개월) */
+    private Integer maintenanceFee;
+    private Boolean maintenanceIncluded;
+    private Integer minStayMonths;
+    /** 가장 가까운 지하철역 (화면이 카카오 지도로 찾아서 보냄) */
+    private String nearestStation;
+    private Integer stationDistanceM;
+
     private static final java.util.regex.Pattern VIDEO_URL = java.util.regex.Pattern.compile(
             "^https://(www\\.|m\\.)?(youtube\\.com/(watch\\?v=|shorts/|embed/)|youtu\\.be/|vimeo\\.com/)[A-Za-z0-9_\\-?=&/.]{3,200}$");
 
@@ -102,6 +110,7 @@ public class RoomRequest {   // 방 등록, 수정 할 때 필요함
         room.setHouseRules(cleanHouseRules());
         room.setVideoUrl(cleanVideoUrl(this.videoUrl));
         if (this.region != null && !this.region.isBlank()) room.setRegion(this.region.trim());
+        room.applyExtras(this);
         return room;
     }
     //    private List<MultipartFile> images; // 여러 이미지 업로드 가능

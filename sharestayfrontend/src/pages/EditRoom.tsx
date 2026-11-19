@@ -1,5 +1,6 @@
 ﻿﻿// src/pages/EditRoom.tsx
-import { lookupAddress, preferFullAddress, regionFromCoords } from "../lib/geo";
+import { lookupAddress, nearestStation, preferFullAddress, regionFromCoords } from "../lib/geo";
+import RoomExtraFields, { extraPayload } from "../components/RoomExtraFields";
 import {
   Alert,
   Box,
@@ -78,6 +79,12 @@ const roomSchema = z.object({
     .string()
     .min(10, "상세 설명을 10자 이상 작성해주세요.")
     .max(1000, "상세 설명은 1000자 이하로 작성해주세요."),
+  maintenanceMode: z.string().optional(),
+  maintenanceFee: z
+    .string()
+    .optional()
+    .refine((v) => !v || !Number.isNaN(Number(v.replace(/[,\s원₩]/g, ""))), "관리비는 숫자로 입력해주세요."),
+  minStayMonths: z.string().optional(),
   houseRules: z
     .string()
     .max(2000, "생활 규칙은 2000자 이하로 작성해주세요.")
@@ -216,6 +223,9 @@ export default function EditRoom() {
       preferredAge: "",
       totalMembers: "",
       description: "",
+      maintenanceMode: "",
+      maintenanceFee: "",
+      minStayMonths: "",
       houseRules: "",
       videoUrl: "",
     },
@@ -289,6 +299,9 @@ export default function EditRoom() {
           totalMembers:
             data.totalMembers != null ? String(data.totalMembers) : "",
           description: data.description ?? "",
+          maintenanceMode: data.maintenanceIncluded === true ? "included" : data.maintenanceIncluded === false ? "separate" : "",
+          maintenanceFee: data.maintenanceFee != null ? String(data.maintenanceFee) : "",
+          minStayMonths: data.minStayMonths ? String(data.minStayMonths) : "",
           houseRules: data.houseRules ?? "",
           videoUrl: data.videoUrl ?? "",
         };
@@ -427,7 +440,15 @@ export default function EditRoom() {
         lifestyle,
         houseRules: values.houseRules?.trim() || null,
         videoUrl: values.videoUrl?.trim() || null,
+        ...extraPayload(values),
       };
+      if (latitudeValue != null && longitudeValue != null) {
+        const st = await nearestStation(Number(latitudeValue), Number(longitudeValue));
+        if (st) {
+          payload.nearestStation = st.name;
+          payload.stationDistanceM = st.distanceM;
+        }
+      }
 
       await api.put(`/rooms/${roomId}`, payload);
 
@@ -714,6 +735,9 @@ export default function EditRoom() {
                   multiline
                   minRows={6}
                 />
+
+                <SectionTitle title="비용 · 거주 조건" />
+                <RoomExtraFields control={control} />
 
                 <SectionTitle title="생활 규칙" />
                 <FormTextField

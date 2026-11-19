@@ -99,6 +99,25 @@ public class Room {
     @Column
     private Boolean duplicatePhotoSuspect;
 
+    /** 관리비 (월, 원). null이면 미입력 */
+    @Column(name = "maintenance_fee")
+    private Integer maintenanceFee;
+
+    /** 관리비가 월세에 포함되는지 */
+    @Column(name = "maintenance_included")
+    private Boolean maintenanceIncluded;
+
+    /** 최소 거주 기간 (개월). null이면 제한 없음 */
+    @Column(name = "min_stay_months")
+    private Integer minStayMonths;
+
+    /** 가장 가까운 지하철역 이름과 직선거리(m) — 카카오 지도 검색 결과 */
+    @Column(name = "nearest_station", length = 60)
+    private String nearestStation;
+
+    @Column(name = "station_distance_m")
+    private Integer stationDistanceM;
+
     /** 주소·화면에 쓰는 방 코드 (예: R7KX3Q9M) */
     @Column(length = 12, unique = true)
     private String code;
@@ -177,6 +196,23 @@ RoomImage와 ShareLink의 cascade 관계는 명확히 관리되지만, 순환참
         if (request.getRegion() != null && !request.getRegion().isBlank()) this.region = request.getRegion().trim();
         setOptionsFromList(request.safeOptions());
         setLifestyleFromList(request.safeLifestyle());
+        applyExtras(request);
+    }
+
+    /** 관리비·최소 거주 기간·가까운 역 (역 정보는 새 값이 왔을 때만 바꾼다) */
+    public void applyExtras(RoomRequest request) {
+        this.maintenanceFee = request.getMaintenanceFee() == null ? null : Math.max(0, Math.min(request.getMaintenanceFee(), 10_000_000));
+        this.maintenanceIncluded = request.getMaintenanceIncluded();
+        this.minStayMonths = request.getMinStayMonths() == null ? null : Math.max(0, Math.min(request.getMinStayMonths(), 60));
+        if (request.getNearestStation() != null && !request.getNearestStation().isBlank()) {
+            setStation(request.getNearestStation(), request.getStationDistanceM());
+        }
+    }
+
+    public void setStation(String name, Integer distanceM) {
+        if (name == null || name.isBlank()) return;
+        this.nearestStation = name.trim().length() > 60 ? name.trim().substring(0, 60) : name.trim();
+        this.stationDistanceM = distanceM == null ? null : Math.max(0, Math.min(distanceM, 100_000));
     }
     // update()로, 수정할 때 매번 필드를 하나하나 꺼내서 set 할 필요가 없음.
     // room.update(request) 하면 끝
