@@ -20,18 +20,46 @@ export function Linkified({ text }: { text: string }) {
   );
 }
 
-/** **굵게**, `코드`, 사이트 경로 링크 */
+/** 바깥 링크: [글](https://…) 와 맨 주소(https://…) 를 새 탭 링크로. 나머지는 사이트 경로 링크 처리 */
+function WebLinks({ text }: { text: string }) {
+  const re = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()[\]]+[^\s<>()[\].,;:!?'"])/g;
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    const at = m.index ?? 0;
+    if (at > last) out.push(<Linkified key={last} text={text.slice(last, at)} />);
+    const href = m[2] ?? m[3];
+    let label = m[1] ?? m[3];
+    if (!m[1]) {
+      try {
+        label = new URL(href).hostname.replace(/^www\./, "");
+      } catch {
+        /* 그대로 */
+      }
+    }
+    out.push(
+      <Link key={at + "l"} href={href} target="_blank" rel="noopener noreferrer nofollow" fontWeight={700} sx={{ wordBreak: "break-all" }}>
+        {label}
+      </Link>
+    );
+    last = at + m[0].length;
+  }
+  if (last < text.length) out.push(<Linkified key={last} text={text.slice(last)} />);
+  return <>{out}</>;
+}
+
+/** **굵게**, `코드`, 바깥 링크, 사이트 경로 링크 */
 function Inline({ text }: { text: string }) {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return (
     <>
       {parts.map((p, i) =>
         p.startsWith("**") && p.endsWith("**") && p.length > 4 ? (
-          <strong key={i}><Linkified text={p.slice(2, -2)} /></strong>
+          <strong key={i}><WebLinks text={p.slice(2, -2)} /></strong>
         ) : p.startsWith("`") && p.endsWith("`") && p.length > 2 ? (
           <Box key={i} component="code" sx={{ bgcolor: "#eef1f7", px: 0.5, borderRadius: 0.5, fontSize: "0.9em" }}>{p.slice(1, -1)}</Box>
         ) : (
-          <Linkified key={i} text={p} />
+          <WebLinks key={i} text={p} />
         )
       )}
     </>
