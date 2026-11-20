@@ -670,7 +670,9 @@ const RoomMap: React.FC = () => {
     top: "50%",
     left: "50%",
     transform: "translate(-50%, -50%)",
-    width: 400,
+    width: { xs: "92vw", sm: 400 },
+    maxHeight: "90vh",
+    overflowY: "auto",
     bgcolor: "background.paper",
     boxShadow: 24,
     p: 4,
@@ -816,15 +818,18 @@ const RoomMap: React.FC = () => {
         component="main"
         sx={{
           display: "flex",
-          flexDirection: "row",
-          height: "calc(100vh - 93px)", // 헤더(약 65px)와 더미 데이터 안내 띠(약 28px)를 뺌
+          // 휴대폰: 위에 지도, 아래에 목록 / 큰 화면: 왼쪽 목록, 오른쪽 지도
+          flexDirection: { xs: "column", md: "row" },
+          height: { xs: "auto", md: "calc(100vh - 93px)" }, // 헤더(약 65px)와 더미 데이터 안내 띠(약 28px)를 뺌
         }}
       >
         {/* 왼쪽 패널 */}
         <Paper
           elevation={3}
           sx={{
-            width: 400,
+            width: { xs: "100%", md: 400 },
+            height: { xs: "60vh", md: "auto" },
+            order: { xs: 2, md: 1 },
             flexShrink: 0,
             display: "flex",
             flexDirection: "column",
@@ -991,7 +996,7 @@ const RoomMap: React.FC = () => {
           </Box>
         </Paper>
         {/* 오른쪽 지도 영역 */}
-        <Box sx={{ width: "100%", height: "100%", position: "relative" }}>
+        <Box sx={{ width: "100%", height: { xs: "55vh", md: "100%" }, minHeight: { xs: 320, md: 0 }, order: { xs: 1, md: 2 }, position: "relative", flex: { md: 1 } }}>
           <Box ref={mapRef} sx={{ width: "100%", height: "100%" }} />
           <Fab
             color="primary"
