@@ -11,7 +11,7 @@ import {
 } from "@mui/material";
 import { stationLabel } from "../lib/geo";
 import { useEffect, useMemo, useState } from "react";
-import { Link as RouterLink, useParams } from "react-router-dom";
+import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import SiteFooter from "../components/SiteFooter";
 import SiteHeader from "../components/SiteHeader";
 import { api } from "../lib/api";
@@ -46,6 +46,12 @@ import PersonIcon from "@mui/icons-material/PersonOutline";
 
 import Grid from "@mui/material/Unstable_Grid2";
 import DummyBadge from "../components/DummyBadge";
+import { AxiosError } from "axios";
+import AdminModerationMenu from "../components/Moderation/AdminModerationMenu";
+import HiddenBanner from "../components/Moderation/HiddenBanner";
+import BlockUserButton from "../components/Moderation/BlockUserButton";
+import { useHideRoom } from "../components/Moderation/useHideRoom";
+import { fetchHiddenRooms, unhideRoomForMe } from "../lib/moderation";
 
 const fallbackImage = fallbackImageSrc;
 const lifestyleOptionSet = new Set([
@@ -214,6 +220,14 @@ export default function RoomDetail() {
   const [error, setError] = useState<string | null>(null);
   const [activeImage, setActiveImage] = useState<string>(fallbackImage);
   const [shareOpen, setShareOpen] = useState(false);
+  const navigate = useNavigate();
+  // 회원 본인의 '이 방 숨기기' 상태
+  const [hiddenForMe, setHiddenForMe] = useState(false);
+  const { hide: hideRoom, snackbar: hideSnackbar } = useHideRoom({
+    onHidden: () => setHiddenForMe(true),
+    onRestored: () => setHiddenForMe(false),
+  });
+  const isOwner = Boolean(user && room?.hostUserId != null && room.hostUserId === user.id);
 
   const hostName = room?.hostNickname ?? "현재 룸메이트";
 
@@ -304,7 +318,9 @@ export default function RoomDetail() {
 
     } catch (err) {
     const message =
-        err instanceof Error
+        err instanceof AxiosError && err.response?.status === 404
+          ? "방을 찾을 수 없어요. 삭제되었거나 볼 수 없는 방이에요."
+          : err instanceof Error
           ? err.message
           : "방 정보를 불러오는 중 오류가 발생했습니다.";
       setError(message);
@@ -316,6 +332,32 @@ export default function RoomDetail() {
 
     fetchRoom();
   }, [roomId]);
+
+  // 로그인 회원: 내가 숨긴 방인지
+  useEffect(() => {
+    if (!user?.id || !room?.roomId) return;
+    let cancelled = false;
+    fetchHiddenRooms()
+      .then((list) => !cancelled && setHiddenForMe(list.some((h) => h.roomId === room.roomId)))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, room?.roomId]);
+
+  const toggleHiddenForMe = async () => {
+    if (!room) return;
+    if (!hiddenForMe) {
+      await hideRoom(room.roomId);
+      return;
+    }
+    try {
+      await unhideRoomForMe(room.roomId);
+      setHiddenForMe(false);
+    } catch {
+      alert("숨김을 풀지 못했어요.");
+    }
+  };
 
     // ⭐ 추가: 로그인 되어 있으면 즐겨찾기 목록 불러오기
   useEffect(() => {
@@ -454,7 +496,10 @@ const isLiked = room
                 ) : error ? (
           
           <Paper sx={{ p: { xs: 4, md: 6 }, borderRadius: 4 }}>
-            ...
+            <Stack spacing={2} alignItems="flex-start">
+              <Typography variant="h6" fontWeight={800}>{error}</Typography>
+              <Button variant="contained" component={RouterLink} to="/rooms">방 목록으로</Button>
+            </Stack>
           </Paper>
         ) : room ? (
           <Grid
@@ -510,9 +555,16 @@ const isLiked = room
                   </Stack>
                 )}
 
+                <HiddenBanner hidden={room.hidden} reason={room.hiddenReason} />
+                {hiddenForMe && (
+                  <Typography variant="body2" color="text.secondary">
+                    내가 숨긴 방이에요. 방 목록·지도·검색에서 보이지 않아요.
+                  </Typography>
+                )}
+
                 {/* 제목 + 타입 + 상단 공유 버튼 */}
                 <Stack spacing={1} mb={2}>
-                  <Stack direction="row" spacing={2} alignItems="center">
+                  <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
                     <Typography variant="h4" fontWeight={800}>
                       {room.title}
                     </Typography>
@@ -539,6 +591,23 @@ const isLiked = room
                     >
                       {shareButtonLabel}
                     </Button>
+                    {user && !isOwner && (
+                      <Button size="small" color="inherit" onClick={toggleHiddenForMe} sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>
+                        {hiddenForMe ? "숨김 풀기" : "이 방 숨기기"}
+                      </Button>
+                    )}
+                    {isAdminUser && (
+                      <AdminModerationMenu
+                        type="room"
+                        id={room.roomId}
+                        hidden={room.hidden}
+                        editTo={`/edit-room/${room.roomId}`}
+                        onHiddenChange={(hidden, hiddenReason) =>
+                          setRoom((prev) => (prev ? { ...prev, hidden, hiddenReason } : prev))
+                        }
+                        onDeleted={() => navigate("/rooms", { replace: true })}
+                      />
+                    )}
                   </Stack>
                   <TrustBadges verified={room.verified} hostVerified={room.hostVerified} />
                 </Stack>
@@ -738,6 +807,8 @@ const isLiked = room
           이 방의 호스트
         </Typography>
       </Stack>
+      <Box sx={{ flex: 1 }} />
+      <BlockUserButton userId={room.hostUserId} nickname={room.hostNickname} />
     </Stack>
 
     {room.hostIntroduction ? (
@@ -894,6 +965,7 @@ const isLiked = room
         ) : null}
 
       </Container>
+      {hideSnackbar}
       <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} payload={sharePayload} />
       <SiteFooter />
     </Box>

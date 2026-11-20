@@ -28,12 +28,12 @@ public class SitemapController {
     public Map<String, Object> sitemap() {
         if (cache != null && System.currentTimeMillis() - cachedAt < 3_600_000) return cache;
         List<Map<String, String>> rooms = new ArrayList<>();
-        for (Object[] r : em.createQuery("select r.code, r.createdAt from Room r where r.code is not null and r.rentPrice >= 10000 order by r.id desc",
+        for (Object[] r : em.createQuery("select r.code, r.createdAt from Room r where r.code is not null and r.rentPrice >= 10000 and (r.hidden is null or r.hidden = false) order by r.id desc",
                 Object[].class).setMaxResults(45_000).getResultList()) {
             rooms.add(Map.of("code", String.valueOf(r[0]), "lastmod", day(r[1])));
         }
         List<Map<String, String>> posts = new ArrayList<>();
-        for (Object[] r : em.createQuery("select p.code, p.updatedAt from RoommatePost p where p.code is not null and p.status = 'OPEN' order by p.id desc",
+        for (Object[] r : em.createQuery("select p.code, p.updatedAt from RoommatePost p where p.code is not null and p.status = 'OPEN' and (p.hidden is null or p.hidden = false) order by p.id desc",
                 Object[].class).setMaxResults(4_000).getResultList()) {
             posts.add(Map.of("code", String.valueOf(r[0]), "lastmod", day(r[1])));
         }

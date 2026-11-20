@@ -30,8 +30,10 @@ import {
   PersonOutline,
   SecurityOutlined,
   BookmarkBorder,
+  BlockOutlined,
 } from "@mui/icons-material";
 import SavedSearchSection from "../components/Profile/SavedSearchSection";
+import HiddenAndBlockedSection from "../components/Profile/HiddenAndBlockedSection";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import {
   HostStatsGrid,
@@ -86,13 +88,13 @@ export default function Profile() {
   const [searchParams] = useSearchParams();
   const initialSection = (() => {
     const s = searchParams.get("section");
-    const allowed = ["profile", "favorites", "saved", "reservations", "security", "rooms", "roommate"] as const;
+    const allowed = ["profile", "favorites", "saved", "reservations", "security", "rooms", "roommate", "privacy"] as const;
     return (allowed as readonly string[]).includes(s ?? "")
       ? (s as (typeof allowed)[number])
       : "profile";
   })();
   const [activeSection, setActiveSection] = useState<
-    "profile" | "favorites" | "saved" | "reservations" | "security" | "rooms" | "roommate"
+    "profile" | "favorites" | "saved" | "reservations" | "security" | "rooms" | "roommate" | "privacy"
   >(initialSection);
   const [hostRooms, setHostRooms] = useState<RoomSummary[]>([]);
   const [hostRoomsLoading, setHostRoomsLoading] = useState(false);
@@ -274,6 +276,7 @@ export default function Profile() {
   };
 
   type SidebarItemKey =
+    | "privacy"
     | "profile"
     | "rooms"
     | "roommate"
@@ -295,6 +298,7 @@ export default function Profile() {
         { key: "rooms" as const, label: "내 방 관리", icon: <HomeWork /> },
         { key: "roommate" as const, label: "룸메이트 신청", icon: <Group /> },
         { key: "saved" as const, label: "저장한 검색", icon: <BookmarkBorder /> },
+        { key: "privacy" as const, label: "숨긴 방 · 차단", icon: <BlockOutlined /> },
         { key: "security" as const, label: "알림 · 보안 설정", icon: <SecurityOutlined /> },
       ]
     : [
@@ -302,6 +306,7 @@ export default function Profile() {
         { key: "favorites" as const, label: "찜한 방", icon: <FavoriteBorder /> },
         { key: "saved" as const, label: "저장한 검색", icon: <BookmarkBorder /> },
         { key: "reservations" as const, label: "신청 내역", icon: <CalendarToday /> },
+        { key: "privacy" as const, label: "숨긴 방 · 차단", icon: <BlockOutlined /> },
         { key: "security" as const, label: "알림 · 보안 설정", icon: <SecurityOutlined /> },
       ];
 
@@ -649,6 +654,7 @@ export default function Profile() {
               </Stack>
             )}
             {activeSection === "saved" && <SavedSearchSection />}
+            {activeSection === "privacy" && <HiddenAndBlockedSection />}
             {activeSection === "reservations" && !isHostView && (
               <MyApplicationsSection />
             )}

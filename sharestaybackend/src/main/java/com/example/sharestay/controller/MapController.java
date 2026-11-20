@@ -17,6 +17,7 @@ import java.util.List;
 public class MapController {
 
     private final MapService mapService;
+    private final com.example.sharestay.moderation.PersonalFilterService personalFilter;
 
     @GetMapping("/rooms/near")
     public ResponseEntity<List<MapDto>> findRoomsNearby(
@@ -32,6 +33,9 @@ public class MapController {
     ) {
         // MapService의 새로운 메서드를 호출하여 결과를 받습니다.
         List<MapDto> rooms = mapService.getRoomsInBoundary(swLat, swLng, neLat, neLng, minPrice, maxPrice, type, options);
+        // 로그인 회원: 숨긴 방과 차단한 사용자의 방은 지도에서도 뺀다
+        java.util.Set<Long> excluded = personalFilter.excludedRoomIds();
+        if (!excluded.isEmpty()) rooms = rooms.stream().filter(r -> !excluded.contains(r.getRoomId())).toList();
         return ResponseEntity.ok(rooms);
     }
 }

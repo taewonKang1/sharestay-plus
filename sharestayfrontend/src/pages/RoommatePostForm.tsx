@@ -28,6 +28,7 @@ export default function RoommatePostForm() {
   const editing = Boolean(code);
   const { user } = useAuth();
   const navigate = useNavigate();
+  const isAdmin = (user?.roles ?? (user?.role ? [user.role] : [])).includes("ADMIN");
   const [kind, setKind] = useState<PostKind>("TOGETHER");
   const [title, setTitle] = useState("");
   const [intro, setIntro] = useState("");
@@ -49,7 +50,8 @@ export default function RoommatePostForm() {
     if (!code) return;
     fetchRoommatePost(code)
       .then((p) => {
-        if (!p.mine) {
+        // 작성자 본인 또는 운영진만 수정할 수 있다
+        if (!p.mine && !isAdmin) {
           navigate(`/roommates/${code}`, { replace: true });
           return;
         }
@@ -67,7 +69,7 @@ export default function RoommatePostForm() {
         setLifestyle(p.lifestyle);
       })
       .catch((err) => setError(apiErrorMessage(err, "글을 불러오지 못했어요.")));
-  }, [code, navigate]);
+  }, [code, navigate, isAdmin]);
 
   const addRegion = () => {
     const r = [province, district].filter(Boolean).join(" ");

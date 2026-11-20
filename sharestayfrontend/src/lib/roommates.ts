@@ -28,11 +28,14 @@ export interface RoommatePost {
   mine: boolean;
   createdAt: string;
   updatedAt: string;
+  /** 운영진이 가린 글 (작성자·운영진에게만 내려옴) */
+  hidden?: boolean;
+  hiddenReason?: string | null;
 }
 
 export type PostInput = Omit<
   RoommatePost,
-  "id" | "code" | "status" | "authorId" | "authorNickname" | "authorProfileImageUrl" | "authorLifestyle" | "mine" | "createdAt" | "updatedAt"
+  "id" | "code" | "status" | "authorId" | "authorNickname" | "authorProfileImageUrl" | "authorLifestyle" | "mine" | "createdAt" | "updatedAt" | "hidden" | "hiddenReason"
 >;
 
 export const KIND_LABEL: Record<PostKind, string> = {

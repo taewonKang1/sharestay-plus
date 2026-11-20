@@ -43,6 +43,7 @@ import { useAuth } from "../auth/useAuth";
 import SiteFooter from "../components/SiteFooter";
 import SiteHeader from "../components/SiteHeader";
 import FavoriteButton from "../components/FavoriteButton";
+import { useHideRoom } from "../components/Moderation/useHideRoom";
 import ShareDialog from "../components/ShareDialog";
 import { roomSharePayload, type SharePayload } from "../lib/share";
 import { api } from "../lib/api";
@@ -243,9 +244,22 @@ export default function Rooms() {
     return region ? provinceDistrictMap[region] ?? [] : [];
   }, [region]);
 
+  // 방금 숨긴 방 (되돌리기 전까지 화면에서 뺀다. 다음에 불러올 때는 서버가 빼고 보낸다)
+  const [hiddenNow, setHiddenNow] = useState<Set<number>>(() => new Set());
+  const { hide: hideRoom, snackbar: hideSnackbar } = useHideRoom({
+    onHidden: (id) => setHiddenNow((prev) => new Set(prev).add(id)),
+    onRestored: (id) =>
+      setHiddenNow((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      }),
+  });
+
   const filteredRooms = useMemo(
     () =>
       rooms.filter((r) => {
+        if (hiddenNow.has(r.roomId)) return false;
         if (walkMax != null) {
           const m = walkMinutes(r.stationDistanceM);
           if (!r.nearestStation || m == null || m > walkMax) return false;
@@ -254,7 +268,7 @@ export default function Rooms() {
         if (stayMax != null && (r.minStayMonths ?? 0) > stayMax) return false;
         return true;
       }),
-    [rooms, walkMax, maintenanceIncludedOnly, stayMax]
+    [rooms, walkMax, maintenanceIncludedOnly, stayMax, hiddenNow]
   );
   const setExtraParam = (key: string, value: string | null) => {
     const next = new URLSearchParams(searchParams);
@@ -1243,6 +1257,16 @@ export default function Rooms() {
                               >
                                 공유하기
                               </Button>
+                              {user && roomId && room.hostUserId !== user.id && (
+                                <Button
+                                  size="small"
+                                  color="inherit"
+                                  sx={{ color: "text.secondary", minWidth: 0, whiteSpace: "nowrap" }}
+                                  onClick={() => hideRoom(roomId)}
+                                >
+                                  숨기기
+                                </Button>
+                              )}
                               <FavoriteButton
                                   roomId={roomId!}
                                   isLiked={isFavorite}
@@ -1302,6 +1326,7 @@ export default function Rooms() {
         </Stack>
       </Container>
       <ShareDialog open={Boolean(sharePayload)} onClose={() => setSharePayload(null)} payload={sharePayload} />
+      {hideSnackbar}
       <SiteFooter />
     </Box>
   );

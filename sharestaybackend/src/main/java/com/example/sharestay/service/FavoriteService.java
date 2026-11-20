@@ -98,7 +98,10 @@ public class FavoriteService {
     @Transactional(readOnly = true)
     public List<com.example.sharestay.dto.FavoriteDto> getFavoriteDtosByUser(Long userId) {
         // LAZY 연관(room, images)을 트랜잭션 안에서 DTO로 변환
+        // 운영진이 가린 방은 찜 목록에서도 뺀다 (운영진은 그대로 보임)
+        boolean admin = com.example.sharestay.security.SecurityUtils.isAdmin();
         return favoriteRepository.findAllByUserId(userId).stream()
+                .filter(f -> admin || f.getRoom() == null || !f.getRoom().isHiddenByAdmin())
                 .map(com.example.sharestay.dto.FavoriteDto::new)
                 .toList();
     }

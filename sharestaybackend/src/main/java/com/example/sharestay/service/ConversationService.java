@@ -28,6 +28,7 @@ public class ConversationService {
     private final com.example.sharestay.repository.UserRepository userRepository;
     private final com.example.sharestay.push.Notifier notifier;
     private final com.example.sharestay.ai.ScamCheckService scamCheck;
+    private final com.example.sharestay.moderation.BlockService blockService;
 
     /** 게스트가 방 호스트에게 문의 시작 (이미 있으면 기존 대화 반환) */
     @Transactional
@@ -41,6 +42,8 @@ public class ConversationService {
         if (owner.getId().equals(me.getId())) {
             throw new IllegalArgumentException("본인이 등록한 방에는 문의할 수 없습니다.");
         }
+        if (room.isHiddenByAdmin() && !currentUser.isAdmin()) throw new EntityNotFoundException("방을 찾을 수 없습니다.");
+        blockService.assertCanContact(me, owner);
         Conversation conv = conversationRepository.findByRoomIdAndGuestId(room.getId(), me.getId())
                 .orElseGet(() -> {
                     Conversation c = new Conversation();
@@ -93,6 +96,10 @@ public class ConversationService {
         User me = currentUser.require();
         // 관리자는 참여하지 않은 대화방에도 운영진으로 메시지를 보낼 수 있다
         Conversation c = load(id, me, true);
+        // 차단: 대화 참여자끼리 한쪽이라도 차단했으면 새 메시지를 보낼 수 없다
+        if (isParticipant(c, me)) {
+            blockService.assertCanContact(me, c.getGuest().getId().equals(me.getId()) ? c.getHostUser() : c.getGuest());
+        }
         String content = CurrentUserService.clean(req == null ? null : req.content(), 1000, "메시지", true);
         return toMessage(append(c, me, content), me);
     }
@@ -137,6 +144,7 @@ public class ConversationService {
         User me = currentUser.require();
         User author = post.getAuthor();
         if (author.getId().equals(me.getId())) throw new IllegalArgumentException("본인 글에는 연락할 수 없습니다.");
+        blockService.assertCanContact(me, author);
         Conversation c = conversationRepository.findFirstByPostIdAndGuestId(post.getId(), me.getId())
                 .orElseGet(() -> {
                     Conversation n = new Conversation();

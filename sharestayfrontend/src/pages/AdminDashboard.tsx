@@ -5,6 +5,7 @@ import AdminUsers from "./AdminUsers";
 import AdminBans from "./AdminBans";
 import AdminInquiries from "./AdminInquiries";
 import AdminRoomTrust from "./AdminRoomTrust";
+import AdminContent from "./AdminContent";
 import AiBriefing from "../components/Admin/AiBriefing";
 import AiUsagePanel from "../components/Admin/AiUsagePanel";
 import SiteHeader from "../components/SiteHeader";
@@ -13,7 +14,7 @@ import AiChat from "./AiChat";
 import ActivityLogs from "../components/Admin/ActivityLogs";
 
 // 주소의 ?tab= 으로 탭을 기억한다 (새로고침해도 그대로)
-const TABS = ["users", "bans", "inquiries", "rooms", "ai-assistant", "ai", "logs"] as const;
+const TABS = ["users", "bans", "inquiries", "rooms", "ai-assistant", "ai", "logs", "content"] as const;
 
 export default function AdminDashboard() {
   const [params, setParams] = useSearchParams();
@@ -47,6 +48,7 @@ export default function AdminDashboard() {
             <Tab label="AI 비서" />
             <Tab label="AI 관리" />
             <Tab label="검색·위치 기록" />
+            <Tab label="콘텐츠 관리" />
           </Tabs>
         </Box>
 
@@ -62,6 +64,7 @@ export default function AdminDashboard() {
           </Stack>
         )}
         {tabIndex === TABS.indexOf("logs") && <ActivityLogs />}
+        {tabIndex === TABS.indexOf("content") && <AdminContent />}
       </Container>
 
       <SiteFooter />

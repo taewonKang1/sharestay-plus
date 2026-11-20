@@ -39,6 +39,30 @@ public class RoomReview {
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
+    /** 운영진이 가린 글 (null이면 보임) */
+    @Column
+    private Boolean hidden;
+
+    @Column(length = 300)
+    private String hiddenReason;
+
+    @Column
+    private java.time.LocalDateTime hiddenAt;
+
+    /** 가린 운영진 회원 번호(id) */
+    @Column
+    private Long hiddenBy;
+
+    public boolean isHiddenByAdmin() { return Boolean.TRUE.equals(hidden); }
+
+    /** 운영진 가리기·다시 보이기 */
+    public void applyHidden(boolean hide, String reason, Long adminId) {
+        this.hidden = hide ? Boolean.TRUE : null;
+        this.hiddenReason = hide ? reason : null;
+        this.hiddenAt = hide ? java.time.LocalDateTime.now() : null;
+        this.hiddenBy = hide ? adminId : null;
+    }
+
     @PrePersist
     void onCreate() {
         if (createdAt == null) createdAt = LocalDateTime.now();

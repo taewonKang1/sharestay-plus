@@ -65,7 +65,7 @@ public final class CommunityDtos {
 
     public record ReviewResponse(Long id, Long roomId, Long authorId, String authorNickname,
                                  int rating, String content, LocalDateTime createdAt, boolean mine,
-                                 String authorProfileImageUrl) {
+                                 String authorProfileImageUrl, boolean hidden, String hiddenReason) {
     }
 
     public record RoomReviewsResponse(double average, long count, List<ReviewResponse> reviews) {

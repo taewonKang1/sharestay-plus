@@ -136,7 +136,7 @@ public class AccountService {
     /** 호스트 평점, 문의 응답률, 평균 응답 시간 */
     @Transactional(readOnly = true)
     public HostStatsResponse hostStats(Long hostUserId) {
-        List<RoomReview> reviews = reviewRepository.findAllByHostUserId(hostUserId);
+        List<RoomReview> reviews = reviewRepository.findVisibleByHostUserId(hostUserId);
         double avg = reviews.stream().mapToInt(RoomReview::getRating).average().orElse(0);
 
         List<Conversation> convs = conversationRepository.findAllByHostUserId(hostUserId);

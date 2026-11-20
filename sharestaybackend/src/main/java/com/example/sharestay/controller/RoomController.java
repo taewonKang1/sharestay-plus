@@ -30,6 +30,12 @@ import org.springframework.web.multipart.MultipartFile;
 public class RoomController {
 
     private final RoomService roomService;
+    private final com.example.sharestay.moderation.PersonalFilterService personalFilter;
+
+    /** 로그인 회원: 숨긴 방과 차단한 사용자의 방을 뺀다 */
+    private List<RoomResponse> personal(List<RoomResponse> rooms) {
+        return personalFilter.filterRooms(rooms, RoomResponse::getId, RoomResponse::getHostUserId);
+    }
 
     @Operation(summary = "방 등록", description = "호스트가 방 기본 정보와 이미지 파일을 함께 등록합니다.")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -53,16 +59,16 @@ public class RoomController {
          @RequestParam(required = false) String option,
          @RequestParam(required = false) String keyword
     ) {
-        return ResponseEntity.ok(
+        return ResponseEntity.ok(personal(
                 roomService.searchRooms(region, district, type, minPrice, maxPrice, option, keyword)
-        );
+        ));
     }
 
     @Operation(summary = "방 전체 조회", description = "조건 없이 모든 방 목록을 반환합니다.")
     @GetMapping
     public ResponseEntity<List<RoomResponse>> getAllRooms() {
         List<RoomResponse> rooms = roomService.getRoomList();
-        return ResponseEntity.ok(rooms);
+        return ResponseEntity.ok(personal(rooms));
     }
 
 

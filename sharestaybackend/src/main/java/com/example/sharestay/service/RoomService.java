@@ -36,16 +36,22 @@ public class RoomService {
     private final com.example.sharestay.repository.ChatMessageRepository chatMessageRepository;
     private final com.example.sharestay.repository.ConversationRepository conversationRepository;
     private final com.example.sharestay.repository.RoomReviewRepository reviewRepository;
+    private final com.example.sharestay.moderation.UserHiddenRoomRepository userHiddenRoomRepository;
 
     /** 방 소유 호스트 본인 또는 관리자만 수정/삭제 가능 */
     private void assertCanModify(Room room) {
-        if (com.example.sharestay.security.SecurityUtils.isAdmin()) return;
+        if (!canModify(room)) {
+            throw new org.springframework.security.access.AccessDeniedException("not the room owner");
+        }
+    }
+
+    /** 방 소유 호스트 본인 또는 관리자인지 */
+    private static boolean canModify(Room room) {
+        if (com.example.sharestay.security.SecurityUtils.isAdmin()) return true;
         String username = com.example.sharestay.security.SecurityUtils.getCurrentUsername();
         String owner = (room.getHost() != null && room.getHost().getUser() != null)
                 ? room.getHost().getUser().getUsername() : null;
-        if (username == null || !username.equals(owner)) {
-            throw new org.springframework.security.access.AccessDeniedException("not the room owner");
-        }
+        return username != null && username.equals(owner);
     }
 
     /** 방 등록 호스트: 로그인한 사용자의 호스트 정보 (관리자는 요청의 hostId 사용 가능) */
@@ -86,6 +92,11 @@ public class RoomService {
     public RoomDetailResponse getRoomDetail(Long roomId) {
         Room room = roomRepository.findById(roomId)
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다."));
+        // 운영진이 가린 방은 호스트 본인과 운영진만 볼 수 있다
+        boolean privileged = canModify(room);
+        if (room.isHiddenByAdmin() && !privileged) {
+            throw new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다.");
+        }
 
         List<String> imageUrls = roomImageRepository.findByRoomId(roomId)
                 .stream()
@@ -140,7 +151,9 @@ public class RoomService {
                 room.getMaintenanceIncluded(),
                 room.getMinStayMonths(),
                 room.getNearestStation(),
-                room.getStationDistanceM()
+                room.getStationDistanceM(),
+                room.isHiddenByAdmin(),
+                room.isHiddenByAdmin() ? room.getHiddenReason() : null
         );
     }
 
@@ -311,6 +324,7 @@ public class RoomService {
         chatMessageRepository.deleteAllByRoomId(roomId);
         conversationRepository.deleteAllByRoomId(roomId);
         reviewRepository.deleteAllByRoomId(roomId);
+        userHiddenRoomRepository.deleteAllByRoomId(roomId);
 
         List<String> imageUrls = imageUrlsOf(room);
         roomRepository.delete(room);
@@ -393,7 +407,7 @@ public class RoomService {
     // 그냥 전체 목록만 불러오기
     @Transactional(readOnly = true)
     public List<RoomResponse> getRoomList() {
-        return roomListCache.get("all", () -> roomRepository.findAll()
+        return roomListCache.get("all", () -> roomRepository.findAllVisible()
                 .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList()));
@@ -402,7 +416,9 @@ public class RoomService {
     @Transactional(readOnly = true)
     public List<RoomResponse> getRoomListByHost(Long hostId) {
         List<Room> rooms = roomRepository.findByHostId(hostId);
+        // 가린 방은 호스트 본인·운영진에게만 (가렸다는 표시와 함께)
         return rooms.stream()
+                .filter(r -> !r.isHiddenByAdmin() || canModify(r))
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
@@ -464,7 +480,9 @@ public class RoomService {
                 room.getMaintenanceIncluded(),
                 room.getMinStayMonths(),
                 room.getNearestStation(),
-                room.getStationDistanceM()
+                room.getStationDistanceM(),
+                room.isHiddenByAdmin(),
+                room.isHiddenByAdmin() ? room.getHiddenReason() : null
         );
     }
 

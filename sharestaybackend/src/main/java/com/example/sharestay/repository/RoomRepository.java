@@ -18,7 +18,8 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
     @Query("""
       SELECT r
       FROM Room r
-      WHERE (:region IS NULL OR r.address LIKE CONCAT('%', :region, '%'))
+      WHERE (r.hidden IS NULL OR r.hidden = false)
+        AND (:region IS NULL OR r.address LIKE CONCAT('%', :region, '%'))
         AND (:district IS NULL OR r.address LIKE CONCAT('%', :district, '%'))
         AND (:type IS NULL OR r.type = :type)
         AND (:minPrice IS NULL OR r.rentPrice >= :minPrice)
@@ -45,7 +46,7 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
     );
 
     // 지도 관련
-    @Query(value = "SELECT * FROM room r WHERE " +
+    @Query(value = "SELECT * FROM room r WHERE (r.hidden IS NULL OR r.hidden = 0) AND " +
             "(6371 * acos(cos(radians(:userLat)) * cos(radians(r.latitude)) * " +
             "cos(radians(r.longitude) - radians(:userLng)) + sin(radians(:userLat)) * " +
             "sin(radians(r.latitude)))) <= :radiusKm", nativeQuery = true)
@@ -56,7 +57,8 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
     );
 
     // 지도 경계 기반 방 검색 (가격 필터 포함)
-    @Query("SELECT r FROM Room r WHERE r.latitude BETWEEN :swLat AND :neLat " +
+    @Query("SELECT r FROM Room r WHERE (r.hidden IS NULL OR r.hidden = false) " +
+            "AND r.latitude BETWEEN :swLat AND :neLat " +
             "AND r.longitude BETWEEN :swLng AND :neLng " +
             "AND r.rentPrice BETWEEN :minPrice AND :maxPrice")
     List<Room> findRoomsInBoundary(
@@ -69,6 +71,29 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
     );
 
     List<Room> findByHostId(Long hostId);
+
+    /** 공개 목록: 운영진이 가린 방 제외 */
+    @Query("SELECT r FROM Room r WHERE r.hidden IS NULL OR r.hidden = false")
+    List<Room> findAllVisible();
+
+    /** 이 회원들이 호스트인 방 번호 (차단한 사용자의 방 숨기기용) */
+    @Query("SELECT r.id FROM Room r WHERE r.host.user.id IN :userIds")
+    List<Long> findIdsByHostUserIds(@Param("userIds") java.util.Collection<Long> userIds);
+
+    /** 관리자 콘텐츠 관리 목록 */
+    @Query(value = """
+      SELECT r FROM Room r LEFT JOIN r.host h LEFT JOIN h.user u
+      WHERE (:hiddenOnly = false OR r.hidden = true)
+        AND (:q IS NULL OR r.title LIKE CONCAT('%', :q, '%') OR r.address LIKE CONCAT('%', :q, '%')
+             OR r.code = :q OR u.nickname LIKE CONCAT('%', :q, '%'))
+    """, countQuery = """
+      SELECT count(r) FROM Room r LEFT JOIN r.host h LEFT JOIN h.user u
+      WHERE (:hiddenOnly = false OR r.hidden = true)
+        AND (:q IS NULL OR r.title LIKE CONCAT('%', :q, '%') OR r.address LIKE CONCAT('%', :q, '%')
+             OR r.code = :q OR u.nickname LIKE CONCAT('%', :q, '%'))
+    """)
+    org.springframework.data.domain.Page<Room> searchForAdmin(@Param("q") String q, @Param("hiddenOnly") boolean hiddenOnly,
+                                                             org.springframework.data.domain.Pageable pageable);
 
     List<Room> findByDuplicatePhotoSuspectTrue();
 

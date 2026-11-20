@@ -26,6 +26,9 @@ import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import SendIcon from "@mui/icons-material/Send";
 import HomeWorkOutlinedIcon from "@mui/icons-material/HomeWorkOutlined";
 import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { Menu, MenuItem } from "@mui/material";
+import { useBlockUser } from "../components/Moderation/useBlockUser";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import UserAvatar from "../components/UserAvatar";
@@ -338,6 +341,13 @@ export default function Messages() {
                         방 보기
                       </Button>
                     )}
+                    {active && active.participant !== false && !active.support && (
+                      <ConversationMenu
+                        key={active.id}
+                        userId={active.iAmHost ? active.guestId : active.hostUserId}
+                        nickname={active.counterpartNickname}
+                      />
+                    )}
                   </Stack>
 
                   {!active?.support && messages.some((m) => m.fromStaff) && (
@@ -463,5 +473,31 @@ export default function Messages() {
       </Container>
       <SiteFooter />
     </Box>
+  );
+}
+
+/** 대화방 머리의 더보기 메뉴: 상대 차단·차단 해제 */
+function ConversationMenu({ userId, nickname }: { userId: number; nickname?: string | null }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const { available, blocked, openDialog, dialog } = useBlockUser(userId, nickname);
+  if (!available) return null;
+  return (
+    <>
+      <IconButton size="small" aria-label="더보기" onClick={(e) => setAnchor(e.currentTarget)}>
+        <MoreVertIcon />
+      </IconButton>
+      <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}>
+        <MenuItem
+          onClick={() => {
+            setAnchor(null);
+            openDialog();
+          }}
+          sx={{ color: blocked ? undefined : "error.main" }}
+        >
+          {blocked ? "차단 해제" : "차단하기"}
+        </MenuItem>
+      </Menu>
+      {dialog}
+    </>
   );
 }

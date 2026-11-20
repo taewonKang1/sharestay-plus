@@ -194,6 +194,7 @@ public class AiController {
     private Optional<String> roomFacts(String code) {
         Optional<Room> r = roomRepository.findByCode(code.toUpperCase());
         if (r.isEmpty() && code.matches("\\d+")) r = roomRepository.findById(Long.parseLong(code));
+        if (r.isPresent() && r.get().isHiddenByAdmin()) r = Optional.empty(); // 운영진이 가린 방은 답하지 않는다
         return r.map(room -> String.join("\n",
                 "제목: " + room.getTitle(),
                 "주소: " + room.getAddress(),

@@ -39,4 +39,8 @@ public class RoomResponse {
     private Integer minStayMonths;
     private String nearestStation;
     private Integer stationDistanceM;
+
+    /** 운영진이 가린 방 (본인·운영진에게만 내려감) */
+    private boolean hidden;
+    private String hiddenReason;
 }

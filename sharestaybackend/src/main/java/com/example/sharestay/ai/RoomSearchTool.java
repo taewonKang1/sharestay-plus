@@ -20,6 +20,7 @@ public class RoomSearchTool {
 
     public static final String NAME = "search_rooms";
     private final EntityManager em;
+    private final com.example.sharestay.moderation.PersonalFilterService personalFilter;
 
     public Tool definition() {
         Map<String, Object> p = new LinkedHashMap<>();
@@ -51,8 +52,14 @@ public class RoomSearchTool {
 
     @Transactional(readOnly = true)
     public Map<String, Object> run(Map<String, Object> in) {
-        StringBuilder where = new StringBuilder(" from Room r where r.rentPrice >= 10000");
+        // 운영진이 가린 방 제외, 로그인 회원이 숨긴 방·차단한 사용자의 방 제외
+        StringBuilder where = new StringBuilder(" from Room r where r.rentPrice >= 10000 and (r.hidden is null or r.hidden = false)");
         Map<String, Object> params = new LinkedHashMap<>();
+        java.util.Set<Long> excluded = personalFilter.excludedRoomIds();
+        if (!excluded.isEmpty()) {
+            where.append(" and r.id not in :excluded");
+            params.put("excluded", excluded);
+        }
         String keyword = str(in.get("keyword"));
         if (keyword != null) {
             where.append(" and (lower(r.title) like :kw or lower(r.address) like :kw or lower(r.description) like :kw)");

@@ -25,6 +25,7 @@ public class RoommatePostService {
     private final RoommatePostRepository repository;
     private final CurrentUserService currentUser;
     private final ConversationService conversationService;
+    private final com.example.sharestay.moderation.PersonalFilterService personalFilter;
 
     public record PostRequest(String kind, String title, String intro, List<String> regions, Integer budgetMin,
                               Integer budgetMax, String moveIn, Integer stayMonths, String myGender, String myAge,
@@ -34,12 +35,17 @@ public class RoommatePostService {
                                Integer budgetMin, Integer budgetMax, String moveIn, Integer stayMonths, String myGender,
                                String myAge, String preferredGender, List<String> lifestyle, String status,
                                Long authorId, String authorNickname, String authorProfileImageUrl, String authorLifestyle,
-                               boolean mine, LocalDateTime createdAt, LocalDateTime updatedAt) {}
+                               boolean mine, LocalDateTime createdAt, LocalDateTime updatedAt,
+                               boolean hidden, String hiddenReason) {}
 
     @Transactional(readOnly = true)
     public List<PostResponse> listOpen() {
         Long me = currentUser.find().map(User::getId).orElse(null);
-        return repository.findOpen().stream().map(p -> toResponse(p, me)).toList();
+        // 로그인 회원: 차단한 사용자의 글은 뺀다
+        var filter = personalFilter.current();
+        return repository.findOpen().stream()
+                .filter(p -> !filter.hidesAuthor(p.getAuthor().getId()))
+                .map(p -> toResponse(p, me)).toList();
     }
 
     @Transactional(readOnly = true)
@@ -52,8 +58,9 @@ public class RoommatePostService {
     public PostResponse get(String key) {
         RoommatePost p = load(key);
         Long me = currentUser.find().map(User::getId).orElse(null);
-        boolean canSee = RoommatePost.OPEN.equals(p.getStatus())
-                || (me != null && p.getAuthor().getId().equals(me)) || currentUser.isAdmin();
+        boolean privileged = (me != null && p.getAuthor().getId().equals(me)) || currentUser.isAdmin();
+        // 운영진이 가린 글은 작성자 본인과 운영진만 볼 수 있다
+        boolean canSee = privileged || (RoommatePost.OPEN.equals(p.getStatus()) && !p.isHiddenByAdmin());
         if (!canSee || RoommatePost.DELETED.equals(p.getStatus())) throw new EntityNotFoundException("글을 찾을 수 없습니다.");
         return toResponse(p, me);
     }
@@ -85,7 +92,7 @@ public class RoommatePostService {
         String s = status == null ? "" : status.trim().toUpperCase();
         if (!Set.of(RoommatePost.OPEN, RoommatePost.CLOSED, RoommatePost.DELETED).contains(s)) throw new IllegalArgumentException("바꿀 수 없는 상태입니다.");
         if (RoommatePost.OPEN.equals(s) && !RoommatePost.OPEN.equals(p.getStatus())
-                && repository.countByAuthorIdAndStatus(me.getId(), RoommatePost.OPEN) >= MAX_OPEN_PER_USER) {
+                && repository.countByAuthorIdAndStatus(p.getAuthor().getId(), RoommatePost.OPEN) >= MAX_OPEN_PER_USER) {
             throw new IllegalArgumentException("모집 중인 글은 " + MAX_OPEN_PER_USER + "개까지예요.");
         }
         p.setStatus(s);
@@ -95,6 +102,7 @@ public class RoommatePostService {
     @Transactional
     public ConversationResponse contact(String key, String message) {
         RoommatePost p = load(key);
+        if (p.isHiddenByAdmin() || RoommatePost.DELETED.equals(p.getStatus())) throw new EntityNotFoundException("글을 찾을 수 없습니다.");
         if (!RoommatePost.OPEN.equals(p.getStatus())) throw new IllegalArgumentException("모집이 끝난 글이에요.");
         return conversationService.openForPost(p, message);
     }
@@ -172,6 +180,7 @@ public class RoommatePostService {
         return new PostResponse(p.getId(), p.getCode(), p.getKind(), p.getTitle(), p.getIntro(), split(p.getRegions()),
                 p.getBudgetMin(), p.getBudgetMax(), p.getMoveIn(), p.getStayMonths(), p.getMyGender(), p.getMyAge(),
                 p.getPreferredGender(), split(p.getLifestyle()), p.getStatus(), a.getId(), a.getNickname(),
-                a.getProfileImageUrl(), a.getLifeStyle(), me != null && me.equals(a.getId()), p.getCreatedAt(), p.getUpdatedAt());
+                a.getProfileImageUrl(), a.getLifeStyle(), me != null && me.equals(a.getId()), p.getCreatedAt(), p.getUpdatedAt(),
+                p.isHiddenByAdmin(), p.isHiddenByAdmin() ? p.getHiddenReason() : null);
     }
 }

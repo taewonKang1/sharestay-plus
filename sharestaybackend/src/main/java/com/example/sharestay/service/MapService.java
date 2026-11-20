@@ -21,7 +21,7 @@ public class MapService {
 
     // 전체 방 지도 정보 조회
     public List<MapDto> getAllRoomsForMap() {
-        return roomRepository.findAll().stream()
+        return roomRepository.findAllVisible().stream()
                 .map(room -> MapDto.builder()
                         .roomId(room.getId())
                         .code(room.getCode())

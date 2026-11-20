@@ -105,6 +105,9 @@ export interface Review {
   content: string;
   createdAt: string;
   mine: boolean;
+  /** 운영진이 가린 후기 (작성자·운영진에게만 내려옴) */
+  hidden?: boolean;
+  hiddenReason?: string | null;
 }
 
 export interface RoomReviews {

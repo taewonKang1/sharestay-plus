@@ -19,6 +19,10 @@ import {
 } from "../lib/roommates";
 import DummyBadge from "../components/DummyBadge";
 import AiCompatCard from "../components/Roommates/AiCompatCard";
+import AdminModerationMenu from "../components/Moderation/AdminModerationMenu";
+import HiddenBanner from "../components/Moderation/HiddenBanner";
+import BlockUserButton from "../components/Moderation/BlockUserButton";
+import { isAdminUser } from "../lib/moderation";
 
 export default function RoommatePostDetail() {
   const { code = "" } = useParams();
@@ -86,11 +90,24 @@ export default function RoommatePostDetail() {
         ) : (
           <Paper sx={{ p: { xs: 2.5, md: 4 }, borderRadius: 4 }}>
             <Stack spacing={2.5}>
+              <HiddenBanner hidden={post.hidden} reason={post.hiddenReason} />
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
                 <Chip label={KIND_LABEL[post.kind]} color={post.kind === "TOGETHER" ? "primary" : "secondary"} />
                 {post.status !== "OPEN" && <Chip label="모집 마감" />}
                 {compat && (
                   <Chip label={`나와의 생활 궁합 ${compat.score}%`} sx={{ bgcolor: compatibilityColor(compat.level), color: "#fff", fontWeight: 800 }} />
+                )}
+                {isAdminUser(user) && (
+                  <Box sx={{ ml: "auto" }}>
+                    <AdminModerationMenu
+                      type="roommate-post"
+                      id={post.code}
+                      hidden={post.hidden}
+                      editTo={`/roommates/${post.code}/edit`}
+                      onHiddenChange={(hidden, hiddenReason) => setPost((prev) => (prev ? { ...prev, hidden, hiddenReason } : prev))}
+                      onDeleted={() => navigate("/roommates", { replace: true })}
+                    />
+                  </Box>
                 )}
               </Stack>
               <Box>
@@ -107,6 +124,8 @@ export default function RoommatePostDetail() {
                       .join(" · ")}
                   </Typography>
                 </Box>
+                <Box sx={{ flex: 1 }} />
+                {!post.mine && <BlockUserButton userId={post.authorId} nickname={post.authorNickname} />}
               </Stack>
               <Divider />
               <Stack spacing={1}>

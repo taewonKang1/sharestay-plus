@@ -29,10 +29,17 @@ public class RoomReviewService {
     @Transactional(readOnly = true)
     public RoomReviewsResponse forRoom(Long roomId) {
         Optional<User> me = currentUser.find();
-        List<RoomReview> list = reviewRepository.findAllByRoomIdOrderByCreatedAtDesc(roomId);
-        double avg = list.stream().mapToInt(RoomReview::getRating).average().orElse(0);
-        return new RoomReviewsResponse(Math.round(avg * 10) / 10.0, list.size(),
-                list.stream().map(r -> toResponse(r, me.orElse(null))).toList());
+        boolean admin = currentUser.isAdmin();
+        Long myId = me.map(User::getId).orElse(null);
+        List<RoomReview> all = reviewRepository.findAllByRoomIdOrderByCreatedAtDesc(roomId);
+        // 평점·개수는 보이는 후기로만 계산. 가린 후기는 운영진과 작성자 본인에게만 (가렸다는 표시와 함께)
+        List<RoomReview> visible = all.stream().filter(r -> !r.isHiddenByAdmin()).toList();
+        List<RoomReview> shown = all.stream()
+                .filter(r -> !r.isHiddenByAdmin() || admin || (myId != null && r.getAuthor().getId().equals(myId)))
+                .toList();
+        double avg = visible.stream().mapToInt(RoomReview::getRating).average().orElse(0);
+        return new RoomReviewsResponse(Math.round(avg * 10) / 10.0, visible.size(),
+                shown.stream().map(r -> toResponse(r, me.orElse(null))).toList());
     }
 
     @Transactional(readOnly = true)
@@ -91,6 +98,7 @@ public class RoomReviewService {
         return new ReviewResponse(r.getId(), r.getRoom().getId(), r.getAuthor().getId(),
                 r.getAuthor().getNickname(), r.getRating(), r.getContent(), r.getCreatedAt(),
                 me != null && r.getAuthor().getId().equals(me.getId()),
-                r.getAuthor().getProfileImageUrl());
+                r.getAuthor().getProfileImageUrl(), r.isHiddenByAdmin(),
+                r.isHiddenByAdmin() ? r.getHiddenReason() : null);
     }
 }

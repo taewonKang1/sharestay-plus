@@ -42,6 +42,9 @@ import {
   type RoomReviews,
   type RoommateApplication,
 } from "../../lib/community";
+import AdminModerationMenu from "../Moderation/AdminModerationMenu";
+import HiddenBanner from "../Moderation/HiddenBanner";
+import { isAdminUser } from "../../lib/moderation";
 
 type ContactProps = {
   roomId: number;
@@ -503,13 +506,28 @@ export function RoomReviewsSection({ roomId }: { roomId: number }) {
                 <Typography variant="caption" color="text.secondary">
                   {formatDateTime(r.createdAt)}
                 </Typography>
-                {(r.mine || user?.roles?.includes("ADMIN")) && (
-                  <Button size="small" color="inherit" onClick={() => remove(r.id)}>
-                    삭제
-                  </Button>
+                {isAdminUser(user) ? (
+                  <AdminModerationMenu
+                    type="review"
+                    id={r.id}
+                    hidden={r.hidden}
+                    onHiddenChange={() => load()}
+                    onDeleted={() => load()}
+                  />
+                ) : (
+                  r.mine && (
+                    <Button size="small" color="inherit" onClick={() => remove(r.id)}>
+                      삭제
+                    </Button>
+                  )
                 )}
               </Stack>
             </Stack>
+            {r.hidden && (
+              <Box sx={{ mt: 1 }}>
+                <HiddenBanner hidden reason={r.hiddenReason} />
+              </Box>
+            )}
             <Typography whiteSpace="pre-line" sx={{ mt: 0.5 }}>
               {r.content}
             </Typography>

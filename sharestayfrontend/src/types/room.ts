@@ -71,6 +71,9 @@ export interface RoomSummary {
   minStayMonths?: number | null;
   nearestStation?: string | null;
   stationDistanceM?: number | null;
+  /** 운영진이 가린 방 (호스트 본인·운영진에게만 내려옴) */
+  hidden?: boolean;
+  hiddenReason?: string | null;
 }
 
 export interface RoomRequestPayload {
@@ -259,6 +262,8 @@ export const mapRoomFromApi = (
     minStayMonths: room.minStayMonths ?? null,
     nearestStation: room.nearestStation && room.nearestStation !== "-" ? room.nearestStation : null,
     stationDistanceM: room.stationDistanceM ?? null,
+    hidden: Boolean((room as { hidden?: boolean }).hidden),
+    hiddenReason: (room as { hiddenReason?: string | null }).hiddenReason ?? null,
 
     // hostIntroduction: "hostIntroduction" in room ? room.hostIntroduction ?? undefined : undefined,
     // hostNickname: "hostNickname" in room ? room.hostNickname ?? undefined : undefined,

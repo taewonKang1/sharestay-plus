@@ -27,6 +27,7 @@ public class RoommateApplicationService {
     private final RoomRepository roomRepository;
     private final CurrentUserService currentUser;
     private final com.example.sharestay.push.Notifier notifier;
+    private final com.example.sharestay.moderation.BlockService blockService;
 
     static User ownerOf(Room room) {
         return room.getHost() != null ? room.getHost().getUser() : null;
@@ -41,6 +42,15 @@ public class RoommateApplicationService {
         User owner = ownerOf(room);
         if (owner != null && owner.getId().equals(me.getId())) {
             throw new IllegalArgumentException("본인이 등록한 방에는 신청할 수 없습니다.");
+        }
+        if (room.isHiddenByAdmin()) throw new EntityNotFoundException("방을 찾을 수 없습니다.");
+        if (owner != null) {
+            if (blockService.hasBlocked(owner.getId(), me.getId())) {
+                throw new IllegalArgumentException("이 방에는 입주 신청을 보낼 수 없어요.");
+            }
+            if (blockService.hasBlocked(me.getId(), owner.getId())) {
+                throw new IllegalArgumentException("차단한 사용자의 방이에요. 차단을 풀면 신청할 수 있어요.");
+            }
         }
         if (applicationRepository.existsByRoomIdAndApplicantIdAndStatus(room.getId(), me.getId(), PENDING)
                 || applicationRepository.existsByRoomIdAndApplicantIdAndStatus(room.getId(), me.getId(), ACCEPTED)) {
