@@ -17,6 +17,7 @@ public class AiSettings {
 
     static final String MODEL_KEY = "ai_model";
     static final String CAP_KEY = "ai_daily_cap_usd";
+    static final String GENERAL_MODEL_KEY = "ai_general_model";
     public static final String DEFAULT_MODEL = "claude-haiku-5-5";
 
     /** 고를 수 있는 모델과 정가 (100만 토큰당, 백만분의 1달러 단위) */
@@ -30,6 +31,7 @@ public class AiSettings {
     private final AppSettingRepository settings;
     private volatile String model;
     private volatile Long capMicros;
+    private volatile String generalModel;
 
     public AiSettings(AppSettingRepository settings) {
         this.settings = settings;
@@ -45,6 +47,15 @@ public class AiSettings {
             model = v != null && MODELS.stream().anyMatch(m -> m.id().equals(v)) ? v : DEFAULT_MODEL;
         }
         return model;
+    }
+
+    /** 회원용 범용 AI 비서 모델 (사이트 도우미와 따로 정한다) */
+    public String generalModel() {
+        if (generalModel == null) {
+            String v = settings.findById(GENERAL_MODEL_KEY).map(AppSetting::getValue).orElse(null);
+            generalModel = v != null && MODELS.stream().anyMatch(m -> m.id().equals(v)) ? v : DEFAULT_MODEL;
+        }
+        return generalModel;
     }
 
     public long dailyCapMicros() {
@@ -63,7 +74,12 @@ public class AiSettings {
     }
 
     @Transactional
-    public void update(String newModel, Double capUsd, String by) {
+    public void update(String newModel, String newGeneralModel, Double capUsd, String by) {
+        if (newGeneralModel != null) {
+            if (MODELS.stream().noneMatch(m -> m.id().equals(newGeneralModel))) throw new IllegalArgumentException("고를 수 없는 모델입니다.");
+            save(GENERAL_MODEL_KEY, newGeneralModel, by);
+            generalModel = newGeneralModel;
+        }
         if (newModel != null) {
             if (MODELS.stream().noneMatch(m -> m.id().equals(newModel))) throw new IllegalArgumentException("고를 수 없는 모델입니다.");
             save(MODEL_KEY, newModel, by);
@@ -86,6 +102,7 @@ public class AiSettings {
     public Map<String, Object> view() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("model", model());
+        m.put("generalModel", generalModel());
         m.put("models", MODELS.stream().map(i -> Map.of("id", i.id(), "label", i.label(), "note", i.note(),
                 "inputUsdPerMTok", i.inputMicrosPerMTok() / 1e6, "outputUsdPerMTok", i.outputMicrosPerMTok() / 1e6)).toList());
         m.put("capUsd", dailyCapMicros() / 1e6);

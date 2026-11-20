@@ -70,23 +70,102 @@ public class AiService {
         if (used > perDay) throw new IllegalArgumentException("오늘 쓸 수 있는 AI 횟수(" + perDay + "회)를 다 썼어요. 내일 다시 이용해 주세요.");
     }
 
+    /** 답변과 함께 실제 모델·토큰·비용 */
+    public record Result(String text, String requestedModel, String model, long inputTokens, long outputTokens, long costMicros,
+                         String stopReason) {}
+
     /** 일반 대화 답변 (짧고 빠르게) */
     public String chat(String feature, String system, List<MessageParam> messages, long maxTokens) {
-        String model = settings.model();
-        MessageCreateParams params = MessageCreateParams.builder()
+        return chatResult(feature, system, messages, maxTokens, null, OutputConfig.Effort.LOW).text();
+    }
+
+    /**
+     * 대화 호출. modelOverride 가 null 이면 관리자 설정 모델, effort 가 null 이면 모델 기본값.
+     */
+    public Result chatResult(String feature, String system, List<MessageParam> messages, long maxTokens,
+                             String modelOverride, OutputConfig.Effort effort) {
+        String model = modelOverride != null ? modelOverride : settings.model();
+        MessageCreateParams.Builder b = MessageCreateParams.builder()
                 .model(model)
                 .maxTokens(Math.max(maxTokens, 4000L))
                 .system(system)
-                .messages(messages)
-                .outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.LOW).build())
-                .build();
+                .messages(messages);
+        if (effort != null) b.outputConfig(OutputConfig.builder().effort(effort).build());
+        MessageCreateParams params = b.build();
         Message res = call(() -> client().messages().create(params));
-        usageService.record(feature, model, res.usage().inputTokens(), res.usage().outputTokens());
-        if (res.stopReason().isPresent() && res.stopReason().get().equals(StopReason.REFUSAL)) {
-            return "죄송해요, 이 질문에는 답할 수 없어요. 궁금한 점을 다르게 물어봐 주세요.";
-        }
-        return res.content().stream().flatMap(b -> b.text().stream()).map(t -> t.text())
+        String actual = res.model().asString();
+        long cost = usageService.record(feature, actual, res.usage().inputTokens(), res.usage().outputTokens());
+        String stop = res.stopReason().map(Object::toString).orElse(null);
+        String text = res.content().stream().flatMap(x -> x.text().stream()).map(t -> t.text())
                 .collect(Collectors.joining("\n")).trim();
+        if (res.stopReason().isPresent() && res.stopReason().get().equals(StopReason.REFUSAL)) {
+            text = "죄송해요, 이 질문에는 답할 수 없어요. 궁금한 점을 다르게 물어봐 주세요.";
+        } else if (res.stopReason().isPresent() && res.stopReason().get().equals(StopReason.MAX_TOKENS)) {
+            text = text + "\n\n(답변이 길어 여기서 끊겼어요. \"계속\"이라고 보내면 이어서 써요.)";
+        }
+        return new Result(text, model, actual, res.usage().inputTokens(), res.usage().outputTokens(), cost, stop);
+    }
+
+    /**
+     * 도구를 쓸 수 있는 대화 (예: 방 검색). 모델이 도구를 부르면 서버에서 실행해 결과를 돌려주고, 답이 나올 때까지 최대 5번 반복한다.
+     * 매 호출의 토큰·비용을 모두 기록하고 합계를 돌려준다.
+     */
+    public Result chatWithTools(String feature, String system, List<MessageParam> messages, long maxTokens,
+                                String modelOverride, OutputConfig.Effort effort,
+                                List<com.anthropic.models.messages.Tool> tools,
+                                java.util.function.BiFunction<String, Map<String, Object>, Object> runTool) {
+        String model = modelOverride != null ? modelOverride : settings.model();
+        List<MessageParam> convo = new java.util.ArrayList<>(messages);
+        long in = 0, out = 0, cost = 0;
+        String actual = model;
+        com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (int round = 0; round < 5; round++) {
+            MessageCreateParams.Builder b = MessageCreateParams.builder()
+                    .model(model)
+                    .maxTokens(Math.max(maxTokens, 4000L))
+                    .system(system)
+                    .messages(convo);
+            tools.forEach(b::addTool);
+            if (effort != null) b.outputConfig(OutputConfig.builder().effort(effort).build());
+            MessageCreateParams params = b.build();
+            Message res = call(() -> client().messages().create(params));
+            actual = res.model().asString();
+            in += res.usage().inputTokens();
+            out += res.usage().outputTokens();
+            cost += usageService.record(feature, actual, res.usage().inputTokens(), res.usage().outputTokens());
+            String stop = res.stopReason().map(Object::toString).orElse(null);
+            boolean toolUse = res.stopReason().isPresent() && res.stopReason().get().equals(StopReason.TOOL_USE);
+            if (!toolUse) {
+                String text = res.content().stream().flatMap(x -> x.text().stream()).map(t -> t.text())
+                        .collect(Collectors.joining("\n")).trim();
+                if (res.stopReason().isPresent() && res.stopReason().get().equals(StopReason.REFUSAL)) {
+                    text = "죄송해요, 이 질문에는 답할 수 없어요. 궁금한 점을 다르게 물어봐 주세요.";
+                } else if (res.stopReason().isPresent() && res.stopReason().get().equals(StopReason.MAX_TOKENS)) {
+                    text = text + "\n\n(답변이 길어 여기서 끊겼어요. \"계속\"이라고 보내면 이어서 써요.)";
+                }
+                return new Result(text, model, actual, in, out, cost, stop);
+            }
+            // 도구 실행: 모든 tool_use 결과를 한 메시지로 돌려준다
+            convo.add(res.toParam());
+            List<ContentBlockParam> results = new java.util.ArrayList<>();
+            for (var block : res.content()) {
+                if (block.toolUse().isEmpty()) continue;
+                var tu = block.toolUse().get();
+                String body;
+                boolean error = false;
+                try {
+                    Map<String, Object> input = tu._input().convert(new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+                    body = json.writeValueAsString(runTool.apply(tu.name(), input == null ? Map.of() : input));
+                } catch (Exception e) {
+                    body = "도구 실행 실패: " + e.getMessage();
+                    error = true;
+                }
+                results.add(ContentBlockParam.ofToolResult(com.anthropic.models.messages.ToolResultBlockParam.builder()
+                        .toolUseId(tu.id()).content(body).isError(error).build()));
+            }
+            convo.add(MessageParam.ofUserOfContentBlockParams(results));
+        }
+        return new Result("검색을 여러 번 했지만 답을 정리하지 못했어요. 조건을 조금 바꿔 다시 물어봐 주세요.", model, actual, in, out, cost, "tool_loop_limit");
     }
 
     /** 정해진 형식(JSON)으로 받는 호출 */
@@ -100,7 +179,7 @@ public class AiService {
                 .outputConfig(type)
                 .build();
         var res = call(() -> client().messages().create(params));
-        usageService.record(feature, model, res.usage().inputTokens(), res.usage().outputTokens());
+        usageService.record(feature, res.model().asString(), res.usage().inputTokens(), res.usage().outputTokens());
         if (res.stopReason().isPresent() && res.stopReason().get().equals(StopReason.REFUSAL)) {
             throw new IllegalArgumentException("AI가 이 요청은 처리하지 않았어요.");
         }

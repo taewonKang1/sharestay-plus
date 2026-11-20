@@ -40,6 +40,7 @@ const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 import { AuthProvider } from "./auth/AuthContext";
 import PresenceTracker from "./components/PresenceTracker";
 import AiAssistant from "./components/AiAssistant";
+import AiChat from "./pages/AiChat";
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const ContactBoard = lazy(() => import("./pages/ContactBoard"));
 const Contact = lazy(() => import("./pages/Contact"));
@@ -102,6 +103,14 @@ function App() {
             <Route path="/login-success" element={<LoginSuccess />} />
               <Route path="/signup" element={<Signup />} />
               <Route path="/guide" element={<Guide />} />
+              <Route
+                path="/ai"
+                element={
+                  <ProtectedRoute>
+                    <AiChat />
+                  </ProtectedRoute>
+                }
+              />
               <Route path="/rooms" element={<Rooms />} />
               <Route path="/rooms/:roomId" element={<RoomDetail />} />
               <Route path="/RoomMap" element={<RoomMap />} />

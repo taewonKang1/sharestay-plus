@@ -3,7 +3,7 @@ import { Alert, Box, Button, Chip, CircularProgress, Link, Paper, Stack, Typogra
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import { useEffect, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
-import { aiBriefing, aiEnabled, type Briefing } from "../../lib/ai";
+import { aiBriefing, aiEnabled, latestBriefing, type SavedBriefing } from "../../lib/ai";
 import { apiErrorMessage } from "../../lib/community";
 import AiLabel from "../AiLabel";
 
@@ -12,29 +12,27 @@ const LABEL = { HIGH: "긴급", MEDIUM: "보통", LOW: "낮음" } as const;
 
 export default function AiBriefing({ onOpenInquiries }: { onOpenInquiries: () => void }) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [data, setData] = useState<Briefing | null>(null);
+  const [saved, setSaved] = useState<SavedBriefing | null>(null);
+  const data = saved?.briefing ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     void aiEnabled().then(setEnabled);
+    latestBriefing().then(setSaved).catch(() => undefined);
   }, []);
 
   const run = async () => {
     setBusy(true);
     setError(null);
     try {
-      setData(await aiBriefing());
+      setSaved(await aiBriefing());
     } catch (err) {
       setError(apiErrorMessage(err, "브리핑을 만들지 못했어요."));
     } finally {
       setBusy(false);
     }
   };
-
-  if (enabled === false) {
-    return <Alert severity="info">AI가 꺼져 있어 브리핑을 만들 수 없어요. (API 키가 없거나 오늘 비용 상한에 닿았어요)</Alert>;
-  }
 
   return (
     <Paper sx={{ p: { xs: 2, md: 3 }, borderRadius: 3 }}>
@@ -49,10 +47,20 @@ export default function AiBriefing({ onOpenInquiries }: { onOpenInquiries: () =>
           {busy ? "정리하는 중…" : data ? "다시 정리" : "브리핑 만들기"}
         </Button>
       </Stack>
+      {enabled === false && (
+        <Alert severity="info" sx={{ mb: 1.5 }}>AI가 꺼져 있어 새 브리핑은 만들 수 없어요. (API 키가 없거나 오늘 비용 상한에 닿았어요)</Alert>
+      )}
       {error && <Alert severity="error">{error}</Alert>}
       {data && (
         <Stack spacing={1.5}>
-          <AiLabel text="AI 요약 · 처리 전 원문을 확인하세요" />
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+            <AiLabel text="AI 요약 · 처리 전 원문을 확인하세요" />
+            {saved && (
+              <Typography variant="caption" color="text.secondary" data-testid="briefing-saved-at">
+                {new Date(saved.createdAt).toLocaleString("ko-KR")} 생성{saved.createdBy ? ` · ${saved.createdBy}` : ""} · 저장됨
+              </Typography>
+            )}
+          </Stack>
           <Typography sx={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>{data.summary}</Typography>
           {data.items.map((it, i) => (
             <Paper key={i} variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>

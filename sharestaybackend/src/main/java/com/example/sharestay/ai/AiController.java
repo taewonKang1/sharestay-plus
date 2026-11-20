@@ -4,6 +4,8 @@ import com.anthropic.models.messages.Base64ImageSource;
 import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.ImageBlockParam;
 import com.anthropic.models.messages.MessageParam;
+import java.util.LinkedHashMap;
+import com.anthropic.models.messages.OutputConfig;
 import com.example.sharestay.entity.Room;
 import com.example.sharestay.entity.User;
 import com.example.sharestay.loginlog.LoginRecordService;
@@ -21,6 +23,7 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -34,6 +37,9 @@ public class AiController {
     private final AiService ai;
     private final AiUsageService usageService;
     private final AiSettings settings;
+    private final RoomSearchTool roomSearch;
+    private final AiBriefingRepository briefings;
+    private final com.fasterxml.jackson.databind.ObjectMapper json;
     private final com.example.sharestay.adminsettings.RoleChangePinService pinService;
     private final CurrentUserService currentUser;
     private final RoomRepository roomRepository;
@@ -59,7 +65,7 @@ public class AiController {
         return out;
     }
 
-    public record SettingsRequest(String model, Double dailyCapUsd) {}
+    public record SettingsRequest(String model, String generalModel, Double dailyCapUsd) {}
 
     /** 관리자: 모델·하루 한도 바꾸기 (관리자 비밀번호 확인) */
     @PutMapping("/admin/ai/settings")
@@ -68,7 +74,7 @@ public class AiController {
         if (!currentUser.isAdmin()) throw new AccessDeniedException("admin only");
         pinService.requireUnlock(unlock);
         User me = currentUser.require();
-        settings.update(req == null ? null : req.model(), req == null ? null : req.dailyCapUsd(), me.getNickname() + " (" + me.getMemberCode() + ")");
+        settings.update(req == null ? null : req.model(), req == null ? null : req.generalModel(), req == null ? null : req.dailyCapUsd(), me.getNickname() + " (" + me.getMemberCode() + ")");
         return usage();
     }
 
@@ -79,7 +85,10 @@ public class AiController {
 
     static final String SITE_GUIDE = """
             너는 룸쉐어·룸메이트 매칭 사이트 'ShareStay+'의 안내 도우미다. 한국어로, 친절하고 짧게(보통 3~6문장) 답한다.
-            지금 이 사이트는 시연용이며, 화면의 방·회원·후기·게시글은 모두 실제가 아닌 더미 데이터다. 실제 방이 있는 것처럼 말하지 않는다.
+            지금 이 사이트는 시연용이며, 화면의 방·회원·후기·게시글은 모두 실제가 아닌 더미 데이터다. 방을 소개할 때 더미 데이터라고 한 번 밝힌다.
+            이용자가 방을 찾아 달라고 하거나 조건에 맞는 방을 물으면 search_rooms 도구로 사이트의 방 목록을 직접 검색해서
+            방 제목, 월세·보증금, 가까운 역, 링크(/rooms/코드)를 2~5개 골라 알려 준다. 검색 결과에 없는 방은 지어내지 않는다.
+            결과가 없으면 조건을 하나 넓혀 다시 검색하고, 그래도 없으면 없다고 말한 뒤 방 찾기(/rooms)를 안내한다.
 
             사이트에서 할 수 있는 일과 위치:
             - 방 찾기(/rooms): 지역·가격·방 종류·옵션, 지하철역까지 도보 시간, 관리비 포함 여부, 최소 거주 기간으로 거를 수 있다. 지도로 찾기(/RoomMap).
@@ -98,8 +107,52 @@ public class AiController {
             - 모르는 것, 사이트에 없는 기능은 지어내지 말고 '고객센터 문의(/contact)'나 운영진 1:1 대화를 안내한다.
             - 법률·세금 판단은 일반 정보로만 말하고 전문가 확인을 권한다.
             - 개인정보(주민번호, 비밀번호, 계좌번호)는 묻지도 받지도 않는다.
-            - 링크는 위의 경로만 쓴다.
+            - 링크는 위의 경로와 검색 결과의 /rooms/코드 링크만 쓴다.
             """;
+
+    static final String GENERAL_GUIDE = """
+            너는 ShareStay+ 회원이 일상에서 두루 쓰는 AI 비서다. 질문의 언어로(보통 한국어) 정확하고 도움이 되게 답한다.
+            글쓰기, 번역, 요약, 공부, 코딩, 일정·여행 계획, 생활 정보, 이사·자취 팁 등 무엇이든 돕는다.
+            짧은 질문에는 짧게, 깊이 있는 질문에는 필요한 만큼 자세히 답한다. 목록이나 단계가 도움이 되면 써도 된다.
+            모르는 것이나 최신 정보(오늘 뉴스, 실시간 시세·날씨 등)는 알 수 없다고 솔직히 말한다. 인터넷 검색은 할 수 없다.
+            ShareStay+의 방을 찾아 달라고 하면 search_rooms 도구로 사이트의 방 목록을 검색해 링크(/rooms/코드)와 함께 알려 준다.
+            사이트의 방·회원 정보는 시연용 더미 데이터다.
+            의료·법률·세금·투자 판단은 일반 정보로만 말하고 전문가 확인을 권한다. 주민번호·비밀번호·계좌번호는 묻지 않는다.
+            """;
+
+    /** 대화 기록 정리: 첫 턴과 마지막 턴은 사용자, 최근 maxTurns 개, 턴당 maxChars 자 */
+    private static List<MessageParam> toMessages(List<ChatTurn> raw, int maxTurns, int maxChars) {
+        if (raw == null || raw.isEmpty()) throw new IllegalArgumentException("질문을 입력해 주세요.");
+        List<ChatTurn> turns = raw.stream().filter(t -> t != null && t.content() != null && !t.content().isBlank()).toList();
+        turns = turns.subList(Math.max(0, turns.size() - maxTurns), turns.size());
+        while (!turns.isEmpty() && "assistant".equals(turns.get(0).role())) turns = turns.subList(1, turns.size());
+        if (turns.isEmpty() || "assistant".equals(turns.get(turns.size() - 1).role())) throw new IllegalArgumentException("질문을 입력해 주세요.");
+        List<MessageParam> msgs = new ArrayList<>();
+        for (ChatTurn t : turns) {
+            String text = t.content().length() > maxChars ? t.content().substring(0, maxChars) : t.content();
+            msgs.add("assistant".equals(t.role()) ? MessageParam.ofAssistant(text) : MessageParam.ofUser(text));
+        }
+        return msgs;
+    }
+
+    private Map<String, Object> answer(AiService.Result r, boolean showCost) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("answer", r.text());
+        out.put("model", r.model());
+        out.put("modelLabel", AiSettings.info(r.model()).label());
+        if (showCost) {
+            out.put("requestedModel", r.requestedModel());
+            out.put("inputTokens", r.inputTokens());
+            out.put("outputTokens", r.outputTokens());
+            out.put("costUsd", r.costMicros() / 1e6);
+        }
+        return out;
+    }
+
+    private Object runTool(String name, Map<String, Object> input) {
+        if (RoomSearchTool.NAME.equals(name)) return roomSearch.run(input);
+        throw new IllegalArgumentException("모르는 도구: " + name);
+    }
 
     private static final Pattern ROOM_PATH = Pattern.compile("^/rooms?/([A-Za-z0-9-]{4,20})$");
 
@@ -108,18 +161,7 @@ public class AiController {
     public Map<String, Object> chat(@RequestBody ChatRequest req, HttpServletRequest http) {
         Optional<User> me = currentUser.find();
         ai.takeQuota(me.map(u -> "u" + u.getId()).orElse("ip" + LoginRecordService.clientIp(http)), me.isPresent() ? 40 : 15);
-        if (req == null || req.messages() == null || req.messages().isEmpty()) throw new IllegalArgumentException("질문을 입력해 주세요.");
-
-        List<ChatTurn> turns = req.messages().stream().filter(t -> t != null && t.content() != null && !t.content().isBlank()).toList();
-        turns = turns.subList(Math.max(0, turns.size() - 12), turns.size());
-        // 첫 턴은 사용자부터, 마지막도 사용자 질문이어야 한다
-        while (!turns.isEmpty() && "assistant".equals(turns.get(0).role())) turns = turns.subList(1, turns.size());
-        if (turns.isEmpty() || "assistant".equals(turns.get(turns.size() - 1).role())) throw new IllegalArgumentException("질문을 입력해 주세요.");
-        List<MessageParam> msgs = new ArrayList<>();
-        for (ChatTurn t : turns) {
-            String text = t.content().length() > 1000 ? t.content().substring(0, 1000) : t.content();
-            msgs.add("assistant".equals(t.role()) ? MessageParam.ofAssistant(text) : MessageParam.ofUser(text));
-        }
+        List<MessageParam> msgs = toMessages(req == null ? null : req.messages(), 12, 1000);
 
         StringBuilder system = new StringBuilder(SITE_GUIDE);
         system.append("\n이용자: ").append(me.map(u -> "로그인한 회원 (" + u.getNickname() + ")").orElse("로그인하지 않은 방문자")).append("\n");
@@ -127,7 +169,25 @@ public class AiController {
         system.append("이용자가 지금 보고 있는 화면: ").append(path.length() > 80 ? path.substring(0, 80) : path).append("\n");
         Matcher mm = ROOM_PATH.matcher(path);
         if (mm.matches()) roomFacts(mm.group(1)).ifPresent(f -> system.append("\n이 화면의 방 정보(더미 데이터):\n").append(f).append("\n"));
-        return Map.of("answer", ai.chat("chat", system.toString(), msgs, 1200));
+        AiService.Result r = ai.chatWithTools("chat", system.toString(), msgs, 1200, null, OutputConfig.Effort.LOW,
+                List.of(roomSearch.definition()), this::runTool);
+        return answer(r, currentUser.isAdmin());
+    }
+
+    public record GeneralRequest(List<ChatTurn> messages) {}
+
+    /** 회원용 범용 AI 비서 (일상 질문 + 사이트 방 검색). 모델은 관리자 콘솔의 '범용 AI 비서 모델' 설정을 따른다 */
+    @PostMapping("/ai/general")
+    @Transactional(readOnly = true)
+    public Map<String, Object> general(@RequestBody GeneralRequest req) {
+        User me = currentUser.require();
+        boolean admin = currentUser.isAdmin();
+        ai.takeQuota("general" + me.getId(), admin ? 300 : 30);
+        List<MessageParam> msgs = toMessages(req == null ? null : req.messages(), 20, 4000);
+        String model = settings.generalModel();
+        String system = GENERAL_GUIDE + "\n오늘 날짜(한국 시간): " + LoginRecordService.now().toLocalDate() + "\n이용자 닉네임: " + me.getNickname() + "\n";
+        AiService.Result r = ai.chatWithTools("general", system, msgs, 4000, model, null, List.of(roomSearch.definition()), this::runTool);
+        return answer(r, admin);
     }
 
     private Optional<String> roomFacts(String code) {
@@ -253,10 +313,28 @@ public class AiController {
             @JsonPropertyDescription("왜 먼저 봐야 하는지") String reason,
             @JsonPropertyDescription("HIGH, MEDIUM, LOW") String priority) {}
 
-    @GetMapping("/admin/ai/briefing")
+    public record SavedBriefing(Briefing briefing, java.time.Instant createdAt, String createdBy) {}
+
+    /** 관리자: 마지막으로 만든 브리핑 (AI가 꺼져 있어도 보인다) */
+    @GetMapping("/admin/ai/briefing/latest")
     @Transactional(readOnly = true)
-    public Briefing briefing() {
+    public ResponseEntity<SavedBriefing> latestBriefing() {
         if (!currentUser.isAdmin()) throw new AccessDeniedException("admin only");
+        return briefings.findFirstByOrderByIdDesc().map(r -> {
+            try {
+                return ResponseEntity.ok(new SavedBriefing(json.readValue(r.getContent(), Briefing.class), r.getCreatedAt(), r.getCreatedBy()));
+            } catch (Exception e) {
+                return ResponseEntity.noContent().<SavedBriefing>build();
+            }
+        }).orElse(ResponseEntity.noContent().<SavedBriefing>build());
+    }
+
+    /** 관리자: 브리핑 새로 만들고 저장 */
+    @PostMapping("/admin/ai/briefing")
+    @Transactional
+    public SavedBriefing briefing() throws Exception {
+        if (!currentUser.isAdmin()) throw new AccessDeniedException("admin only");
+        User me = currentUser.require();
         ai.takeQuota("briefing", 60);
         StringBuilder sb = new StringBuilder("[답변 대기 문의]\n");
         List<?> inq = em.createQuery("select i.id, i.category, i.title, i.content, i.createdAt from SupportInquiry i "
@@ -275,11 +353,18 @@ public class AiController {
                     .append(", 보증금 ").append(r[5]).append(Boolean.TRUE.equals(r[6]) ? ", 중복 사진 의심" : "").append(", 설명: ").append(cut((String) r[7], 150)).append("\n");
         }
         if (rooms.isEmpty()) sb.append("없음\n");
-        return ai.structured("briefing", """
+        Briefing b = ai.structured("briefing", """
                 너는 룸쉐어 사이트 운영진을 돕는다. 주어진 문의와 매물 목록만 근거로 오늘 먼저 처리할 일을 정리한다.
                 사기·안전 관련(선입금 요구, 외부 연락 유도, 중복 사진, 비정상적으로 싼 월세)과 오래 기다린 문의를 우선한다.
                 id는 주어진 값만 쓴다. 최대 10개.
                 """, List.of(ContentBlockParam.ofText(sb.toString())), Briefing.class, 2500);
+        AiBriefingRecord rec = new AiBriefingRecord();
+        rec.setCreatedAt(java.time.Instant.now());
+        rec.setCreatedBy(me.getNickname() + " (" + me.getMemberCode() + ")");
+        rec.setModel(settings.model());
+        rec.setContent(json.writeValueAsString(b));
+        briefings.save(rec);
+        return new SavedBriefing(b, rec.getCreatedAt(), rec.getCreatedBy());
     }
 
     // ---------- 도우미 ----------

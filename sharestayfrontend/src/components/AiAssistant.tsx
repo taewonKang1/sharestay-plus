@@ -11,7 +11,7 @@ import { apiErrorMessage } from "../lib/community";
 import AiLabel from "./AiLabel";
 
 const KEY = "sharestay.aiChat";
-const HIDE_ON = ["/login", "/signup", "/admin"];
+const HIDE_ON = ["/login", "/signup", "/admin", "/ai"];
 const QUICK = ["방은 어떻게 구하나요?", "계약 전에 뭘 확인해야 해요?", "보증금 사기를 피하려면?", "방은 어떻게 등록하나요?"];
 
 const load = (): AiTurn[] => {
@@ -23,7 +23,7 @@ const load = (): AiTurn[] => {
 };
 
 /** 답변 속 "/rooms" 같은 사이트 경로를 링크로 */
-function Linkified({ text }: { text: string }) {
+export function Linkified({ text }: { text: string }) {
   const parts = text.split(/(\/(?:rooms|RoomMap|roommates|list-room|move-in|safety|guide|contact|profile|messages)[A-Za-z0-9/?=&_-]*)/g);
   return (
     <>

@@ -56,15 +56,18 @@ public class AiUsageService {
     }
 
     /** 호출 뒤 기록 */
-    public synchronized void record(String feature, String model, long input, long output) {
+    /** 호출 뒤 기록. 가격은 응답에 적힌 실제 모델 기준. 이번 호출 비용(백만분의 1달러)을 돌려준다 */
+    public synchronized long record(String feature, String model, long input, long output) {
         String day = today();
         AiSettings.ModelInfo price = AiSettings.info(model);
         long cost = (input * price.inputMicrosPerMTok() + output * price.outputMicrosPerMTok() + 999_999) / 1_000_000;
+        String m = model == null || model.isBlank() ? "unknown" : (model.length() > 40 ? model.substring(0, 40) : model);
         tx.executeWithoutResult(status -> {
-            AiUsage u = repository.findByDayAndFeature(day, feature).orElseGet(() -> {
+            AiUsage u = repository.findByDayAndFeatureAndModel(day, feature, m).orElseGet(() -> {
                 AiUsage n = new AiUsage();
                 n.setDay(day);
                 n.setFeature(feature);
+                n.setModel(m);
                 return n;
             });
             u.setCalls(u.getCalls() + 1);
@@ -76,6 +79,7 @@ public class AiUsageService {
         });
         todayCache.keySet().removeIf(k -> !k.equals(day));
         todayCache.merge(day, cost, Long::sum);
+        return cost;
     }
 
     /** 관리자 화면용 요약 */
@@ -93,8 +97,18 @@ public class AiUsageService {
         out.put("inputTokens", rows.stream().mapToLong(AiUsage::getInputTokens).sum());
         out.put("outputTokens", rows.stream().mapToLong(AiUsage::getOutputTokens).sum());
         out.put("byFeature", rows.stream().map(r -> Map.of(
-                "feature", r.getFeature(), "calls", r.getCalls(), "usd", r.getCostMicros() / 1e6,
+                "feature", r.getFeature(), "model", r.getModel(), "calls", r.getCalls(), "usd", r.getCostMicros() / 1e6,
                 "inputTokens", r.getInputTokens(), "outputTokens", r.getOutputTokens())).toList());
+        Map<String, long[]> byModel = new TreeMap<>();
+        for (AiUsage r : rows) {
+            long[] a = byModel.computeIfAbsent(r.getModel(), k -> new long[4]);
+            a[0] += r.getCalls();
+            a[1] += r.getInputTokens();
+            a[2] += r.getOutputTokens();
+            a[3] += r.getCostMicros();
+        }
+        out.put("byModel", byModel.entrySet().stream().map(e -> Map.of("model", e.getKey(), "calls", e.getValue()[0],
+                "inputTokens", e.getValue()[1], "outputTokens", e.getValue()[2], "usd", e.getValue()[3] / 1e6)).toList());
         // 최근 30일 날짜별 합계
         String from = LoginRecordService.now().toLocalDate().minusDays(29).toString();
         Map<String, long[]> byDay = new TreeMap<>();

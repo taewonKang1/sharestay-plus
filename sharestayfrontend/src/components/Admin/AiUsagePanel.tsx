@@ -17,12 +17,14 @@ type Usage = {
   calls: number;
   inputTokens: number;
   outputTokens: number;
-  byFeature: { feature: string; calls: number; usd: number; inputTokens: number; outputTokens: number }[];
+  byFeature: { feature: string; model?: string; calls: number; usd: number; inputTokens: number; outputTokens: number }[];
   days: { day: string; calls: number; usd: number }[];
   monthUsd: number;
   keyConfigured: boolean;
   enabled: boolean;
   model: string;
+  generalModel: string;
+  byModel: { model: string; calls: number; inputTokens: number; outputTokens: number; usd: number }[];
   models: { id: string; label: string; note: string; inputUsdPerMTok: number; outputUsdPerMTok: number }[];
   lastChangedBy?: string | null;
 };
@@ -30,19 +32,20 @@ type Usage = {
 /** 모델·하루 한도 바꾸기 (관리자 비밀번호 확인 후 저장) */
 function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void }) {
   const [model, setModel] = useState(u.model);
+  const [generalModel, setGeneralModel] = useState(u.generalModel);
   const [cap, setCap] = useState(String(u.capUsd));
   const [pinOpen, setPinOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const capNum = Number(cap);
   const capValid = Number.isFinite(capNum) && capNum >= 0.1 && capNum <= 100;
-  const changed = model !== u.model || (capValid && Math.abs(capNum - u.capUsd) > 0.001);
+  const changed = model !== u.model || generalModel !== u.generalModel || (capValid && Math.abs(capNum - u.capUsd) > 0.001);
 
   const save = async (token: string) => {
     setSaving(true);
     setMsg(null);
     try {
-      const { data } = await api.put<Usage>("/admin/ai/settings", { model, dailyCapUsd: capNum }, { headers: { "X-Admin-Unlock": token } });
+      const { data } = await api.put<Usage>("/admin/ai/settings", { model, generalModel, dailyCapUsd: capNum }, { headers: { "X-Admin-Unlock": token } });
       onSaved(data);
       setMsg({ ok: true, text: "저장했어요. 바로 적용됩니다." });
     } catch (err) {
@@ -68,11 +71,8 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
     return m ? (2000 * m.inputUsdPerMTok + 400 * m.outputUsdPerMTok) / 1e6 : 0;
   };
 
-  return (
-    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, mt: 2.5 }}>
-      <Typography fontWeight={800} sx={{ mb: 1 }}>AI 설정</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>모델</Typography>
-      <RadioGroup value={model} onChange={(e) => setModel(e.target.value)}>
+  const picker = (value: string, onChange: (v: string) => void) => (
+      <RadioGroup value={value} onChange={(e) => onChange(e.target.value)}>
         {u.models.map((m) => (
           <FormControlLabel
             key={m.id}
@@ -91,6 +91,21 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
           />
         ))}
       </RadioGroup>
+  );
+
+  return (
+    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, mt: 2.5 }}>
+      <Typography fontWeight={800} sx={{ mb: 1 }}>AI 설정</Typography>
+      <Typography variant="body2" fontWeight={700} sx={{ mb: 0.25 }}>사이트 AI 기능 모델</Typography>
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+        AI에게 물어보기(떠 있는 도우미), 방 설명 초안, 궁합 설명, 약속서 다듬기, 메시지 사기 확인, 운영 브리핑
+      </Typography>
+      {picker(model, setModel)}
+      <Typography variant="body2" fontWeight={700} sx={{ mt: 2, mb: 0.25 }}>범용 AI 비서 모델</Typography>
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+        회원이 일상 질문에 쓰는 AI 비서 화면(/ai)
+      </Typography>
+      {picker(generalModel, setGeneralModel)}
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }} sx={{ mt: 1 }}>
         <TextField
           size="small"
@@ -109,7 +124,7 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
           {saving ? "저장 중…" : "저장 (관리자 비밀번호 확인)"}
         </Button>
       </Stack>
-      {model !== u.model && model !== "claude-haiku-5-5" && (
+      {((model !== u.model && model !== "claude-haiku-5-5") || (generalModel !== u.generalModel && generalModel !== "claude-haiku-5-5")) && (
         <Alert severity="warning" sx={{ mt: 1.5 }}>
           더 비싼 모델은 같은 하루 한도에서 처리할 수 있는 질문 수가 줄어요. 한도를 함께 확인해 주세요.
         </Alert>
@@ -135,6 +150,7 @@ const FEATURE: Record<string, string> = {
   compat: "룸메이트 궁합",
   agreement: "약속서 다듬기",
   briefing: "운영 브리핑",
+  general: "AI 비서(범용)",
   "scam-check": "메시지 사기 점검",
 };
 const usd = (v: number) => `$${v.toFixed(v < 1 ? 4 : 2)}`;
@@ -172,6 +188,7 @@ export default function AiUsagePanel() {
   if (error) return <Alert severity="error">{error}</Alert>;
   if (!u) return <LinearProgress />;
 
+  const modelLabel = (id: string) => u.models.find((x) => x.id === id)?.label ?? id;
   const pct = u.paused || u.capUsd <= 0 ? 100 : Math.min(100, (u.todayUsd / u.capUsd) * 100);
   const status = !u.keyConfigured
     ? { label: "API 키 없음 · 꺼짐", color: "default" as const }
@@ -186,7 +203,7 @@ export default function AiUsagePanel() {
         <Box sx={{ flex: 1 }}>
           <Typography variant="h6" fontWeight={800}>AI 실시간 사용량</Typography>
           <Typography variant="caption" color="text.secondary">
-            {u.model} · 오늘({u.day}, 한국 시간) · 10초마다 갱신{at ? ` · 마지막 ${at.toLocaleTimeString()}` : ""}
+            사이트 {modelLabel(u.model)} · AI 비서 {modelLabel(u.generalModel)} · 오늘({u.day}, 한국 시간) · 10초마다 갱신{at ? ` · 마지막 ${at.toLocaleTimeString()}` : ""}
           </Typography>
         </Box>
         <Chip label={status.label} color={status.color} sx={{ fontWeight: 700 }} />
@@ -231,8 +248,11 @@ export default function AiUsagePanel() {
           </TableHead>
           <TableBody>
             {[...u.byFeature].sort((a, b) => b.usd - a.usd).map((f) => (
-              <TableRow key={f.feature}>
-                <TableCell>{FEATURE[f.feature] ?? f.feature}</TableCell>
+              <TableRow key={`${f.feature}-${f.model}`}>
+                <TableCell>
+                  {FEATURE[f.feature] ?? f.feature}
+                  {f.model && <Typography component="span" variant="caption" color="text.secondary"> · {modelLabel(f.model)}</Typography>}
+                </TableCell>
                 <TableCell align="right">{f.calls.toLocaleString()}</TableCell>
                 <TableCell align="right">{f.inputTokens.toLocaleString()} / {f.outputTokens.toLocaleString()}</TableCell>
                 <TableCell align="right">{usd(f.usd)}</TableCell>
@@ -242,7 +262,33 @@ export default function AiUsagePanel() {
         </Table>
       )}
 
-      <AiSettingsCard key={`${u.model}-${u.capUsd}`} u={u} onSaved={setU} />
+      {u.byModel?.length > 0 && (
+        <Box sx={{ mt: 2 }}>
+          <Typography variant="body2" fontWeight={700} sx={{ mb: 0.5 }}>오늘 실제로 답한 모델 (API 응답 기준)</Typography>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>모델</TableCell>
+                <TableCell align="right">호출</TableCell>
+                <TableCell align="right">토큰 (입력/출력)</TableCell>
+                <TableCell align="right">비용</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {u.byModel.map((m) => (
+                <TableRow key={m.model}>
+                  <TableCell>{modelLabel(m.model)}</TableCell>
+                  <TableCell align="right">{m.calls}</TableCell>
+                  <TableCell align="right">{m.inputTokens.toLocaleString()} / {m.outputTokens.toLocaleString()}</TableCell>
+                  <TableCell align="right">{usd(m.usd)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Box>
+      )}
+
+      <AiSettingsCard key={`${u.model}-${u.generalModel}-${u.capUsd}`} u={u} onSaved={setU} />
 
       {u.days.length > 0 && (
         <Box sx={{ mt: 2.5 }}>

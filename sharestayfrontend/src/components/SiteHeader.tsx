@@ -35,6 +35,7 @@ const navLinks: { label: string; href: string; requireRoles?: Roles[] }[] = [
   { label: "룸메이트 찾기", href: "/roommates" },
   { label: "지역 안전도", href: "/safety-map" },
   { label: "이용 가이드", href: "/guide" },
+  { label: "AI 비서", href: "/ai", requireRoles: ["GUEST", "HOST", "ADMIN"] },
   { label: "룸 등록", href: "/list-room", requireRoles: ["HOST", "ADMIN"] },
 ];
 

@@ -22,6 +22,21 @@ export async function aiChat(messages: AiTurn[], path: string) {
   return data.answer;
 }
 
+export type GeneralAnswer = {
+  answer: string;
+  model: string;
+  modelLabel: string;
+  requestedModel?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  costUsd?: number;
+};
+/** 회원용 범용 AI 비서 */
+export async function aiGeneral(messages: AiTurn[]) {
+  const { data } = await api.post<GeneralAnswer>("/ai/general", { messages }, { timeout: 120000 });
+  return data;
+}
+
 export type RoomDraft = { title: string; description: string; options: string[]; tips: string[] };
 export async function aiRoomDraft(files: File[], info: { type?: string; address?: string; rentPrice?: number; notes?: string }) {
   const images = await Promise.all(files.slice(0, 4).map((f) => shrinkImage(f)));
@@ -43,9 +58,16 @@ export async function aiAgreement(applicationId: string | number) {
 
 export type BriefingItem = { kind: "INQUIRY" | "ROOM"; id: number; title: string; reason: string; priority: "HIGH" | "MEDIUM" | "LOW" };
 export type Briefing = { summary: string; items: BriefingItem[] };
+export type SavedBriefing = { briefing: Briefing; createdAt: string; createdBy?: string | null };
+/** 새로 만들고 서버에 저장 */
 export async function aiBriefing() {
-  const { data } = await api.get<Briefing>("/admin/ai/briefing", { timeout: 90000 });
+  const { data } = await api.post<SavedBriefing>("/admin/ai/briefing", {}, { timeout: 120000 });
   return data;
+}
+/** 마지막으로 만든 브리핑 (없으면 null) */
+export async function latestBriefing() {
+  const res = await api.get<SavedBriefing | "">("/admin/ai/briefing/latest");
+  return res.status === 204 || !res.data ? null : (res.data as SavedBriefing);
 }
 
 /** 사진을 긴 변 1024px JPEG로 줄여 base64(dataURL)로 만든다 (전송량·비용 절약) */
