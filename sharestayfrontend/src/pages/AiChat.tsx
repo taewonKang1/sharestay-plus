@@ -7,10 +7,10 @@ import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import AddCommentRoundedIcon from "@mui/icons-material/AddCommentRounded";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import SiteHeader from "../components/SiteHeader";
 import AiLabel from "../components/AiLabel";
-import { Linkified } from "../components/AiAssistant";
+import { AiAnswerText } from "../components/AiText";
 import { aiEnabled, aiGeneral, type AiTurn, type GeneralAnswer } from "../lib/ai";
 import { apiErrorMessage } from "../lib/community";
 import { useAuth } from "../auth/useAuth";
@@ -32,58 +32,6 @@ const load = (key: string): Turn[] => {
     return [];
   }
 };
-
-/** **굵게**, `코드`, 사이트 경로 링크 */
-function Inline({ text }: { text: string }) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return (
-    <>
-      {parts.map((p, i) =>
-        p.startsWith("**") && p.endsWith("**") && p.length > 4 ? (
-          <strong key={i}><Linkified text={p.slice(2, -2)} /></strong>
-        ) : p.startsWith("`") && p.endsWith("`") && p.length > 2 ? (
-          <Box key={i} component="code" sx={{ bgcolor: "#eef1f7", px: 0.5, borderRadius: 0.5, fontSize: "0.9em" }}>{p.slice(1, -1)}</Box>
-        ) : (
-          <Linkified key={i} text={p} />
-        )
-      )}
-    </>
-  );
-}
-
-/** 간단한 마크다운: 코드 블록, 제목(#), 목록은 그대로 줄바꿈 유지 */
-function Answer({ text }: { text: string }) {
-  const blocks = text.split(/```[a-zA-Z0-9]*\n?/);
-  return (
-    <>
-      {blocks.map((b, i) =>
-        i % 2 === 1 ? (
-          <Box
-            key={i}
-            component="pre"
-            sx={{ bgcolor: "#1e2433", color: "#e8ecf5", p: 1.5, borderRadius: 1.5, overflowX: "auto", fontSize: 13, my: 1, whiteSpace: "pre" }}
-          >
-            {b.replace(/\n$/, "")}
-          </Box>
-        ) : (
-          <Fragment key={i}>
-            {b.split("\n").map((line, j, arr) => {
-              const h = line.match(/^#{1,4}\s+(.*)$/);
-              return h ? (
-                <Typography key={j} fontWeight={800} sx={{ mt: 1 }}><Inline text={h[1]} /></Typography>
-              ) : (
-                <Fragment key={j}>
-                  <Inline text={line} />
-                  {j < arr.length - 1 && <br />}
-                </Fragment>
-              );
-            })}
-          </Fragment>
-        )
-      )}
-    </>
-  );
-}
 
 export default function AiChat() {
   const { user } = useAuth();
@@ -187,7 +135,7 @@ export default function AiChat() {
                   ) : (
                     <Box key={i} sx={{ alignSelf: "flex-start", maxWidth: "100%", width: "100%" }}>
                       <Box sx={{ bgcolor: "#f6f3ff", border: "1px solid #e4dcff", px: 1.75, py: 1.25, borderRadius: 2.5, lineHeight: 1.75, wordBreak: "break-word" }}>
-                        <Answer text={t.content} />
+                        <AiAnswerText text={t.content} />
                       </Box>
                       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
                         <AiLabel />

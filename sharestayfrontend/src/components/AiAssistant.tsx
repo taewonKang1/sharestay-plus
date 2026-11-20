@@ -1,14 +1,15 @@
 // src/components/AiAssistant.tsx
 // 모든 화면 오른쪽 아래의 "AI에게 물어보기": 사이트 이용, 지금 보고 있는 방, 안전 수칙 등을 바로 답한다.
-import { Box, Button, Chip, CircularProgress, Fab, IconButton, Link, Paper, Stack, TextField, Typography } from "@mui/material";
+import { Box, Button, Chip, CircularProgress, Fab, IconButton, Paper, Stack, TextField, Typography } from "@mui/material";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
-import { Fragment, useEffect, useRef, useState } from "react";
-import { Link as RouterLink, useLocation } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { aiChat, aiEnabled, type AiTurn } from "../lib/ai";
 import { apiErrorMessage } from "../lib/community";
 import AiLabel from "./AiLabel";
+import { AiAnswerText } from "./AiText";
 
 const KEY = "sharestay.aiChat";
 const HIDE_ON = ["/login", "/signup", "/admin", "/ai"];
@@ -21,22 +22,6 @@ const load = (): AiTurn[] => {
     return [];
   }
 };
-
-/** 답변 속 "/rooms" 같은 사이트 경로를 링크로 */
-export function Linkified({ text }: { text: string }) {
-  const parts = text.split(/(\/(?:rooms|RoomMap|roommates|list-room|move-in|safety|guide|contact|profile|messages)[A-Za-z0-9/?=&_-]*)/g);
-  return (
-    <>
-      {parts.map((p, i) =>
-        i % 2 === 1 ? (
-          <Link key={i} component={RouterLink} to={p} fontWeight={700}>{p}</Link>
-        ) : (
-          <Fragment key={i}>{p}</Fragment>
-        )
-      )}
-    </>
-  );
-}
 
 export default function AiAssistant() {
   const location = useLocation();
@@ -157,7 +142,7 @@ export default function AiAssistant() {
                       border: t.role === "user" ? 0 : "1px solid #e9d5ff",
                     }}
                   >
-                    {t.role === "assistant" ? <Linkified text={t.content} /> : t.content}
+                    {t.role === "assistant" ? <AiAnswerText text={t.content} /> : t.content}
                   </Box>
                 </Box>
               ))}
