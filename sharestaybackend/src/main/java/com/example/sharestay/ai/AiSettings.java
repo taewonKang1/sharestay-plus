@@ -1,0 +1,96 @@
+package com.example.sharestay.ai;
+
+import com.example.sharestay.adminsettings.AppSetting;
+import com.example.sharestay.adminsettings.AppSettingRepository;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 관리자 화면에서 바꾸는 AI 설정: 모델과 하루 비용 상한.
+ * 값은 app_settings 에 저장하고, 없으면 기본값(Haiku 5.5, 환경변수 AI_DAILY_CAP_USD 또는 $5)을 쓴다.
+ */
+@Service
+public class AiSettings {
+
+    static final String MODEL_KEY = "ai_model";
+    static final String CAP_KEY = "ai_daily_cap_usd";
+    public static final String DEFAULT_MODEL = "claude-haiku-5-5";
+
+    /** 고를 수 있는 모델과 정가 (100만 토큰당, 백만분의 1달러 단위) */
+    public record ModelInfo(String id, String label, String note, long inputMicrosPerMTok, long outputMicrosPerMTok) {}
+
+    public static final List<ModelInfo> MODELS = List.of(
+            new ModelInfo("claude-haiku-5-5", "Claude Haiku 5.5", "가장 싸고 빠름 · 기본", 100_000, 500_000),
+            new ModelInfo("claude-sonnet-5-5", "Claude Sonnet 5.5", "답변 품질↑ · Haiku의 약 20배 비용", 2_000_000, 10_000_000),
+            new ModelInfo("claude-opus-5-5", "Claude Opus 5.5", "가장 똑똑함 · Haiku의 약 40배 비용", 4_000_000, 20_000_000));
+
+    private final AppSettingRepository settings;
+    private volatile String model;
+    private volatile Long capMicros;
+
+    public AiSettings(AppSettingRepository settings) {
+        this.settings = settings;
+    }
+
+    public static ModelInfo info(String id) {
+        return MODELS.stream().filter(m -> m.id().equals(id)).findFirst().orElse(MODELS.get(0));
+    }
+
+    public String model() {
+        if (model == null) {
+            String v = settings.findById(MODEL_KEY).map(AppSetting::getValue).orElse(null);
+            model = v != null && MODELS.stream().anyMatch(m -> m.id().equals(v)) ? v : DEFAULT_MODEL;
+        }
+        return model;
+    }
+
+    public long dailyCapMicros() {
+        if (capMicros == null) {
+            String v = settings.findById(CAP_KEY).map(AppSetting::getValue).orElse(null);
+            if (v == null) v = System.getenv("AI_DAILY_CAP_USD");
+            long c = 5_000_000;
+            try {
+                if (v != null && !v.isBlank()) c = Math.round(Math.max(0, Double.parseDouble(v.trim())) * 1_000_000);
+            } catch (NumberFormatException ignored) {
+                // 잘못된 값이면 기본 $5
+            }
+            capMicros = c;
+        }
+        return capMicros;
+    }
+
+    @Transactional
+    public void update(String newModel, Double capUsd, String by) {
+        if (newModel != null) {
+            if (MODELS.stream().noneMatch(m -> m.id().equals(newModel))) throw new IllegalArgumentException("고를 수 없는 모델입니다.");
+            save(MODEL_KEY, newModel, by);
+            model = newModel;
+        }
+        if (capUsd != null) {
+            if (capUsd.isNaN() || capUsd < 0.1 || capUsd > 100) throw new IllegalArgumentException("하루 한도는 $0.1 ~ $100 사이로 정해 주세요.");
+            double rounded = Math.round(capUsd * 100) / 100.0;
+            save(CAP_KEY, String.valueOf(rounded), by);
+            capMicros = Math.round(rounded * 1_000_000);
+        }
+    }
+
+    private void save(String key, String value, String by) {
+        AppSetting s = settings.findById(key).orElseGet(() -> new AppSetting(key));
+        s.update(value, by);
+        settings.save(s);
+    }
+
+    public Map<String, Object> view() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("model", model());
+        m.put("models", MODELS.stream().map(i -> Map.of("id", i.id(), "label", i.label(), "note", i.note(),
+                "inputUsdPerMTok", i.inputMicrosPerMTok() / 1e6, "outputUsdPerMTok", i.outputMicrosPerMTok() / 1e6)).toList());
+        m.put("capUsd", dailyCapMicros() / 1e6);
+        m.put("lastChangedBy", settings.findById(MODEL_KEY).map(AppSetting::getUpdatedBy)
+                .or(() -> settings.findById(CAP_KEY).map(AppSetting::getUpdatedBy)).orElse(null));
+        return m;
+    }
+}

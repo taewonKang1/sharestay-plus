@@ -32,6 +32,9 @@ import org.springframework.web.bind.annotation.*;
 public class AiController {
 
     private final AiService ai;
+    private final AiUsageService usageService;
+    private final AiSettings settings;
+    private final com.example.sharestay.adminsettings.RoleChangePinService pinService;
     private final CurrentUserService currentUser;
     private final RoomRepository roomRepository;
     private final RoommatePostService postService;
@@ -42,7 +45,31 @@ public class AiController {
 
     @GetMapping("/ai/status")
     public Map<String, Object> status() {
-        return Map.of("enabled", ai.enabled(), "model", AiService.MODEL);
+        return Map.of("enabled", ai.enabled(), "model", settings.model());
+    }
+
+    /** 관리자: 실시간 사용량과 하루 상한 */
+    @GetMapping("/admin/ai/usage")
+    public Map<String, Object> usage() {
+        if (!currentUser.isAdmin()) throw new AccessDeniedException("admin only");
+        Map<String, Object> out = new java.util.LinkedHashMap<>(usageService.summary());
+        out.put("keyConfigured", ai.keyConfigured());
+        out.put("enabled", ai.enabled());
+        out.putAll(settings.view());
+        return out;
+    }
+
+    public record SettingsRequest(String model, Double dailyCapUsd) {}
+
+    /** 관리자: 모델·하루 한도 바꾸기 (관리자 비밀번호 확인) */
+    @PutMapping("/admin/ai/settings")
+    public Map<String, Object> updateSettings(@RequestBody SettingsRequest req,
+                                              @RequestHeader(value = "X-Admin-Unlock", required = false) String unlock) {
+        if (!currentUser.isAdmin()) throw new AccessDeniedException("admin only");
+        pinService.requireUnlock(unlock);
+        User me = currentUser.require();
+        settings.update(req == null ? null : req.model(), req == null ? null : req.dailyCapUsd(), me.getNickname() + " (" + me.getMemberCode() + ")");
+        return usage();
     }
 
     // ---------- 1. 무엇이든 물어보기 (고객센터 상담 포함) ----------
@@ -100,7 +127,7 @@ public class AiController {
         system.append("이용자가 지금 보고 있는 화면: ").append(path.length() > 80 ? path.substring(0, 80) : path).append("\n");
         Matcher mm = ROOM_PATH.matcher(path);
         if (mm.matches()) roomFacts(mm.group(1)).ifPresent(f -> system.append("\n이 화면의 방 정보(더미 데이터):\n").append(f).append("\n"));
-        return Map.of("answer", ai.chat(system.toString(), msgs, 1200));
+        return Map.of("answer", ai.chat("chat", system.toString(), msgs, 1200));
     }
 
     private Optional<String> roomFacts(String code) {
@@ -156,7 +183,7 @@ public class AiController {
                 "월세: " + (req.rentPrice() == null ? "미입력" : req.rentPrice() + "원"),
                 "호스트 메모: " + cut(req.notes(), 500),
                 "옵션은 다음 목록에서만 고른다: " + String.join(", ", FACILITIES))));
-        RoomDraft d = ai.structured("""
+        RoomDraft d = ai.structured("room-draft", """
                 너는 룸쉐어 매물 등록을 돕는다. 사진에 실제로 보이는 것만 근거로 쓴다.
                 '역세권', '풀옵션', '신축'처럼 사진으로 확인할 수 없는 말은 쓰지 않는다. 가격·위치는 호스트가 준 값만 쓴다.
                 허위·과장 광고가 되지 않게 담백하게 쓴다. 사진에 사람 얼굴, 서류, 주소가 보이면 tips에 가리라고 적는다.
@@ -183,7 +210,7 @@ public class AiController {
                 "소개: " + cut(p.intro(), 800),
                 "희망 지역: " + p.regions() + ", 예산: " + p.budgetMin() + "~" + p.budgetMax() + "원, 입주 시기: " + nz(p.moveIn()),
                 "상대 생활 패턴: " + (p.lifestyle() == null || p.lifestyle().isEmpty() ? nz(p.authorLifestyle()) : String.join(", ", p.lifestyle())));
-        return ai.structured("""
+        return ai.structured("compat", """
                 너는 룸메이트 궁합을 설명한다. 두 사람의 생활 패턴과 글 내용만 근거로, 판단하지 말고 따뜻하게 쓴다.
                 성별·나이·출신 등으로 사람을 평가하지 않는다. 정보가 부족하면 그 점을 discuss에 질문으로 넣는다.
                 """, List.of(ContentBlockParam.ofText(text)), Compat.class, 1200);
@@ -205,7 +232,7 @@ public class AiController {
                 "호스트 생활 패턴: " + nz((String) plan.get("hostLifestyle")),
                 "입주자 생활 패턴: " + nz((String) plan.get("guestLifestyle")),
                 "월세: " + plan.get("rentPrice") + "원, 관리비: " + plan.get("maintenanceFee"));
-        Agreement a = ai.structured("""
+        Agreement a = ai.structured("agreement", """
                 너는 셰어하우스 생활 약속서를 두 사람의 생활 패턴에 맞게 다듬는다.
                 현재 약속서의 틀과 번호를 유지하고, 두 사람의 패턴(아침형/저녁형, 흡연, 반려동물, 청소 등)을 반영해 구체적으로 고친다.
                 돈을 사이트에서 주고받는 내용, 법적 효력을 주장하는 문장은 넣지 않는다.
@@ -248,7 +275,7 @@ public class AiController {
                     .append(", 보증금 ").append(r[5]).append(Boolean.TRUE.equals(r[6]) ? ", 중복 사진 의심" : "").append(", 설명: ").append(cut((String) r[7], 150)).append("\n");
         }
         if (rooms.isEmpty()) sb.append("없음\n");
-        return ai.structured("""
+        return ai.structured("briefing", """
                 너는 룸쉐어 사이트 운영진을 돕는다. 주어진 문의와 매물 목록만 근거로 오늘 먼저 처리할 일을 정리한다.
                 사기·안전 관련(선입금 요구, 외부 연락 유도, 중복 사진, 비정상적으로 싼 월세)과 오래 기다린 문의를 우선한다.
                 id는 주어진 값만 쓴다. 최대 10개.

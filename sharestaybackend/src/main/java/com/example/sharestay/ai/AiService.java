@@ -20,20 +20,22 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * Claude API 호출 (Haiku 5.5). 키는 환경변수 ANTHROPIC_API_KEY 로만 받는다.
+ * Claude API 호출. 모델은 관리자 화면에서 고른다(기본 Haiku 5.5). 키는 환경변수 ANTHROPIC_API_KEY 로만 받는다.
  * 키가 없으면 enabled() 가 false 이고 화면의 AI 기능은 숨겨진다.
  */
 @Slf4j
 @Service
 public class AiService {
 
-    public static final String MODEL = "claude-haiku-5-5";
-
     private final AnthropicClient client;
+    private final AiUsageService usageService;
+    private final AiSettings settings;
     /** "날짜|키" → 오늘 사용 횟수 */
     private final Map<String, Integer> usage = new ConcurrentHashMap<>();
 
-    public AiService() {
+    public AiService(AiUsageService usageService, AiSettings settings) {
+        this.usageService = usageService;
+        this.settings = settings;
         String key = System.getenv("ANTHROPIC_API_KEY");
         String baseUrl = System.getenv("ANTHROPIC_BASE_URL"); // 보통 비워 둔다 (로컬 시험용)
         if (key == null || key.isBlank()) {
@@ -43,10 +45,15 @@ public class AiService {
             if (baseUrl != null && !baseUrl.isBlank()) b.baseUrl(baseUrl.trim());
             this.client = b.build();
         }
-        log.info("AI 기능 {}", client == null ? "꺼짐 (ANTHROPIC_API_KEY 없음)" : "켜짐 (" + MODEL + ")");
+        log.info("AI 기능 {}", client == null ? "꺼짐 (ANTHROPIC_API_KEY 없음)" : "켜짐");
     }
 
+    /** 키가 있고 오늘 비용 상한 전이면 true */
     public boolean enabled() {
+        return client != null && !usageService.overCap();
+    }
+
+    public boolean keyConfigured() {
         return client != null;
     }
 
@@ -64,15 +71,17 @@ public class AiService {
     }
 
     /** 일반 대화 답변 (짧고 빠르게) */
-    public String chat(String system, List<MessageParam> messages, long maxTokens) {
+    public String chat(String feature, String system, List<MessageParam> messages, long maxTokens) {
+        String model = settings.model();
         MessageCreateParams params = MessageCreateParams.builder()
-                .model(MODEL)
-                .maxTokens(maxTokens)
+                .model(model)
+                .maxTokens(Math.max(maxTokens, 4000L))
                 .system(system)
                 .messages(messages)
                 .outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.LOW).build())
                 .build();
         Message res = call(() -> client().messages().create(params));
+        usageService.record(feature, model, res.usage().inputTokens(), res.usage().outputTokens());
         if (res.stopReason().isPresent() && res.stopReason().get().equals(StopReason.REFUSAL)) {
             return "죄송해요, 이 질문에는 답할 수 없어요. 궁금한 점을 다르게 물어봐 주세요.";
         }
@@ -81,23 +90,30 @@ public class AiService {
     }
 
     /** 정해진 형식(JSON)으로 받는 호출 */
-    public <T> T structured(String system, List<ContentBlockParam> content, Class<T> type, long maxTokens) {
+    public <T> T structured(String feature, String system, List<ContentBlockParam> content, Class<T> type, long maxTokens) {
+        String model = settings.model();
         StructuredMessageCreateParams<T> params = MessageCreateParams.builder()
-                .model(MODEL)
-                .maxTokens(maxTokens)
+                .model(model)
+                .maxTokens(Math.max(maxTokens, 8000L))
                 .system(system)
                 .addUserMessageOfContentBlockParams(content)
                 .outputConfig(type)
                 .build();
         var res = call(() -> client().messages().create(params));
+        usageService.record(feature, model, res.usage().inputTokens(), res.usage().outputTokens());
         if (res.stopReason().isPresent() && res.stopReason().get().equals(StopReason.REFUSAL)) {
             throw new IllegalArgumentException("AI가 이 요청은 처리하지 않았어요.");
+        }
+        if (res.stopReason().isPresent() && res.stopReason().get().equals(StopReason.MAX_TOKENS)) {
+            throw new IllegalArgumentException("AI 답변이 너무 길어 끊겼어요. 다시 시도해 주세요.");
         }
         return res.content().stream().flatMap(b -> b.text().stream()).map(t -> t.text()).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("AI 답변을 받지 못했어요. 다시 시도해 주세요."));
     }
 
     private <R> R call(java.util.function.Supplier<R> fn) {
+        client();
+        usageService.ensureUnderCap();
         try {
             return fn.get();
         } catch (RateLimitException e) {

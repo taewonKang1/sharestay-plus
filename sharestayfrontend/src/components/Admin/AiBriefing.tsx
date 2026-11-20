@@ -33,7 +33,7 @@ export default function AiBriefing({ onOpenInquiries }: { onOpenInquiries: () =>
   };
 
   if (enabled === false) {
-    return <Alert severity="info">AI 기능이 꺼져 있어요. 서버 환경변수 ANTHROPIC_API_KEY를 넣으면 켜집니다.</Alert>;
+    return <Alert severity="info">AI가 꺼져 있어 브리핑을 만들 수 없어요. (API 키가 없거나 오늘 비용 상한에 닿았어요)</Alert>;
   }
 
   return (

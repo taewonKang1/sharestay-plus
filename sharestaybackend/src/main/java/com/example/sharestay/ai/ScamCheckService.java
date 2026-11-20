@@ -48,7 +48,7 @@ public class ScamCheckService {
     private void check(Long messageId, String content) {
         try {
             ai.takeQuota("scam-global", 5000);
-            Verdict v = ai.structured("""
+            Verdict v = ai.structured("scam-check", """
                     너는 룸쉐어 사이트의 사기 예방 도우미다. 회원 사이 메시지 하나를 보고 사기 위험을 판단한다.
                     HIGH: 방을 보기 전 가계약금·보증금·예약금 송금 요구, 다른 사람 명의 계좌, 해외 체류라 직접 못 보여 준다며 송금 요구,
                           카카오톡·텔레그램 등 사이트 밖으로 옮겨 거래하자는 요구, 신분증·인증번호·비밀번호 요구.
