@@ -95,7 +95,22 @@ public class AiGithubSkills {
         if (!ai.keyConfigured()) throw new IllegalArgumentException("AI 키가 없어 스킬을 등록할 수 없어요.");
         Set<String> have = ai.client().skills().list(SkillListParams.builder().limit(100L).build()).data().stream()
                 .map(Skill::displayName).filter(n -> n != null).collect(Collectors.toSet());
-        JsonNode tree = json.readTree(get("https://api.github.com/repos/" + REPO + "/git/trees/main?recursive=1"));
+        // 저장소 압축 파일 하나로 받는다 (api.github.com 은 공용 IP에서 요청 한도에 자주 걸림)
+        Map<String, byte[]> repoFiles = new LinkedHashMap<>();
+        try (var zip = new java.util.zip.ZipInputStream(new ByteArrayInputStream(get("https://codeload.github.com/" + REPO + "/zip/refs/heads/main")))) {
+            java.util.zip.ZipEntry e;
+            while ((e = zip.getNextEntry()) != null) {
+                if (e.isDirectory()) continue;
+                String path = e.getName();
+                int slash = path.indexOf('/'); // 맨 앞 "skills-main/" 제거
+                if (slash < 0) continue;
+                path = path.substring(slash + 1);
+                if (!path.startsWith("skills/")) continue;
+                byte[] data = zip.readAllBytes();
+                if (data.length > 10_000_000) continue;
+                repoFiles.put(path, data);
+            }
+        }
         List<Map<String, String>> results = new ArrayList<>();
         for (String name : SKILLS.keySet()) {
             String display = "github-" + name;
@@ -107,10 +122,10 @@ public class AiGithubSkills {
                 String prefix = "skills/" + name + "/";
                 List<MultipartField<InputStream>> files = new ArrayList<>();
                 long total = 0;
-                for (JsonNode n : tree.path("tree")) {
-                    String path = n.path("path").asText();
-                    if (!"blob".equals(n.path("type").asText()) || !path.startsWith(prefix)) continue;
-                    byte[] data = get("https://raw.githubusercontent.com/" + REPO + "/main/" + path);
+                for (var f : repoFiles.entrySet()) {
+                    String path = f.getKey();
+                    if (!path.startsWith(prefix)) continue;
+                    byte[] data = f.getValue();
                     total += data.length;
                     files.add(MultipartField.<InputStream>builder().value(new ByteArrayInputStream(data))
                             .filename(name + "/" + path.substring(prefix.length()))
