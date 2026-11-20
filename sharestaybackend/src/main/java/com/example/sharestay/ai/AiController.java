@@ -42,6 +42,7 @@ public class AiController {
     private final com.fasterxml.jackson.databind.ObjectMapper json;
     private final com.example.sharestay.adminsettings.RoleChangePinService pinService;
     private final CurrentUserService currentUser;
+    private final AiGithubSkills githubSkills;
     private final RoomRepository roomRepository;
     private final RoommatePostService postService;
     private final MoveInService moveInService;
@@ -316,6 +317,19 @@ public class AiController {
     public record SavedBriefing(Briefing briefing, java.time.Instant createdAt, String createdBy) {}
 
     /** 관리자: 마지막으로 만든 브리핑 (AI가 꺼져 있어도 보인다) */
+    /** GitHub(anthropics/skills) 스킬 가져오기 결과 */
+    @GetMapping("/admin/ai/skills/github")
+    public Map<String, Object> githubSkills() {
+        return githubSkills.status();
+    }
+
+    /** GitHub(anthropics/skills)에서 운영진 AI 비서용 스킬 다시 가져오기 */
+    @PostMapping("/admin/ai/skills/github")
+    public Map<String, Object> importGithubSkills(@RequestHeader(value = "X-Admin-Unlock", required = false) String unlock) throws Exception {
+        pinService.requireUnlock(unlock);
+        return githubSkills.importMissing(false);
+    }
+
     @GetMapping("/admin/ai/briefing/latest")
     @Transactional(readOnly = true)
     public ResponseEntity<SavedBriefing> latestBriefing() {

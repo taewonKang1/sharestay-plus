@@ -2,8 +2,8 @@
 // AI 비서: 질문은 서버에 저장되고 답변은 서버가 백그라운드에서 만든다 → 다른 화면으로 가도 완성되면 여기 남는다.
 // 운영진은 첨부파일, 도구(웹 검색·웹 페이지 읽기·코드 실행·방 검색·사이트 통계), 스킬(엑셀·워드·발표자료·PDF 등)을 쓸 수 있다.
 import {
-  Alert, Box, Button, Checkbox, Chip, CircularProgress, Container, Divider, Drawer, IconButton, List, ListItemButton,
-  ListItemText, Menu, MenuItem, Paper, Stack, TextField, Tooltip, Typography, useMediaQuery, useTheme,
+  Alert, Box, Button, Chip, CircularProgress, Container, Drawer, IconButton, List, ListItemButton,
+  ListItemText, Paper, Stack, TextField, Tooltip, Typography, useMediaQuery, useTheme,
 } from "@mui/material";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
@@ -11,7 +11,6 @@ import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import AddCommentRoundedIcon from "@mui/icons-material/AddCommentRounded";
 import AttachFileRoundedIcon from "@mui/icons-material/AttachFileRounded";
 import BuildRoundedIcon from "@mui/icons-material/BuildRounded";
-import ExtensionRoundedIcon from "@mui/icons-material/ExtensionRounded";
 import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
 import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import ForumRoundedIcon from "@mui/icons-material/ForumRounded";
@@ -40,6 +39,7 @@ const ADMIN_EXAMPLES = [
   "보증금 사기 주의 공지문을 회원용으로 써 줘",
   "전세사기 관련 최신 제도 변화를 웹에서 찾아 요약해 줘",
   "서울 방 중 싼 순서 10개를 엑셀 파일로 만들어 줘",
+  "답변 대기 문의와 30일 안의 대기 중 입주 신청을 정리해 줘",
 ];
 const PREF_KEY = "sharestay.aiPrefs.v2";
 
@@ -73,10 +73,8 @@ function FileChip({ f, onDelete }: { f: AiFileInfo; onDelete?: () => void }) {
   );
 }
 
-function MessageView({ m, opts, toolLabel, onCopy, copied }: {
+function MessageView({ m, onCopy, copied }: {
   m: AiChatMsg;
-  opts: AiChatOptions | null;
-  toolLabel: (id: string) => string;
   onCopy: () => void;
   copied: boolean;
 }) {
@@ -92,11 +90,6 @@ function MessageView({ m, opts, toolLabel, onCopy, copied }: {
           <Box sx={{ maxWidth: "85%", bgcolor: "primary.main", color: "#fff", px: 1.75, py: 1.25, borderRadius: 2.5, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
             {m.content}
           </Box>
-        )}
-        {opts && (m.tools.length > 0 || m.skills.length > 0) && (
-          <Typography variant="caption" color="text.secondary">
-            {[...m.tools.map(toolLabel), ...m.skills.map((s) => `스킬 ${s}`)].join(" · ")}
-          </Typography>
         )}
       </Stack>
     );
@@ -142,12 +135,24 @@ function MessageView({ m, opts, toolLabel, onCopy, copied }: {
   );
 }
 
-export default function AiChat() {
+/** embedded: 관리자 대시보드 안에 넣을 때 (머리말 없이) */
+export default function AiChat({ embedded = false }: { embedded?: boolean } = {}) {
   const { user } = useAuth();
   const userId = user?.id;
   const theme = useTheme();
   const wide = useMediaQuery(theme.breakpoints.up("md"));
-  const [params, setParams] = useSearchParams();
+  const [params, setSearch] = useSearchParams();
+  // 다른 주소 값(예: 관리자 화면의 tab)은 그대로 두고 c 만 바꾼다
+  const setParams = useCallback(
+    (next: { c?: string }, opts?: { replace?: boolean }) =>
+      setSearch((prev) => {
+        const p = new URLSearchParams(prev);
+        if (next.c) p.set("c", next.c);
+        else p.delete("c");
+        return p;
+      }, opts),
+    [setSearch]
+  );
   const currentId = Number(params.get("c")) || null;
 
   const [opts, setOpts] = useState<AiChatOptions | null>(null);
@@ -161,8 +166,6 @@ export default function AiChat() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<number | null>(null);
-  const [toolMenu, setToolMenu] = useState<HTMLElement | null>(null);
-  const [skillMenu, setSkillMenu] = useState<HTMLElement | null>(null);
   const [drawer, setDrawer] = useState(false);
   const bottom = useRef<HTMLDivElement | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -281,7 +284,7 @@ export default function AiChat() {
 
   const pickFiles = async (picked: FileList | null) => {
     if (!picked || !opts) return;
-    const arr = Array.from(picked).slice(0, Math.max(0, 5 - attached.length));
+    const arr = Array.from(picked).slice(0, Math.max(0, (opts.maxFiles ?? 5) - attached.length));
     for (const file of arr) {
       if (file.size > opts.maxFileMb * 1024 * 1024) {
         setError(`${file.name}: 파일은 ${opts.maxFileMb}MB 이하만 올릴 수 있어요.`);
@@ -321,7 +324,6 @@ export default function AiChat() {
     }
   };
 
-  const toolLabel = (id: string) => opts?.tools.find((t) => t.id === id)?.label ?? id;
   const examples = opts?.admin ? ADMIN_EXAMPLES : MEMBER_EXAMPLES;
   const enabled = opts?.enabled ?? false;
 
@@ -355,9 +357,9 @@ export default function AiChat() {
   );
 
   return (
-    <Box sx={{ bgcolor: "#f4f6fb", minHeight: "100vh", display: "flex", flexDirection: "column" }}>
-      <SiteHeader activePath="/ai" />
-      <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 }, flex: 1, display: "flex", flexDirection: "column" }}>
+    <Box sx={embedded ? { display: "flex", flexDirection: "column", minHeight: 640 } : { bgcolor: "#f4f6fb", minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      {!embedded && <SiteHeader activePath="/ai" />}
+      <Container maxWidth={embedded ? false : "lg"} disableGutters={embedded} sx={{ py: embedded ? 0 : { xs: 2, md: 3 }, flex: 1, display: "flex", flexDirection: "column" }}>
         <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
           {!wide && (
             <IconButton onClick={() => setDrawer(true)} aria-label="대화 목록 열기">
@@ -369,8 +371,8 @@ export default function AiChat() {
             <Typography variant="h5" fontWeight={800}>AI 비서{opts?.admin ? " · 운영진" : ""}</Typography>
             <Typography variant="body2" color="text.secondary">
               {opts?.admin
-                ? "파일 첨부, 웹 검색, 코드 실행, 스킬(엑셀·워드·발표자료·PDF)까지 쓸 수 있어요."
-                : "글쓰기·번역·요약·공부·생활 정보 무엇이든 물어보세요. 웹 검색으로 최신 정보도, 사이트의 방도 찾아 드려요."}
+                ? "관리자 데이터·사이트 통계·웹 검색·코드 실행·스킬(엑셀·워드·발표자료·PDF·GitHub 스킬)을 AI가 알아서 써요. 파일도 붙일 수 있어요."
+                : "글쓰기·번역·요약·공부·생활 정보 무엇이든 물어보세요. 사이트의 방도 찾아 드려요."}
               {opts && ` · ${opts.modelLabel}`}
             </Typography>
           </Box>
@@ -402,7 +404,7 @@ export default function AiChat() {
               ) : (
                 <Stack spacing={2}>
                   {conv.messages.map((m) => (
-                    <MessageView key={m.id} m={m} opts={opts} toolLabel={toolLabel} onCopy={() => copy(m)} copied={copied === m.id} />
+                    <MessageView key={m.id} m={m} onCopy={() => copy(m)} copied={copied === m.id} />
                   ))}
                 </Stack>
               )}
@@ -411,26 +413,19 @@ export default function AiChat() {
 
             {error && <Alert severity="error" sx={{ mt: 1.5 }} onClose={() => setError(null)}>{error}</Alert>}
 
-            {opts && (attached.length > 0 || uploading > 0 || tools.length > 0 || skills.length > 0) && (
+            {opts?.admin && (
               <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 1.5 }} alignItems="center">
                 {attached.map((f) => <FileChip key={f.id} f={f} onDelete={() => setAttached((a) => a.filter((x) => x.id !== f.id))} />)}
                 {uploading > 0 && <Chip size="small" icon={<CircularProgress size={12} />} label={`올리는 중 ${uploading}개`} />}
-                {tools.map((t) => (
-                  <Chip key={t} size="small" color="primary" variant="outlined" icon={<BuildRoundedIcon />} label={toolLabel(t)}
-                    onDelete={() => setTools((x) => x.filter((y) => y !== t))} />
-                ))}
-                {skills.map((s) => (
-                  <Chip key={s} size="small" color="secondary" variant="outlined" icon={<ExtensionRoundedIcon />}
-                    label={opts.skills.find((k) => k.id === s)?.label ?? s} onDelete={() => setSkills((x) => x.filter((y) => y !== s))} />
-                ))}
+                <Tooltip title={`검색·웹 페이지 읽기·방 검색·사이트 통계·코드 실행과 스킬 ${opts.skills.length}개(엑셀·워드·발표자료·PDF·GitHub 스킬)를 AI가 필요할 때 알아서 써요`}>
+                  <Chip size="small" color="primary" variant="outlined" icon={<BuildRoundedIcon />} label="모든 도구·스킬 자동 사용" data-testid="ai-auto-tools" />
+                </Tooltip>
               </Stack>
             )}
 
             <Stack direction="row" spacing={0.5} alignItems="flex-end" flexWrap={{ xs: "wrap", sm: "nowrap" }} useFlexGap sx={{ mt: 1.5 }}>
-              {opts && (
+              {opts?.admin && (
                 <Stack direction="row" spacing={0.25} sx={{ width: { xs: "100%", sm: "auto" } }}>
-                  {opts.admin && (
-                    <>
                   <input
                     ref={fileInput}
                     type="file"
@@ -440,27 +435,13 @@ export default function AiChat() {
                     accept="image/*,.pdf,.txt,.md,.csv,.tsv,.json,.xml,.html,.xlsx,.xls,.docx,.pptx,.py,.js,.ts,.java,.sql,.log,.yaml,.yml"
                     data-testid="ai-file-input"
                   />
-                  <Tooltip title={`파일 첨부 (최대 5개, 개당 ${opts.maxFileMb}MB)`}>
+                  <Tooltip title={`파일 첨부 (최대 ${opts.maxFiles ?? 5}개, 개당 ${opts.maxFileMb}MB)`}>
                     <span>
-                      <IconButton onClick={() => fileInput.current?.click()} disabled={!enabled || attached.length >= 5} aria-label="파일 첨부" sx={{ mb: 0.5 }}>
+                      <IconButton onClick={() => fileInput.current?.click()} disabled={!enabled || attached.length >= (opts.maxFiles ?? 5)} aria-label="파일 첨부" sx={{ mb: 0.5 }}>
                         <AttachFileRoundedIcon />
                       </IconButton>
                     </span>
                   </Tooltip>
-                    </>
-                  )}
-                  <Tooltip title="도구">
-                    <IconButton onClick={(e) => setToolMenu(e.currentTarget)} aria-label="도구 고르기" sx={{ mb: 0.5 }} color={tools.length ? "primary" : "default"}>
-                      <BuildRoundedIcon />
-                    </IconButton>
-                  </Tooltip>
-                  {opts.admin && (
-                  <Tooltip title="스킬">
-                    <IconButton onClick={(e) => setSkillMenu(e.currentTarget)} aria-label="스킬 고르기" sx={{ mb: 0.5 }} color={skills.length ? "secondary" : "default"}>
-                      <ExtensionRoundedIcon />
-                    </IconButton>
-                  </Tooltip>
-                  )}
                 </Stack>
               )}
               <TextField
@@ -490,37 +471,12 @@ export default function AiChat() {
               </IconButton>
             </Stack>
             <Typography variant="caption" color="text.secondary" sx={{ mt: 0.75 }}>
-              하루 {opts?.dailyLimit ?? 30}회까지 · 대화는 내 계정에 저장돼요 · 개인정보(주민번호·비밀번호·계좌번호)는 적지 마세요
+              {opts?.dailyLimit ? `하루 ${opts.dailyLimit}회까지 · ` : "횟수 제한 없음 · "}대화는 내 계정에 저장돼요 · 개인정보(주민번호·비밀번호·계좌번호)는 적지 마세요
             </Typography>
           </Paper>
         </Stack>
       </Container>
 
-      <Menu anchorEl={toolMenu} open={Boolean(toolMenu)} onClose={() => setToolMenu(null)}>
-        {opts?.tools.map((t) => (
-          <MenuItem key={t.id} onClick={() => setTools((x) => (x.includes(t.id) ? x.filter((y) => y !== t.id) : [...x, t.id]))}
-            sx={{ alignItems: "flex-start", maxWidth: 360 }}>
-            <Checkbox size="small" checked={tools.includes(t.id)} sx={{ p: 0.25, mr: 1 }} />
-            <Box>
-              <Typography fontWeight={700} variant="body2">{t.label}</Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: "normal" }}>{t.description}</Typography>
-            </Box>
-          </MenuItem>
-        ))}
-      </Menu>
-      <Menu anchorEl={skillMenu} open={Boolean(skillMenu)} onClose={() => setSkillMenu(null)}>
-        <Typography variant="caption" color="text.secondary" sx={{ px: 2, display: "block", maxWidth: 320 }}>
-          스킬을 켜면 코드 실행 환경에서 파일을 만들어요. 만든 파일은 답변 아래에서 내려받을 수 있어요.
-        </Typography>
-        <Divider sx={{ my: 0.5 }} />
-        {opts?.skills.map((s) => (
-          <MenuItem key={s.id} onClick={() => setSkills((x) => (x.includes(s.id) ? x.filter((y) => y !== s.id) : [...x, s.id]))}>
-            <Checkbox size="small" checked={skills.includes(s.id)} sx={{ p: 0.25, mr: 1 }} />
-            <Typography variant="body2" fontWeight={600}>{s.label}</Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>{s.source === "anthropic" ? "기본" : "우리 조직"}</Typography>
-          </MenuItem>
-        ))}
-      </Menu>
     </Box>
   );
 }

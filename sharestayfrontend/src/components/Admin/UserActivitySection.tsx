@@ -22,6 +22,7 @@ import { api } from "../../lib/api";
 import { apiErrorMessage } from "../../lib/community";
 import { clearUnlock } from "../../lib/adminUnlock";
 import { fmtDate } from "./format";
+import { AiAnswerText } from "../AiText";
 
 type Row = Record<string, string | number | boolean | null>;
 type Activity = { counts: Record<string, number>; limit: number } & Record<string, Row[]>;
@@ -36,7 +37,14 @@ const TABS: { key: string; label: string }[] = [
   { key: "favorites", label: "찜" },
   { key: "inquiries", label: "고객 문의" },
   { key: "bans", label: "정지 이력" },
+  { key: "aiConversations", label: "AI 비서" },
 ];
+const usd = (micros: unknown) => `$${(Number(micros || 0) / 1_000_000).toFixed(4)}`;
+type AiMsg = {
+  id: number; role: string; content: string; status: string; model: string | null; inputTokens: number; outputTokens: number;
+  costMicros: number; tools: string | null; skills: string | null; createdAt: string; finishedAt: string | null;
+  files: { id: number; name: string; size: number; kind: string }[];
+};
 const STATUS: Record<string, string> = { PENDING: "대기", ACCEPTED: "수락", REJECTED: "거절", CANCELLED: "취소" };
 const ROOM_STATUS: Record<string, string> = { "0": "모집 중", "1": "협의 중", "2": "마감" };
 const won = (v: unknown) => (v == null ? "-" : `${Math.round(Number(v)).toLocaleString()}원`);
@@ -102,6 +110,34 @@ export default function UserActivitySection({ userId, token }: { userId: number;
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState("rooms");
   const [chat, setChat] = useState<{ row: Row; messages: Message[] | null } | null>(null);
+  const [aiChat, setAiChat] = useState<{ row: Row; messages: AiMsg[] | null } | null>(null);
+
+  const openAiChat = async (row: Row) => {
+    setAiChat({ row, messages: null });
+    try {
+      const { data } = await api.get<{ messages: AiMsg[] }>(`/admin/users/${userId}/ai-conversations/${row.id}`, {
+        headers: { "X-Admin-Unlock": token },
+      });
+      setAiChat({ row, messages: data.messages });
+    } catch (err) {
+      setAiChat(null);
+      setError(apiErrorMessage(err, "AI 대화 내용을 불러오지 못했습니다."));
+    }
+  };
+
+  const downloadAiFile = async (f: { id: number; name: string }) => {
+    try {
+      const res = await api.get(`/admin/users/${userId}/ai-files/${f.id}`, { headers: { "X-Admin-Unlock": token }, responseType: "blob" });
+      const url = URL.createObjectURL(res.data as Blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = f.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+      setError(apiErrorMessage(err, "파일을 내려받지 못했습니다."));
+    }
+  };
 
   const load = useCallback(
     async (limit: number) => {
@@ -233,10 +269,25 @@ export default function UserActivitySection({ userId, token }: { userId: number;
             <Field label="기간" value={`${fmtDate(r.bannedAt)} ~ ${r.endDate ? fmtDate(r.endDate) : "영구"}`} />
           </Item>
         );
+      case "aiConversations":
+        return (
+          <Box key={String(r.id)} sx={{ borderBottom: 1, borderColor: "divider" }}>
+            <Stack direction="row" justifyContent="space-between" spacing={1} onClick={() => void openAiChat(r)} sx={{ py: 1, cursor: "pointer" }} data-testid="admin-ai-conversation">
+              <Typography variant="body2" fontWeight={700} noWrap>
+                ▸ {String(r.title ?? "새 대화")}
+                {r.deletedAt && <Chip size="small" label="회원이 지움" sx={{ ml: 1, height: 18, fontSize: 11 }} />}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
+                질문 {String(r.questions)} · {usd(r.costMicros)} · {fmtDate(r.updatedAt)}
+              </Typography>
+            </Stack>
+          </Box>
+        );
       default:
         return null;
     }
   };
+  const aiSum = (data?.aiSummary as Row[] | undefined)?.[0];
 
   return (
     <Box>
@@ -260,6 +311,15 @@ export default function UserActivitySection({ userId, token }: { userId: number;
               />
             ))}
           </Tabs>
+          {tab === "aiConversations" && aiSum && (
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }} data-testid="admin-ai-summary">
+              <Chip size="small" label={`답변 ${aiSum.answers ?? 0}개`} />
+              <Chip size="small" label={`토큰 입력 ${Number(aiSum.inputTokens ?? 0).toLocaleString()} · 출력 ${Number(aiSum.outputTokens ?? 0).toLocaleString()}`} />
+              <Chip size="small" color="primary" variant="outlined" label={`누적 비용 ${usd(aiSum.costMicros)}`} />
+              <Chip size="small" label={`오늘 ${aiSum.todayAnswers ?? 0}개 · ${usd(aiSum.todayCostMicros)}`} />
+              {aiSum.lastUsedAt && <Chip size="small" label={`마지막 사용 ${fmtDate(aiSum.lastUsedAt)}`} />}
+            </Stack>
+          )}
           <Box sx={{ mt: 1, maxHeight: 480, overflowY: "auto", bgcolor: "#fff", borderRadius: 2, border: 1, borderColor: "divider", px: 1.5 }}>
             {rows.length === 0 ? (
               <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
@@ -286,6 +346,53 @@ export default function UserActivitySection({ userId, token }: { userId: number;
           {error}
         </Alert>
       )}
+
+      <Dialog open={Boolean(aiChat)} onClose={() => setAiChat(null)} maxWidth="md" fullWidth scroll="paper">
+        <DialogTitle fontWeight={800}>
+          {aiChat ? String(aiChat.row.title ?? "AI 대화") : ""}
+          <Typography variant="caption" color="text.secondary" component="div">
+            AI 비서 대화 · 질문 {aiChat ? String(aiChat.row.questions) : ""}개 · 비용 {aiChat ? usd(aiChat.row.costMicros) : ""}
+            {aiChat?.row.deletedAt ? ` · 회원이 ${fmtDate(aiChat.row.deletedAt)}에 지움` : ""}
+          </Typography>
+        </DialogTitle>
+        <DialogContent dividers sx={{ bgcolor: "#f6f8fc" }}>
+          {!aiChat?.messages ? (
+            <CircularProgress size={22} />
+          ) : (
+            <Stack spacing={1.5}>
+              {aiChat.messages.map((m) => (
+                <Box key={m.id} sx={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "90%" }} data-testid="admin-ai-message">
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", textAlign: m.role === "user" ? "right" : "left" }}>
+                    {m.role === "user" ? "회원" : `AI${m.model ? ` · ${m.model}` : ""}`} · {fmtDate(m.createdAt)}
+                    {m.role !== "user" && ` · 입력 ${m.inputTokens.toLocaleString()} · 출력 ${m.outputTokens.toLocaleString()} 토큰 · ${usd(m.costMicros)}`}
+                    {m.status !== "DONE" && ` · ${m.status === "PENDING" ? "만드는 중" : "오류"}`}
+                  </Typography>
+                  <Box
+                    sx={{
+                      px: 1.5, py: 1, borderRadius: 2, fontSize: 14, wordBreak: "break-word",
+                      bgcolor: m.role === "user" ? "#0c51ff" : "#fff", color: m.role === "user" ? "#fff" : "text.primary",
+                      border: m.role === "user" ? 0 : 1, borderColor: "divider", whiteSpace: m.role === "user" ? "pre-wrap" : "normal",
+                    }}
+                  >
+                    {m.role === "user" ? m.content : <AiAnswerText text={m.content || ""} />}
+                  </Box>
+                  {m.files.length > 0 && (
+                    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.5, justifyContent: m.role === "user" ? "flex-end" : "flex-start" }}>
+                      {m.files.map((f) => (
+                        <Chip key={f.id} size="small" variant="outlined" clickable onClick={() => void downloadAiFile(f)}
+                          label={`${f.kind === "OUTPUT" ? "만든 파일" : "첨부"} · ${f.name} · ${Math.max(1, Math.round(f.size / 1024))}KB`} />
+                      ))}
+                    </Stack>
+                  )}
+                </Box>
+              ))}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAiChat(null)}>닫기</Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={Boolean(chat)} onClose={() => setChat(null)} maxWidth="sm" fullWidth scroll="paper">
         <DialogTitle fontWeight={800}>

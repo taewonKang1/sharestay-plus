@@ -68,7 +68,9 @@ export type AiChatOptions = {
   skills: { id: string; label: string; source: string }[];
   attachments: boolean;
   maxFileMb: number;
+  maxFiles?: number;
   dailyLimit: number;
+  autoAll?: boolean;
 };
 
 export async function aiChatOptions() {

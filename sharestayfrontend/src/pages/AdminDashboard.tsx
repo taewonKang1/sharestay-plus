@@ -1,6 +1,6 @@
 // src/pages/AdminDashboard.tsx
 import { Box, Container, Stack, Tab, Tabs, Typography } from "@mui/material";
-import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import AdminUsers from "./AdminUsers";
 import AdminBans from "./AdminBans";
 import AdminInquiries from "./AdminInquiries";
@@ -9,9 +9,15 @@ import AiBriefing from "../components/Admin/AiBriefing";
 import AiUsagePanel from "../components/Admin/AiUsagePanel";
 import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
+import AiChat from "./AiChat";
+
+// 주소의 ?tab= 으로 탭을 기억한다 (새로고침해도 그대로)
+const TABS = ["users", "bans", "inquiries", "rooms", "ai-assistant", "ai"] as const;
 
 export default function AdminDashboard() {
-  const [tabIndex, setTabIndex] = useState(0);
+  const [params, setParams] = useSearchParams();
+  const tabIndex = Math.max(0, TABS.indexOf((params.get("tab") ?? "users") as (typeof TABS)[number]));
+  const setTabIndex = (i: number) => setParams({ tab: TABS[i] });
 
   const handleChange = (_event: React.SyntheticEvent, newValue: number) => {
     setTabIndex(newValue);
@@ -32,11 +38,12 @@ export default function AdminDashboard() {
           <Typography variant="h5" fontWeight={700} mr={4}>
             관리자 대시보드
           </Typography>
-          <Tabs value={tabIndex} onChange={handleChange}>
+          <Tabs value={tabIndex} onChange={handleChange} variant="scrollable" allowScrollButtonsMobile>
             <Tab label="회원 관리" />
             <Tab label="Ban 관리" />
             <Tab label="고객 문의" />
             <Tab label="매물 점검" />
+            <Tab label="AI 비서" />
             <Tab label="AI 관리" />
           </Tabs>
         </Box>
@@ -45,7 +52,8 @@ export default function AdminDashboard() {
         {tabIndex === 1 && <AdminBans />}
         {tabIndex === 2 && <AdminInquiries />}
         {tabIndex === 3 && <AdminRoomTrust />}
-        {tabIndex === 4 && (
+        {tabIndex === 4 && <AiChat embedded />}
+        {tabIndex === 5 && (
           <Stack spacing={3}>
             <AiUsagePanel />
             <AiBriefing onOpenInquiries={() => setTabIndex(2)} />

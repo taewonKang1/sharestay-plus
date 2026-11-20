@@ -86,6 +86,7 @@ public class AdminUserInsightController {
         counts.put("favorites", count("select count(f) from Favorite f where f.user.id = :id", userId));
         counts.put("inquiries", count("select count(i) from SupportInquiry i where i.user.id = :id", userId));
         counts.put("bans", count("select count(b) from Ban b where b.user.id = :id", userId));
+        counts.put("aiConversations", count("select count(c) from AiConversation c where c.userId = :id", userId));
         out.put("counts", counts);
         out.put("limit", n);
 
@@ -113,7 +114,103 @@ public class AdminUserInsightController {
                 userId, n, "id", "category", "title", "content", "answer", "answeredAt", "createdAt"));
         out.put("bans", rows("select b.id, b.reason, b.memo, b.bannedAt, b.endDate, b.isActive from Ban b where b.user.id = :id order by b.id desc",
                 userId, n, "id", "reason", "memo", "bannedAt", "endDate", "active"));
+        // AI 비서: 대화별 질문 수·토큰·비용 (회원이 지운 대화도 표시)
+        out.put("aiConversations", rows("select c.id, c.title, c.createdAt, c.updatedAt, c.deletedAt, "
+                        + "(select count(m) from AiChatMessage m where m.conversationId = c.id and m.role = 'user'), "
+                        + "(select coalesce(sum(m.inputTokens), 0) from AiChatMessage m where m.conversationId = c.id), "
+                        + "(select coalesce(sum(m.outputTokens), 0) from AiChatMessage m where m.conversationId = c.id), "
+                        + "(select coalesce(sum(m.costMicros), 0) from AiChatMessage m where m.conversationId = c.id), "
+                        + "(select count(f) from AiFile f where f.conversationId = c.id and f.kind = 'INPUT'), "
+                        + "(select count(f) from AiFile f where f.conversationId = c.id and f.kind = 'OUTPUT') "
+                        + "from AiConversation c where c.userId = :id order by c.updatedAt desc", userId, n,
+                "id", "title", "createdAt", "updatedAt", "deletedAt", "questions", "inputTokens", "outputTokens", "costMicros", "attachments", "outputs"));
+        Object[] ai = (Object[]) em.createQuery("select count(m), coalesce(sum(m.inputTokens), 0), coalesce(sum(m.outputTokens), 0), "
+                        + "coalesce(sum(m.costMicros), 0), max(m.createdAt) from AiChatMessage m, AiConversation c "
+                        + "where m.conversationId = c.id and c.userId = :id and m.role = 'assistant'")
+                .setParameter("id", userId).getSingleResult();
+        Instant dayStart = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).atStartOfDay(java.time.ZoneId.of("Asia/Seoul")).toInstant();
+        Object[] today = (Object[]) em.createQuery("select count(m), coalesce(sum(m.costMicros), 0) from AiChatMessage m, AiConversation c "
+                        + "where m.conversationId = c.id and c.userId = :id and m.role = 'assistant' and m.createdAt >= :since")
+                .setParameter("id", userId).setParameter("since", dayStart).getSingleResult();
+        Map<String, Object> aiSum = new LinkedHashMap<>();
+        aiSum.put("answers", ai[0]);
+        aiSum.put("inputTokens", ai[1]);
+        aiSum.put("outputTokens", ai[2]);
+        aiSum.put("costMicros", ai[3]);
+        aiSum.put("lastUsedAt", ai[4]);
+        aiSum.put("todayAnswers", today[0]);
+        aiSum.put("todayCostMicros", today[1]);
+        out.put("aiSummary", List.of(aiSum));
         return out;
+    }
+
+    /** AI 비서 대화 하나의 전체 내용 (질문·답변·모델·토큰·비용·도구·첨부/만든 파일) */
+    @GetMapping("/{userId}/ai-conversations/{conversationId}")
+    @Transactional(readOnly = true)
+    public Map<String, Object> aiConversation(@PathVariable Long userId, @PathVariable Long conversationId,
+                                              @RequestHeader(value = UNLOCK, required = false) String unlock) {
+        pinService.requireUnlock(unlock);
+        var c = em.find(com.example.sharestay.ai.AiConversation.class, conversationId);
+        if (c == null || !userId.equals(c.getUserId())) throw new EntityNotFoundException("이 회원의 AI 대화가 아닙니다.");
+        List<com.example.sharestay.ai.AiChatMessage> ms = em.createQuery(
+                        "select m from AiChatMessage m where m.conversationId = :cid order by m.id", com.example.sharestay.ai.AiChatMessage.class)
+                .setParameter("cid", conversationId).getResultList();
+        Map<Long, Object[]> fileInfo = new java.util.HashMap<>();
+        for (Object o : em.createQuery("select f.id, f.name, f.size, f.kind from AiFile f where f.conversationId = :cid")
+                .setParameter("cid", conversationId).getResultList()) {
+            Object[] r = (Object[]) o;
+            fileInfo.put((Long) r[0], r);
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (var m : ms) {
+            Map<String, Object> v = new LinkedHashMap<>();
+            v.put("id", m.getId());
+            v.put("role", m.getRole());
+            v.put("content", m.getContent());
+            v.put("status", m.getStatus());
+            v.put("model", m.getModel());
+            v.put("inputTokens", m.getInputTokens());
+            v.put("outputTokens", m.getOutputTokens());
+            v.put("costMicros", m.getCostMicros());
+            v.put("tools", m.getTools());
+            v.put("skills", m.getSkills());
+            v.put("createdAt", m.getCreatedAt());
+            v.put("finishedAt", m.getFinishedAt());
+            List<Map<String, Object>> fs = new ArrayList<>();
+            for (String ids : new String[]{m.getAttachmentIds(), m.getOutputIds()}) {
+                if (ids == null || ids.isBlank()) continue;
+                for (String id : ids.split(",")) {
+                    try {
+                        Object[] f = fileInfo.get(Long.parseLong(id.trim()));
+                        if (f != null) fs.add(Map.of("id", f[0], "name", f[1], "size", f[2], "kind", f[3]));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            v.put("files", fs);
+            rows.add(v);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", c.getId());
+        out.put("title", c.getTitle());
+        out.put("deletedAt", c.getDeletedAt());
+        out.put("messages", rows);
+        return out;
+    }
+
+    /** AI 비서 대화의 첨부·만든 파일 내려받기 */
+    @GetMapping("/{userId}/ai-files/{fileId}")
+    @Transactional(readOnly = true)
+    public org.springframework.http.ResponseEntity<byte[]> aiFile(@PathVariable Long userId, @PathVariable Long fileId,
+                                                                  @RequestHeader(value = UNLOCK, required = false) String unlock) {
+        pinService.requireUnlock(unlock);
+        var f = em.find(com.example.sharestay.ai.AiFile.class, fileId);
+        if (f == null || !userId.equals(f.getUserId()) || f.getData() == null) throw new EntityNotFoundException("파일을 찾을 수 없습니다.");
+        String enc = java.net.URLEncoder.encode(f.getName(), java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20");
+        return org.springframework.http.ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename*=UTF-8''" + enc)
+                .contentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM)
+                .body(f.getData());
     }
 
     public record SupportRequest(String message) {}

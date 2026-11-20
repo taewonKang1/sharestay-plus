@@ -32,4 +32,7 @@ public class AiConversation {
 
     @Column(nullable = false)
     private Instant updatedAt;
+
+    /** 회원이 지운 대화: 회원 화면에서는 사라지고, 관리자 활동 내역에는 남는다 */
+    private Instant deletedAt;
 }

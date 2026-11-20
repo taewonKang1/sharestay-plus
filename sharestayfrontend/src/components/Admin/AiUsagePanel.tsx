@@ -110,7 +110,7 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
       {picker(generalModel, setGeneralModel)}
       <Typography variant="body2" fontWeight={700} sx={{ mt: 2, mb: 0.25 }}>운영진 AI 비서 모델</Typography>
       <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
-        관리자가 /ai 에서 쓰는 AI 비서 (파일 첨부·웹 검색·코드 실행·스킬). 복잡한 작업은 Sonnet·Opus가 더 잘해요.
+        관리자가 /ai 에서 쓰는 AI 비서. 파일 첨부와 모든 도구·스킬(웹 검색·코드 실행·엑셀·워드 등)을 AI가 알아서 쓰고, 횟수 제한은 없어요(하루 비용 한도만 적용). 복잡한 작업은 Sonnet·Opus가 더 잘해요.
       </Typography>
       {picker(adminModel, setAdminModel)}
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }} sx={{ mt: 1 }}>
@@ -138,6 +138,7 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
       )}
       {msg && <Alert severity={msg.ok ? "success" : "error"} sx={{ mt: 1.5 }}>{msg.text}</Alert>}
       {u.lastChangedBy && <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>마지막 변경: {u.lastChangedBy}</Typography>}
+      <GithubSkills />
       <AdminPinDialog
         open={pinOpen}
         purpose="AI 모델·하루 한도 변경"
@@ -315,5 +316,75 @@ export default function AiUsagePanel() {
         </Box>
       )}
     </Paper>
+  );
+}
+
+type GhResult = { source?: string; at?: string; skills?: { name: string; result: string }[] };
+
+/** GitHub(anthropics/skills)의 공식 예제 스킬을 운영진 AI 비서용으로 등록 */
+function GithubSkills() {
+  const [res, setRes] = useState<GhResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    api.get<GhResult>("/admin/ai/skills/github").then((r) => setRes(r.data)).catch(() => undefined);
+  }, []);
+  const run = async (token: string) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const { data } = await api.post<GhResult>("/admin/ai/skills/github", null, { headers: { "X-Admin-Unlock": token }, timeout: 180000 });
+      setRes(data);
+    } catch (e) {
+      const status = (e as { response?: { status?: number } })?.response?.status;
+      if (status === 401 || status === 403) {
+        clearUnlock();
+        setPinOpen(true);
+      } else setErr(apiErrorMessage(e, "가져오지 못했어요."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Box sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: "divider" }} data-testid="github-skills">
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
+        <Box sx={{ flex: 1 }}>
+          <Typography variant="body2" fontWeight={700}>GitHub 스킬 (anthropics/skills)</Typography>
+          <Typography variant="caption" color="text.secondary">
+            사내 글쓰기(internal-comms), 테마(theme-factory), 웹 화면(frontend-design), 포스터 디자인(canvas-design)을 운영진 AI 비서에 등록해요. 서버가 켜질 때 없는 것만 자동으로 등록돼요.
+          </Typography>
+        </Box>
+        <Button
+          variant="outlined"
+          size="small"
+          disabled={busy}
+          onClick={() => {
+            const t = getUnlockToken();
+            if (t) void run(t);
+            else setPinOpen(true);
+          }}
+        >
+          {busy ? "가져오는 중…" : "GitHub에서 가져오기"}
+        </Button>
+      </Stack>
+      {res?.skills && (
+        <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+          {res.skills.map((k) => (
+            <Chip key={k.name} size="small" variant="outlined" color={k.result.startsWith("실패") ? "error" : "default"} label={`${k.name}: ${k.result}`} />
+          ))}
+        </Stack>
+      )}
+      {err && <Alert severity="error" sx={{ mt: 1 }}>{err}</Alert>}
+      <AdminPinDialog
+        open={pinOpen}
+        purpose="GitHub 스킬 등록"
+        onClose={() => setPinOpen(false)}
+        onUnlocked={(t) => {
+          setPinOpen(false);
+          void run(t);
+        }}
+      />
+    </Box>
   );
 }
