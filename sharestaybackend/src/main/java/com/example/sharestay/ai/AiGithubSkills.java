@@ -58,10 +58,19 @@ public class AiGithubSkills {
     public void importOnStartup() {
         if (!ai.keyConfigured()) return;
         Thread t = new Thread(() -> {
-            try {
-                importMissing(false);
-            } catch (Exception e) {
-                log.warn("GitHub 스킬 가져오기 실패: {}", e.toString());
+            // 실패하면 10분 뒤 다시 (최대 3번). 실패 이유는 관리자 화면에 보인다
+            for (int attempt = 1; attempt <= 3; attempt++) {
+                try {
+                    importMissing(false);
+                    return;
+                } catch (Exception e) {
+                    log.warn("GitHub 스킬 가져오기 실패 ({}번째): {}", attempt, e.toString());
+                    try {
+                        Thread.sleep(600_000);
+                    } catch (InterruptedException ie) {
+                        return;
+                    }
+                }
             }
         }, "ai-github-skills");
         t.setDaemon(true);
@@ -74,6 +83,15 @@ public class AiGithubSkills {
 
     /** 없는 스킬만 등록한다. force 면 있는 것도 새 버전으로 다시 만든다(이름 뒤에 날짜) */
     public synchronized Map<String, Object> importMissing(boolean force) throws Exception {
+        try {
+            return doImport(force);
+        } catch (Exception e) {
+            lastResult = Map.of("error", String.valueOf(e.getMessage()), "at", java.time.Instant.now().toString());
+            throw e;
+        }
+    }
+
+    private Map<String, Object> doImport(boolean force) throws Exception {
         if (!ai.keyConfigured()) throw new IllegalArgumentException("AI 키가 없어 스킬을 등록할 수 없어요.");
         Set<String> have = ai.client().skills().list(SkillListParams.builder().limit(100L).build()).data().stream()
                 .map(Skill::displayName).filter(n -> n != null).collect(Collectors.toSet());
@@ -118,9 +136,11 @@ public class AiGithubSkills {
     }
 
     private byte[] get(String url) throws Exception {
-        HttpResponse<byte[]> res = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30))
-                .header("User-Agent", "sharestay-server").header("Accept", "application/vnd.github+json, */*").GET().build(),
-                HttpResponse.BodyHandlers.ofByteArray());
+        HttpRequest.Builder rb = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30))
+                .header("User-Agent", "sharestay-server").header("Accept", "application/vnd.github+json, */*").GET();
+        String token = System.getenv("GITHUB_TOKEN"); // 있으면 사용 (GitHub 요청 한도가 넉넉해짐)
+        if (token != null && !token.isBlank() && url.startsWith("https://api.github.com/")) rb.header("Authorization", "Bearer " + token.trim());
+        HttpResponse<byte[]> res = http.send(rb.build(), HttpResponse.BodyHandlers.ofByteArray());
         if (res.statusCode() != 200) throw new IllegalStateException("GitHub 응답 " + res.statusCode() + " (" + url + ")");
         return res.body();
     }

@@ -149,7 +149,7 @@ export default function AdminInquiries() {
           <Box sx={{ flex: 1 }}>
             <Typography fontWeight={800}>AI 답변</Typography>
             <Typography variant="caption" color="text.secondary">
-              운영진 AI 비서 모델이 문의를 읽고(필요하면 방·관리자 데이터 확인) 답변을 씁니다. AI 비서 화면에서 "답변 대기 문의 처리해 줘"라고 해도 됩니다.
+              운영진 AI 비서 모델이 문의를 읽고(필요하면 방 정보 확인) 답변을 씁니다. 문의 내용은 외부 입력이라 회원 정보 같은 관리자 데이터는 보지 않아요. AI 비서 화면에서 "답변 대기 문의 처리해 줘"라고 해도 됩니다.
             </Typography>
           </Box>
           <TextField select size="small" label="자동 답변" value={autoMode} onChange={(e) => requestAuto(e.target.value)} sx={{ minWidth: 300 }} data-testid="inquiry-auto-mode">

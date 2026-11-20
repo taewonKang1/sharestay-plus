@@ -995,7 +995,7 @@ const RoomMap: React.FC = () => {
           <Fab
             color="primary"
             aria-label="내 위치로 이동"
-            sx={{ position: "absolute", bottom: 24, right: 24 }}
+            sx={{ position: "absolute", bottom: 96, right: 24 }}
             onClick={handleGoToMyLocation}
           >
             <MyLocationIcon />

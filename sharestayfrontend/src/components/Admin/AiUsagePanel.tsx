@@ -319,7 +319,7 @@ export default function AiUsagePanel() {
   );
 }
 
-type GhResult = { source?: string; at?: string; skills?: { name: string; result: string }[] };
+type GhResult = { source?: string; at?: string; error?: string; skills?: { name: string; result: string }[] };
 
 /** GitHub(anthropics/skills)의 공식 예제 스킬을 운영진 AI 비서용으로 등록 */
 function GithubSkills() {
@@ -374,6 +374,14 @@ function GithubSkills() {
             <Chip key={k.name} size="small" variant="outlined" color={k.result.startsWith("실패") ? "error" : "default"} label={`${k.name}: ${k.result}`} />
           ))}
         </Stack>
+      )}
+      {res?.error && !err && (
+        <Alert severity="warning" sx={{ mt: 1 }}>
+          마지막 자동 등록이 실패했어요: {res.error}. "GitHub에서 가져오기"로 다시 시도할 수 있어요.
+        </Alert>
+      )}
+      {!res?.skills && !res?.error && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>아직 등록 결과가 없어요 (서버가 켜진 뒤 자동 등록 중이거나 아직 시도하지 않았어요).</Typography>
       )}
       {err && <Alert severity="error" sx={{ mt: 1 }}>{err}</Alert>}
       <AdminPinDialog
