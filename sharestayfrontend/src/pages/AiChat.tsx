@@ -33,6 +33,7 @@ const MEMBER_EXAMPLES = [
   "이 문장 자연스러운 영어로 바꿔 줘: 다음 주에 이사 갈 예정입니다",
   "자취생 일주일 장보기 목록과 간단한 식단 짜 줘",
   "강남역 근처 60만원 이하 방 찾아 줘",
+  "오늘 서울 날씨와 이번 주 전세사기 관련 뉴스 찾아 줘",
 ];
 const ADMIN_EXAMPLES = [
   "오늘 운영 현황을 정리해서 보고서로 써 줘",
@@ -40,7 +41,7 @@ const ADMIN_EXAMPLES = [
   "전세사기 관련 최신 제도 변화를 웹에서 찾아 요약해 줘",
   "서울 방 중 싼 순서 10개를 엑셀 파일로 만들어 줘",
 ];
-const PREF_KEY = "sharestay.aiPrefs";
+const PREF_KEY = "sharestay.aiPrefs.v2";
 
 const sizeLabel = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
@@ -92,7 +93,7 @@ function MessageView({ m, opts, toolLabel, onCopy, copied }: {
             {m.content}
           </Box>
         )}
-        {opts?.admin && (m.tools.length > 0 || m.skills.length > 0) && (
+        {opts && (m.tools.length > 0 || m.skills.length > 0) && (
           <Typography variant="caption" color="text.secondary">
             {[...m.tools.map(toolLabel), ...m.skills.map((s) => `스킬 ${s}`)].join(" · ")}
           </Typography>
@@ -369,7 +370,7 @@ export default function AiChat() {
             <Typography variant="body2" color="text.secondary">
               {opts?.admin
                 ? "파일 첨부, 웹 검색, 코드 실행, 스킬(엑셀·워드·발표자료·PDF)까지 쓸 수 있어요."
-                : "글쓰기·번역·요약·공부·생활 정보 무엇이든 물어보세요. 사이트의 방도 찾아 드려요."}
+                : "글쓰기·번역·요약·공부·생활 정보 무엇이든 물어보세요. 웹 검색으로 최신 정보도, 사이트의 방도 찾아 드려요."}
               {opts && ` · ${opts.modelLabel}`}
             </Typography>
           </Box>
@@ -395,7 +396,7 @@ export default function AiChat() {
                   </Stack>
                   <Typography variant="caption" color="text.secondary">
                     답변은 서버에서 만들어 저장돼요. 보내 놓고 다른 화면으로 가도 완성되면 대화 목록에 남아 있어요.
-                    {!opts?.admin && " 인터넷 검색은 못 해요."} 사이트의 방·회원 정보는 시연용 더미 데이터예요.
+                    사이트의 방·회원 정보는 시연용 더미 데이터예요.
                   </Typography>
                 </Stack>
               ) : (
@@ -410,7 +411,7 @@ export default function AiChat() {
 
             {error && <Alert severity="error" sx={{ mt: 1.5 }} onClose={() => setError(null)}>{error}</Alert>}
 
-            {opts?.admin && (attached.length > 0 || uploading > 0 || tools.length > 0 || skills.length > 0) && (
+            {opts && (attached.length > 0 || uploading > 0 || tools.length > 0 || skills.length > 0) && (
               <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 1.5 }} alignItems="center">
                 {attached.map((f) => <FileChip key={f.id} f={f} onDelete={() => setAttached((a) => a.filter((x) => x.id !== f.id))} />)}
                 {uploading > 0 && <Chip size="small" icon={<CircularProgress size={12} />} label={`올리는 중 ${uploading}개`} />}
@@ -426,8 +427,10 @@ export default function AiChat() {
             )}
 
             <Stack direction="row" spacing={0.5} alignItems="flex-end" flexWrap={{ xs: "wrap", sm: "nowrap" }} useFlexGap sx={{ mt: 1.5 }}>
-              {opts?.admin && (
+              {opts && (
                 <Stack direction="row" spacing={0.25} sx={{ width: { xs: "100%", sm: "auto" } }}>
+                  {opts.admin && (
+                    <>
                   <input
                     ref={fileInput}
                     type="file"
@@ -444,16 +447,20 @@ export default function AiChat() {
                       </IconButton>
                     </span>
                   </Tooltip>
+                    </>
+                  )}
                   <Tooltip title="도구">
                     <IconButton onClick={(e) => setToolMenu(e.currentTarget)} aria-label="도구 고르기" sx={{ mb: 0.5 }} color={tools.length ? "primary" : "default"}>
                       <BuildRoundedIcon />
                     </IconButton>
                   </Tooltip>
+                  {opts.admin && (
                   <Tooltip title="스킬">
                     <IconButton onClick={(e) => setSkillMenu(e.currentTarget)} aria-label="스킬 고르기" sx={{ mb: 0.5 }} color={skills.length ? "secondary" : "default"}>
                       <ExtensionRoundedIcon />
                     </IconButton>
                   </Tooltip>
+                  )}
                 </Stack>
               )}
               <TextField
