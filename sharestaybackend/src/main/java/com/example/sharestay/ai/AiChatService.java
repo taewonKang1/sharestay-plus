@@ -72,6 +72,7 @@ public class AiChatService {
             new ToolInfo("rooms", "방 검색", "사이트에 등록된 방을 조건으로 찾기"),
             new ToolInfo("site_stats", "사이트 통계", "회원·방·신청·문의·의심 메시지 수 등 운영 현황"),
             new ToolInfo("admin_data", "관리자 데이터", "회원·방·신청·문의·후기·룸메이트 글·정지 이력 조회"),
+            new ToolInfo("answer_inquiry", "문의 답변", "고객 문의 답변 초안 저장·발송"),
             new ToolInfo("web_search", "웹 검색", "인터넷에서 최신 정보 찾기 (1회 약 $0.01)"),
             new ToolInfo("web_fetch", "웹 페이지 읽기", "주소(URL)를 주면 그 페이지를 읽기"),
             new ToolInfo("code", "코드 실행", "파이썬으로 계산·표 분석·차트·파일 만들기"));
@@ -102,6 +103,7 @@ public class AiChatService {
             - search_rooms: 사이트의 방 검색 / site_stats: 사이트 운영 현황 숫자
             - admin_data: 관리자 데이터(회원·방·입주 신청·고객 문의·후기·룸메이트 글·정지 이력) 조회. 운영 보고서·현황 질문은 먼저 site_stats와
               admin_data로 실제 숫자를 확인하고 쓴다. 숫자를 지어내지 않는다.
+            - answer_inquiry: 고객 문의 답변. 운영진이 발송을 분명히 요청했을 때만 send=true, 아니면 초안 저장. 처리한 문의 번호와 결과를 알려 준다.
             - 웹 검색·웹 페이지 읽기: 최신 정보가 필요할 때. 출처를 함께 적는다.
             - 코드 실행·스킬: 계산, 표 분석, 차트, 엑셀·워드·파워포인트·PDF 파일 만들기. 만든 파일은 화면에서 내려받을 수 있으니 파일 이름을 알려 준다.
             - 추가 스킬(GitHub anthropics/skills에서 가져옴): internal-comms(공지·보고서·뉴스레터 등 사내 글), theme-factory(문서·슬라이드 테마),
@@ -118,6 +120,7 @@ public class AiChatService {
     private final AiUsageService usage;
     private final RoomSearchTool roomSearch;
     private final AdminDataTool adminData;
+    private final AiInquiryAnswerService inquiryAnswers;
     private final AiConversationRepository conversations;
     private final AiChatMessageRepository messages;
     private final AiFileRepository files;
@@ -132,7 +135,7 @@ public class AiChatService {
     private volatile List<Map<String, String>> skillCache;
     private volatile long skillCacheAt;
 
-    public AiChatService(AiService ai, AiSettings settings, AiUsageService usage, RoomSearchTool roomSearch, AdminDataTool adminData,
+    public AiChatService(AiService ai, AiSettings settings, AiUsageService usage, RoomSearchTool roomSearch, AdminDataTool adminData, AiInquiryAnswerService inquiryAnswers,
                          AiConversationRepository conversations, AiChatMessageRepository messages,
                          AiFileRepository files, EntityManager em, PlatformTransactionManager tm) {
         this.ai = ai;
@@ -140,6 +143,7 @@ public class AiChatService {
         this.usage = usage;
         this.roomSearch = roomSearch;
         this.adminData = adminData;
+        this.inquiryAnswers = inquiryAnswers;
         this.conversations = conversations;
         this.messages = messages;
         this.files = files;
@@ -416,6 +420,7 @@ public class AiChatService {
             if (tools.contains("rooms")) custom.add(roomSearch.definition());
             if (admin && tools.contains("site_stats")) custom.add(siteStatsTool());
             if (admin && tools.contains("admin_data")) custom.add(adminData.definition());
+            if (admin && tools.contains("answer_inquiry")) custom.add(answerInquiryTool());
             String containerId = code ? conv.getContainerId() : null;
 
             int maxRounds = admin ? 40 : 10;
@@ -494,7 +499,7 @@ public class AiChatService {
                         results.add(ContentBlockParam.ofToolResult(ToolResultBlockParam.builder().toolUseId(tu.id()).content(body).isError(error).build()));
                     }
                     convo.add(MessageParam.ofUserOfContentBlockParams(results));
-                    progress(answer, names.contains(AdminDataTool.NAME) ? "관리자 데이터 보는 중" : names.contains("site_stats") ? "사이트 통계 보는 중" : "방 검색 중");
+                    progress(answer, names.contains("answer_inquiry") ? "문의 답변 쓰는 중" : names.contains(AdminDataTool.NAME) ? "관리자 데이터 보는 중" : names.contains("site_stats") ? "사이트 통계 보는 중" : "방 검색 중");
                     continue;
                 }
                 if (stop.equals(StopReason.PAUSE_TURN)) {
@@ -696,7 +701,34 @@ public class AiChatService {
         if (RoomSearchTool.NAME.equals(name)) return tx.execute(s -> roomSearch.run(input));
         if (admin && "site_stats".equals(name)) return tx.execute(s -> siteStats());
         if (admin && AdminDataTool.NAME.equals(name)) return tx.execute(s -> adminData.run(input));
+        if (admin && "answer_inquiry".equals(name)) {
+            long id = ((Number) Objects.requireNonNull(input.get("id"), "id 가 필요해요")).longValue();
+            Object ans = input.get("answer");
+            boolean send = Boolean.TRUE.equals(input.get("send"));
+            String text = ans == null || String.valueOf(ans).isBlank() ? inquiryAnswers.generate(id) : String.valueOf(ans);
+            if (send) {
+                inquiryAnswers.send(id, text, true);
+                return Map.of("id", id, "result", "답변을 보냈어요", "answer", text);
+            }
+            if (ans != null && !String.valueOf(ans).isBlank()) inquiryAnswers.saveDraft(id, text);
+            return Map.of("id", id, "result", "초안으로 저장했어요 (관리자 화면 고객 문의에서 확인 후 보낼 수 있어요)", "draft", text);
+        }
         throw new IllegalArgumentException("모르는 도구: " + name);
+    }
+
+    private Tool answerInquiryTool() {
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("id", Map.of("type", "integer", "description", "고객 문의 번호 (admin_data dataset=inquiries 의 id)"));
+        p.put("answer", Map.of("type", "string", "description", "보낼 답변 본문. 비우면 AI 답변 작성기가 문의를 읽고 새로 쓴다"));
+        p.put("send", Map.of("type", "boolean", "description", "true 면 회원에게 바로 답변을 보낸다. 운영진이 '보내', '답변 달아' 처럼 발송을 분명히 요청했을 때만 true. 기본은 초안 저장"));
+        Tool.InputSchema.Properties.Builder props = Tool.InputSchema.Properties.builder();
+        p.forEach((k, v) -> props.putAdditionalProperty(k, com.anthropic.core.JsonValue.from(v)));
+        return Tool.builder()
+                .name("answer_inquiry")
+                .description("고객 문의에 답변한다. 답변 대기 문의를 처리해 달라고 하면 admin_data(inquiries, status=UNANSWERED)로 목록을 보고 문의마다 호출한다. "
+                        + "send=false 면 초안만 저장하고, send=true 면 회원에게 바로 보낸다.")
+                .inputSchema(Tool.InputSchema.builder().properties(props.build()).required(List.of("id")).build())
+                .build();
     }
 
     private Tool siteStatsTool() {

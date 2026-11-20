@@ -8,6 +8,7 @@ import {
   Chip,
   CircularProgress,
   Divider,
+  MenuItem,
   Stack,
   Tab,
   Tabs,
@@ -23,6 +24,17 @@ import {
   inquiryCategoryLabels,
   type SupportInquiry,
 } from "../lib/community";
+import { api } from "../lib/api";
+import { clearUnlock, getUnlockToken } from "../lib/adminUnlock";
+import AdminPinDialog from "../components/Admin/AdminPinDialog";
+import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
+
+type Draft = { id: number; draft: string | null; answeredByAi: boolean };
+const AUTO_LABEL: Record<string, string> = {
+  OFF: "끔 (운영진이 직접 답변)",
+  DRAFT: "새 문의가 오면 AI 초안만 자동으로 만들기",
+  SEND: "새 문의가 오면 AI가 바로 답변 보내기",
+};
 
 export default function AdminInquiries() {
   const [filter, setFilter] = useState<"OPEN" | "ANSWERED" | "ALL">("OPEN");
@@ -32,6 +44,64 @@ export default function AdminInquiries() {
   const [selected, setSelected] = useState<SupportInquiry | null>(null);
   const [answer, setAnswer] = useState("");
   const [saving, setSaving] = useState(false);
+  const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+  const [drafting, setDrafting] = useState(false);
+  const [autoMode, setAutoMode] = useState<string>("OFF");
+  const [pendingMode, setPendingMode] = useState<string | null>(null);
+  const [aiMsg, setAiMsg] = useState<string | null>(null);
+
+  const loadDrafts = useCallback(() => {
+    api
+      .get<Draft[]>("/admin/ai/inquiries/drafts")
+      .then((r) => setDrafts(Object.fromEntries(r.data.map((d) => [d.id, d]))))
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    loadDrafts();
+    api.get<{ mode: string }>("/admin/ai/inquiries/auto").then((r) => setAutoMode(r.data.mode)).catch(() => undefined);
+  }, [loadDrafts]);
+
+  const changeAuto = async (mode: string, token: string) => {
+    try {
+      const { data } = await api.put<{ mode: string }>("/admin/ai/inquiries/auto", { mode }, { headers: { "X-Admin-Unlock": token } });
+      setAutoMode(data.mode);
+      setAiMsg(`자동 답변: ${AUTO_LABEL[data.mode]}`);
+    } catch (err) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 401 || status === 403) {
+        clearUnlock();
+        setPendingMode(mode);
+      } else setAiMsg(apiErrorMessage(err, "설정을 바꾸지 못했습니다."));
+    }
+  };
+  const requestAuto = (mode: string) => {
+    const t = getUnlockToken();
+    if (t) void changeAuto(mode, t);
+    else setPendingMode(mode);
+  };
+
+  const makeDraft = async () => {
+    if (!selected) return;
+    setDrafting(true);
+    try {
+      const { data } = await api.post<{ draft: string }>(`/admin/ai/inquiries/${selected.id}/draft`, null, { timeout: 120000 });
+      setAnswer(data.draft);
+      setDrafts((d) => ({ ...d, [selected.id]: { id: selected.id, draft: data.draft, answeredByAi: false } }));
+    } catch (err) {
+      alert(apiErrorMessage(err, "AI 초안을 만들지 못했습니다."));
+    } finally {
+      setDrafting(false);
+    }
+  };
+  const draftAll = async () => {
+    try {
+      const { data } = await api.post<{ started: number }>("/admin/ai/inquiries/draft-open");
+      setAiMsg(data.started > 0 ? `답변 대기 문의 ${data.started}개의 AI 초안을 만드는 중입니다. 잠시 뒤 목록을 새로 보면 반영됩니다.` : "초안을 만들 답변 대기 문의가 없습니다.");
+      if (data.started > 0) window.setTimeout(loadDrafts, 20000);
+    } catch (err) {
+      setAiMsg(apiErrorMessage(err, "AI 초안을 시작하지 못했습니다."));
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -52,7 +122,7 @@ export default function AdminInquiries() {
 
   const select = (q: SupportInquiry) => {
     setSelected(q);
-    setAnswer(q.answer ?? "");
+    setAnswer(q.answer ?? drafts[q.id]?.draft ?? "");
   };
 
   const save = async () => {
@@ -73,6 +143,36 @@ export default function AdminInquiries() {
 
   return (
     <Box>
+      <Card variant="outlined" sx={{ p: 2, mb: 2, borderColor: "#d9ccff", bgcolor: "#faf8ff" }} data-testid="inquiry-ai-panel">
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }}>
+          <AutoAwesomeRoundedIcon sx={{ color: "#7c4dff" }} />
+          <Box sx={{ flex: 1 }}>
+            <Typography fontWeight={800}>AI 답변</Typography>
+            <Typography variant="caption" color="text.secondary">
+              운영진 AI 비서 모델이 문의를 읽고(필요하면 방·관리자 데이터 확인) 답변을 씁니다. AI 비서 화면에서 "답변 대기 문의 처리해 줘"라고 해도 됩니다.
+            </Typography>
+          </Box>
+          <TextField select size="small" label="자동 답변" value={autoMode} onChange={(e) => requestAuto(e.target.value)} sx={{ minWidth: 300 }} data-testid="inquiry-auto-mode">
+            {Object.entries(AUTO_LABEL).map(([k, v]) => (
+              <MenuItem key={k} value={k}>{v}</MenuItem>
+            ))}
+          </TextField>
+          <Button variant="outlined" onClick={draftAll} sx={{ whiteSpace: "nowrap" }}>대기 문의 전체 초안</Button>
+        </Stack>
+        {autoMode === "SEND" && <Alert severity="warning" sx={{ mt: 1 }}>새 문의에 AI 답변이 운영진 확인 없이 바로 나갑니다. 답변 완료 탭에서 "AI 자동 답변" 표시로 확인하세요.</Alert>}
+        {aiMsg && <Alert severity="info" sx={{ mt: 1 }} onClose={() => setAiMsg(null)}>{aiMsg}</Alert>}
+      </Card>
+      <AdminPinDialog
+        open={Boolean(pendingMode)}
+        purpose="고객 문의 자동 답변 설정 변경"
+        onClose={() => setPendingMode(null)}
+        onUnlocked={(t) => {
+          const m = pendingMode;
+          setPendingMode(null);
+          if (m) void changeAuto(m, t);
+        }}
+      />
+
       <Tabs value={filter} onChange={(_, v) => { setFilter(v); setSelected(null); }} sx={{ mb: 2 }}>
         <Tab value="OPEN" label="답변 대기" />
         <Tab value="ANSWERED" label="답변 완료" />
@@ -108,6 +208,8 @@ export default function AdminInquiries() {
                     <Typography fontWeight={700} noWrap>
                       #{q.id} {q.title}
                     </Typography>
+                    {drafts[q.id]?.answeredByAi && <Chip size="small" variant="outlined" color="secondary" label="AI 자동 답변" />}
+                    {q.status !== "ANSWERED" && drafts[q.id]?.draft && <Chip size="small" variant="outlined" color="secondary" label="AI 초안" />}
                     <Chip
                       size="small"
                       label={q.status === "ANSWERED" ? "완료" : "대기"}
@@ -159,7 +261,10 @@ export default function AdminInquiries() {
                     : `비회원 문의입니다. 답변 저장 후 ${selected.email}로 직접 회신해 주세요.`
                 }
               />
-              <Stack direction="row" spacing={1} alignItems="center">
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Button variant="outlined" color="secondary" startIcon={drafting ? <CircularProgress size={16} /> : <AutoAwesomeRoundedIcon />} onClick={makeDraft} disabled={drafting} data-testid="inquiry-ai-draft">
+                  {drafting ? "AI가 쓰는 중…" : answer.trim() ? "AI로 다시 쓰기" : "AI 답변 초안"}
+                </Button>
                 <Button variant="contained" onClick={save} disabled={saving || !answer.trim()}>
                   {saving ? <CircularProgress size={20} color="inherit" /> : selected.answer ? "답변 수정" : "답변 등록"}
                 </Button>

@@ -19,6 +19,9 @@ public class AiSettings {
     static final String CAP_KEY = "ai_daily_cap_usd";
     static final String GENERAL_MODEL_KEY = "ai_general_model";
     static final String ADMIN_MODEL_KEY = "ai_admin_model";
+    static final String AUTO_ANSWER_KEY = "ai_auto_answer";
+    /** 고객 문의 AI 자동 답변: OFF(끔), DRAFT(초안만 자동), SEND(자동 발송) */
+    public static final List<String> AUTO_ANSWER_MODES = List.of("OFF", "DRAFT", "SEND");
     public static final String DEFAULT_MODEL = "claude-haiku-5-5";
 
     /** 고를 수 있는 모델과 정가 (100만 토큰당, 백만분의 1달러 단위) */
@@ -34,6 +37,7 @@ public class AiSettings {
     private volatile Long capMicros;
     private volatile String generalModel;
     private volatile String adminModel;
+    private volatile String autoAnswer;
 
     public AiSettings(AppSettingRepository settings) {
         this.settings = settings;
@@ -67,6 +71,22 @@ public class AiSettings {
             adminModel = v != null && MODELS.stream().anyMatch(m -> m.id().equals(v)) ? v : DEFAULT_MODEL;
         }
         return adminModel;
+    }
+
+    public String autoAnswer() {
+        if (autoAnswer == null) {
+            String v = settings.findById(AUTO_ANSWER_KEY).map(AppSetting::getValue).orElse("OFF");
+            autoAnswer = AUTO_ANSWER_MODES.contains(v) ? v : "OFF";
+        }
+        return autoAnswer;
+    }
+
+    @Transactional
+    public void setAutoAnswer(String mode, String by) {
+        String m = mode == null ? "" : mode.trim().toUpperCase();
+        if (!AUTO_ANSWER_MODES.contains(m)) throw new IllegalArgumentException("자동 답변 설정은 OFF, DRAFT, SEND 중 하나예요.");
+        save(AUTO_ANSWER_KEY, m, by);
+        autoAnswer = m;
     }
 
     public long dailyCapMicros() {
@@ -123,6 +143,7 @@ public class AiSettings {
         m.put("models", MODELS.stream().map(i -> Map.of("id", i.id(), "label", i.label(), "note", i.note(),
                 "inputUsdPerMTok", i.inputMicrosPerMTok() / 1e6, "outputUsdPerMTok", i.outputMicrosPerMTok() / 1e6)).toList());
         m.put("capUsd", dailyCapMicros() / 1e6);
+        m.put("autoAnswer", autoAnswer());
         m.put("lastChangedBy", settings.findById(MODEL_KEY).map(AppSetting::getUpdatedBy)
                 .or(() -> settings.findById(CAP_KEY).map(AppSetting::getUpdatedBy)).orElse(null));
         return m;

@@ -8,6 +8,7 @@ import com.example.sharestay.entity.User;
 import com.example.sharestay.repository.SupportInquiryRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,10 @@ public class SupportInquiryService {
 
     private final SupportInquiryRepository inquiryRepository;
     private final CurrentUserService currentUser;
+    private final ApplicationEventPublisher events;
+
+    /** 새 문의가 저장되면 알린다 (AI 자동 답변이 듣는다) */
+    public record InquiryCreatedEvent(Long id) {}
 
     @Transactional
     public InquiryResponse create(InquiryCreateRequest req) {
@@ -54,7 +59,9 @@ public class SupportInquiryService {
         q.setTitle(CurrentUserService.clean(req.title(), 120, "제목", true));
         q.setContent(CurrentUserService.clean(req.content(), 3000, "문의 내용", true));
         q.setStatus(SupportInquiry.OPEN);
-        return toResponse(inquiryRepository.save(q));
+        SupportInquiry saved = inquiryRepository.save(q);
+        events.publishEvent(new InquiryCreatedEvent(saved.getId()));
+        return toResponse(saved);
     }
 
     @Transactional(readOnly = true)
@@ -91,6 +98,7 @@ public class SupportInquiryService {
         q.setAnswer(CurrentUserService.clean(req == null ? null : req.answer(), 3000, "답변", true));
         q.setAnsweredAt(LocalDateTime.now());
         q.setStatus(SupportInquiry.ANSWERED);
+        q.setAnsweredByAi(false);
         return toResponse(q);
     }
 

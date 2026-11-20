@@ -51,6 +51,13 @@ public class SupportInquiry {
 
     private LocalDateTime answeredAt;
 
+    /** AI가 만든 답변 초안 (운영진만 봄) */
+    @Column(length = 4000)
+    private String aiDraft;
+
+    /** AI가 자동으로 보낸 답변이면 true */
+    private Boolean answeredByAi;
+
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
