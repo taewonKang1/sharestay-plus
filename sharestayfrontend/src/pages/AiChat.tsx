@@ -26,6 +26,7 @@ import {
   type AiChatMsg, type AiChatOptions, type AiConversation, type AiConversationSummary, type AiFileInfo,
 } from "../lib/ai";
 import { apiErrorMessage, formatRelative } from "../lib/community";
+import { useAuth } from "../auth/useAuth";
 
 const MEMBER_EXAMPLES = [
   "집주인에게 보낼 수리 요청 문자 정중하게 써 줘",
@@ -141,6 +142,8 @@ function MessageView({ m, opts, toolLabel, onCopy, copied }: {
 }
 
 export default function AiChat() {
+  const { user } = useAuth();
+  const userId = user?.id;
   const theme = useTheme();
   const wide = useMediaQuery(theme.breakpoints.up("md"));
   const [params, setParams] = useSearchParams();
@@ -170,8 +173,17 @@ export default function AiChat() {
 
   useEffect(() => {
     document.title = "AI 비서 | ShareStay+";
-    aiChatOptions()
+  }, []);
+
+  // 로그인 정보가 준비된 뒤 불러온다. 막 로그인한 직후 실패하면 한 번 더 시도
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    const load = (retry: boolean) =>
+      aiChatOptions()
       .then((o) => {
+        if (cancelled) return;
+        setError(null);
         setOpts(o);
         try {
           const saved = JSON.parse(localStorage.getItem(PREF_KEY) || "null") as { tools?: string[]; skills?: string[] } | null;
@@ -184,8 +196,16 @@ export default function AiChat() {
         }
         prefsLoaded.current = true;
       })
-      .catch((err) => setError(apiErrorMessage(err, "AI 비서를 불러오지 못했어요.")));
-  }, []);
+      .catch((err) => {
+        if (cancelled) return;
+        if (retry) window.setTimeout(() => void load(false), 1500);
+        else setError(apiErrorMessage(err, "AI 비서를 불러오지 못했어요."));
+      });
+    void load(true);
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   useEffect(() => {
     if (!prefsLoaded.current) return; // 불러오기 전 기본값으로 덮어쓰지 않게
@@ -198,21 +218,22 @@ export default function AiChat() {
 
   const refreshList = useCallback(() => aiConversations().then(setList).catch(() => undefined), []);
   useEffect(() => {
-    void refreshList();
-  }, [refreshList]);
+    if (userId) void refreshList();
+  }, [refreshList, userId]);
 
   useEffect(() => {
     if (!currentId) {
       setConv(null);
       return;
     }
+    if (!userId) return;
     aiConversation(currentId)
       .then(setConv)
       .catch((err) => {
         setError(apiErrorMessage(err, "대화를 불러오지 못했어요."));
         setParams({}, { replace: true });
       });
-  }, [currentId, setParams]);
+  }, [currentId, setParams, userId]);
 
   // 답변을 기다리는 동안 2초마다 새로 읽는다 (서버가 백그라운드에서 채운다)
   useEffect(() => {

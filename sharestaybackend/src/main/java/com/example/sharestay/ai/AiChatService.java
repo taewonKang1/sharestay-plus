@@ -344,7 +344,10 @@ public class AiChatService {
             a.setConversationId(conv.getId());
             a.setRole("assistant");
             a.setStatus(AiChatMessage.PENDING);
-            a.setActivity("생각하는 중");
+            boolean filesWork = admin && (tools.contains("code") || !skills.isEmpty() || infos.stream().anyMatch(f -> kindOf(f.mediaType(), f.name()).equals("binary")));
+            a.setActivity(filesWork ? "코드 실행·파일 작업 중 (1~2분 걸릴 수 있어요)"
+                    : admin && tools.contains("web_search") ? "웹 검색하며 생각하는 중"
+                    : admin && !infos.isEmpty() ? "첨부파일 읽는 중" : "생각하는 중");
             a.setCreatedAt(now.plusMillis(1));
             messages.save(a);
             Long aid = a.getId();
@@ -441,8 +444,9 @@ public class AiChatService {
                         conversations.save(conv);
                     }
                 }
+                // 웹 검색 답변은 인용마다 글 조각이 나뉘어 오므로 한 응답 안에서는 그대로 이어 붙인다
                 String part = res.content().stream().flatMap(x -> x.text().stream()).map(t -> t.text())
-                        .collect(Collectors.joining("\n")).trim();
+                        .collect(Collectors.joining("")).trim();
                 if (!part.isEmpty()) text.append(text.length() > 0 ? "\n\n" : "").append(part);
                 outputs.addAll(saveOutputs(res, conv, answer, uploadedFileIds));
 
