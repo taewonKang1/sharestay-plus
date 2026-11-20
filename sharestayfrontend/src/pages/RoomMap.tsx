@@ -54,6 +54,7 @@ const RoomMap: React.FC = () => {
   const watchIdRef = useRef<number | null>(null);
   const [myAccuracy, setMyAccuracy] = useState<number | null>(null);
   const [consent, setConsent] = useState(locationConsent());
+  const [locMsg, setLocMsg] = useState<string | null>(null);
   const lastPosRef = useRef<{ lat: number; lng: number; acc?: number } | null>(null);
   const showMyLocation = useCallback((lat: number, lng: number, accuracy?: number) => {
     const map = mapInstanceRef.current;
@@ -201,15 +202,16 @@ const RoomMap: React.FC = () => {
             showMyLocation(latitude, longitude, accuracy);
             startWatch();
           },
-          () => {
+          (err) => {
             // 2. 위치 정보 가져오기 실패 시 기본 위치(서울)로 초기화
-            setError("위치 정보를 가져올 수 없습니다. 기본 위치로 지도를 표시합니다.");
+            setLocMsg(geoErrorText(err));
             initializeMap(37.5665, 126.978);
-          }
+          },
+          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
         );
       } else {
         // 3. Geolocation을 지원하지 않을 때 기본 위치(서울)로 초기화
-        setError("이 브라우저에서는 위치 정보를 지원하지 않습니다.");
+        setLocMsg("이 브라우저에서는 위치 정보를 지원하지 않아요.");
         initializeMap(37.5665, 126.978);
       }
     });
@@ -405,6 +407,7 @@ const RoomMap: React.FC = () => {
           const myPosition = new window.kakao.maps.LatLng(latitude, longitude);
           const map = mapInstanceRef.current;
           if (map) {
+            setLocMsg(null);
             showMyLocation(latitude, longitude, accuracy);
             startWatch();
             map.panTo(myPosition);
@@ -412,13 +415,11 @@ const RoomMap: React.FC = () => {
             fetchRoomsNearby(latitude, longitude, map.getLevel());
           }
         },
-        () => {
-          alert("현재 위치를 가져올 수 없습니다. 브라우저 주소창의 위치 권한을 허용해 주세요.");
-        },
-        { enableHighAccuracy: true, timeout: 15000 }
+        (err) => setLocMsg(geoErrorText(err)),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
       );
     } else {
-      alert("이 브라우저에서는 위치 정보를 지원하지 않습니다.");
+      setLocMsg("이 브라우저에서는 위치 정보를 지원하지 않아요.");
     }
   }, [fetchRoomsNearby, showMyLocation, startWatch]);
 
@@ -995,13 +996,21 @@ const RoomMap: React.FC = () => {
           <Fab
             color="primary"
             aria-label="내 위치로 이동"
-            sx={{ position: "absolute", bottom: 96, right: 24 }}
+            size="medium"
+            sx={{ position: "absolute", top: 16, right: 16, zIndex: 3 }}
             onClick={handleGoToMyLocation}
           >
             <MyLocationIcon />
           </Fab>
+          {locMsg && (
+            <Alert severity="info" data-testid="location-error" sx={{ position: "absolute", left: 12, right: 88, top: 16, zIndex: 4, maxWidth: 520 }}
+              action={<Button color="inherit" size="small" onClick={handleGoToMyLocation}>다시 시도</Button>}
+              onClose={() => setLocMsg(null)}>
+              {locMsg}
+            </Alert>
+          )}
           {myAccuracy != null && consent === null && (
-            <Paper sx={{ position: "absolute", left: 12, right: 88, bottom: 56, p: 1.5, borderRadius: 2, zIndex: 3, maxWidth: 420 }} data-testid="location-consent">
+            <Paper sx={{ position: "absolute", left: 12, right: 88, top: 64, p: 1.5, borderRadius: 2, zIndex: 3, maxWidth: 420 }} data-testid="location-consent">
               <Typography variant="body2" fontWeight={700}>내 위치를 기록해도 될까요?</Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
                 지도에 내 위치를 보여 주는 것은 동의하지 않아도 돼요. 동의하면 위치(좌표)가 검색 기록과 함께 저장되어 주변 방 추천과 서비스 개선, 부정 이용 확인에 쓰여요. 언제든 브라우저 설정에서 끌 수 있어요.
@@ -1021,7 +1030,7 @@ const RoomMap: React.FC = () => {
             </Paper>
           )}
           {myAccuracy != null && (
-            <Box sx={{ position: "absolute", left: 12, bottom: 16, bgcolor: "rgba(255,255,255,.92)", px: 1.25, py: 0.5, borderRadius: 2, boxShadow: 1, fontSize: 12, zIndex: 2 }} data-testid="my-location-chip">
+            <Box sx={{ position: "absolute", left: 12, top: 16, bgcolor: "rgba(255,255,255,.92)", px: 1.25, py: 0.5, borderRadius: 2, boxShadow: 1, fontSize: 12, zIndex: 2 }} data-testid="my-location-chip">
               <Box component="span" sx={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", bgcolor: "#1a73e8", mr: 0.75 }} />
               내 위치 · 오차 약 {Math.round(myAccuracy)}m
             </Box>
@@ -1212,5 +1221,11 @@ const RoomMap: React.FC = () => {
   );
 
 };
+
+function geoErrorText(err: GeolocationPositionError) {
+  if (err.code === 1) return "위치 권한이 꺼져 있어요. 주소창 왼쪽 자물쇠(사이트 설정)에서 '위치'를 허용한 뒤 다시 시도해 주세요.";
+  if (err.code === 2) return "현재 위치를 찾지 못했어요. Mac은 시스템 설정 → 개인정보 보호 및 보안 → 위치 서비스에서 브라우저를 켜 주세요.";
+  return "위치를 가져오는 데 시간이 오래 걸려요. 잠시 후 다시 시도해 주세요.";
+}
 
 export default RoomMap;

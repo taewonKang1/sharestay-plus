@@ -14,6 +14,7 @@ public class PresenceController {
     private final com.example.sharestay.loginlog.LoginRecordService loginRecordService;
     private final com.example.sharestay.repository.UserRepository userRepository;
     private final com.example.sharestay.adminsettings.RoleChangePinService pinService;
+    private final com.example.sharestay.activitylog.VisitorLogService visitorLog;
     /** username → user id (접속 이력 저장용) */
     private final java.util.Map<String, Long> idCache = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -54,6 +55,8 @@ public class PresenceController {
             presenceService.updateClient(auth.getName(), info);
             Long uid = idCache.computeIfAbsent(auth.getName(),
                     n -> userRepository.findByUsername(n).map(com.example.sharestay.entity.User::getId).orElse(null));
+            String vid = params.get("vid");
+            if (vid != null && VID.matcher(vid).matches()) visitorLog.record(vid, uid, info); // 로그인 전 기록과 회원을 잇는다
             loginRecordService.recordAccess(req, uid, params);
         }
         return Map.of("ok", true);
@@ -78,6 +81,7 @@ public class PresenceController {
         put(info, "os", p[1], 40);
         put(info, "deviceName", com.example.sharestay.loginlog.LoginRecordService.deviceName(ua, params.get("uaModel")), 60);
         presenceService.visit(vid, info);
+        visitorLog.record(vid, null, info);
         return Map.of("ok", true);
     }
 

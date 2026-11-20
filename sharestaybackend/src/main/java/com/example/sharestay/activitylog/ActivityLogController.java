@@ -86,6 +86,7 @@ public class ActivityLogController {
     @Transactional(readOnly = true)
     public Map<String, Object> adminSearch(@RequestParam(required = false) String q, @RequestParam(required = false) Long userId,
                                            @RequestParam(required = false) String page, @RequestParam(defaultValue = "30") int days,
+                                           @RequestParam(required = false) String visitorId, @RequestParam(required = false) String who,
                                            @RequestParam(defaultValue = "200") int limit,
                                            @RequestHeader(value = "X-Admin-Unlock", required = false) String unlock) {
         pinService.requireUnlock(unlock);
@@ -94,6 +95,9 @@ public class ActivityLogController {
         if (q != null && !q.isBlank()) w.append(" and (lower(l.keyword) like :q or lower(l.params) like :q)");
         if (userId != null) w.append(" and l.userId = :uid");
         if (page != null && !page.isBlank()) w.append(" and l.page = :page");
+        if (visitorId != null && !visitorId.isBlank()) w.append(" and l.visitorId = :vid");
+        if ("member".equals(who)) w.append(" and l.userId is not null");
+        if ("guest".equals(who)) w.append(" and l.userId is null");
         String from = " from SearchLog l left join User u on u.id = l.userId";
         var lq = em.createQuery("select l.id, l.createdAt, l.page, l.keyword, l.params, l.resultCount, l.userId, u.nickname, u.memberCode, l.visitorId, l.ip, l.userAgent"
                 + from + w + " order by l.id desc", Object[].class);
@@ -104,6 +108,7 @@ public class ActivityLogController {
             if (q != null && !q.isBlank()) t.setParameter("q", "%" + q.trim().toLowerCase() + "%");
             if (userId != null) t.setParameter("uid", userId);
             if (page != null && !page.isBlank()) t.setParameter("page", page.trim());
+            if (visitorId != null && !visitorId.isBlank()) t.setParameter("vid", visitorId.trim());
         }
         List<Map<String, Object>> rows = new ArrayList<>();
         for (Object[] r : lq.setMaxResults(Math.max(1, Math.min(limit, 2000))).getResultList()) {
@@ -122,11 +127,14 @@ public class ActivityLogController {
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional(readOnly = true)
     public Map<String, Object> adminLocation(@RequestParam(required = false) Long userId, @RequestParam(defaultValue = "30") int days,
+                                             @RequestParam(required = false) String visitorId, @RequestParam(required = false) String who,
                                              @RequestParam(defaultValue = "200") int limit,
                                              @RequestHeader(value = "X-Admin-Unlock", required = false) String unlock) {
         pinService.requireUnlock(unlock);
         Instant since = Instant.now().minus(Math.max(1, Math.min(days, 3650)), ChronoUnit.DAYS);
-        String w = " where l.createdAt >= :since" + (userId != null ? " and l.userId = :uid" : "");
+        String w = " where l.createdAt >= :since" + (userId != null ? " and l.userId = :uid" : "")
+                + (visitorId != null && !visitorId.isBlank() ? " and l.visitorId = :vid" : "")
+                + ("member".equals(who) ? " and l.userId is not null" : "guest".equals(who) ? " and l.userId is null" : "");
         String from = " from LocationLog l left join User u on u.id = l.userId";
         var lq = em.createQuery("select l.id, l.createdAt, l.page, l.lat, l.lng, l.accuracyM, l.userId, u.nickname, u.memberCode, l.visitorId, l.ip"
                 + from + w + " order by l.id desc", Object[].class);
@@ -134,12 +142,58 @@ public class ActivityLogController {
         for (var t : List.of(lq, cq)) {
             t.setParameter("since", since);
             if (userId != null) t.setParameter("uid", userId);
+            if (visitorId != null && !visitorId.isBlank()) t.setParameter("vid", visitorId.trim());
         }
         List<Map<String, Object>> rows = new ArrayList<>();
         for (Object[] r : lq.setMaxResults(Math.max(1, Math.min(limit, 2000))).getResultList()) {
             rows.add(row(new String[]{"id", "createdAt", "page", "lat", "lng", "accuracyM", "userId", "nickname", "memberCode", "visitorId", "ip"}, r));
         }
         return Map.of("total", cq.getSingleResult(), "rows", rows);
+    }
+
+    /** 관리자: 방문자 목록 (비회원 포함). who=guest 면 로그인한 적 없는 방문자만 */
+    @GetMapping("/api/admin/logs/visitors")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
+    public Map<String, Object> adminVisitors(@RequestParam(required = false) String q, @RequestParam(required = false) String who,
+                                             @RequestParam(defaultValue = "30") int days, @RequestParam(defaultValue = "200") int limit,
+                                             @RequestHeader(value = "X-Admin-Unlock", required = false) String unlock) {
+        pinService.requireUnlock(unlock);
+        Instant since = Instant.now().minus(Math.max(1, Math.min(days, 3650)), ChronoUnit.DAYS);
+        StringBuilder w = new StringBuilder(" where v.lastSeen >= :since");
+        if ("guest".equals(who)) w.append(" and v.linkedUserId is null");
+        if ("member".equals(who)) w.append(" and v.linkedUserId is not null");
+        if (q != null && !q.isBlank()) w.append(" and (lower(v.visitorId) like :q or lower(v.ip) like :q or lower(v.deviceName) like :q or lower(v.referrer) like :q or lower(v.utm) like :q or lower(v.lastPath) like :q)");
+        String from = " from Visitor v left join User u on u.id = v.linkedUserId";
+        var lq = em.createQuery("select v.visitorId, v.firstSeen, v.lastSeen, v.pageViews, v.ip, v.country, v.browser, v.os, v.deviceName, v.screen,"
+                + " v.language, v.timezone, v.network, v.referrer, v.landing, v.utm, v.lastPath, v.linkedUserId, u.nickname, u.memberCode,"
+                + " (select count(s) from SearchLog s where s.visitorId = v.visitorId), (select count(l) from LocationLog l where l.visitorId = v.visitorId)"
+                + from + w + " order by v.lastSeen desc", Object[].class);
+        var cq = em.createQuery("select count(v)" + from + w, Long.class);
+        for (var t : List.of(lq, cq)) {
+            t.setParameter("since", since);
+            if (q != null && !q.isBlank()) t.setParameter("q", "%" + q.trim().toLowerCase() + "%");
+        }
+        String[] names = {"visitorId", "firstSeen", "lastSeen", "pageViews", "ip", "country", "browser", "os", "deviceName", "screen",
+                "language", "timezone", "network", "referrer", "landing", "utm", "lastPath", "userId", "nickname", "memberCode", "searches", "locations"};
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Object[] r : lq.setMaxResults(Math.max(1, Math.min(limit, 1000))).getResultList()) rows.add(row(names, r));
+        return Map.of("total", cq.getSingleResult(), "rows", rows);
+    }
+
+    /** 관리자: 방문자 한 명의 화면 이동 기록 */
+    @GetMapping("/api/admin/logs/visitors/{visitorId}/pages")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> adminVisitorPages(@PathVariable String visitorId,
+                                                       @RequestHeader(value = "X-Admin-Unlock", required = false) String unlock) {
+        pinService.requireUnlock(unlock);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Object[] r : em.createQuery("select p.createdAt, p.path, p.title, p.userId from VisitorPageView p where p.visitorId = :vid order by p.id desc", Object[].class)
+                .setParameter("vid", visitorId).setMaxResults(300).getResultList()) {
+            out.add(row(new String[]{"createdAt", "path", "title", "userId"}, r));
+        }
+        return out;
     }
 
     private static Map<String, Object> row(String[] names, Object[] r) {
