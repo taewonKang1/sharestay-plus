@@ -239,6 +239,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/presence/visit").permitAll()
                         // 🔹 푸시 알림 공개 키
                         .requestMatchers(HttpMethod.GET, "/api/push/public-key").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/ai/status").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/ai/chat").permitAll()
                         // 🔹 룸메이트 구해요 글 보기는 누구나 (내 글 목록은 로그인 필요)
                         .requestMatchers(HttpMethod.GET, "/api/roommate-posts/mine").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/roommate-posts", "/api/roommate-posts/*").permitAll()

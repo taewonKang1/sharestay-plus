@@ -183,6 +183,9 @@ public class MoveInService {
         m.put("bills", p.getBills() == null ? null : gson.fromJson(p.getBills(), Map.class));
         m.put("updatedAt", p.getUpdatedAt());
         m.put("updatedBy", p.getUpdatedBy());
+        m.put("houseRules", room.getHouseRules());
+        m.put("hostLifestyle", c.host() != null ? c.host().getLifeStyle() : null);
+        m.put("guestLifestyle", c.guest().getLifeStyle());
         return m;
     }
 

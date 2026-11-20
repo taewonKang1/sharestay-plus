@@ -61,6 +61,7 @@ export interface ChatMessage {
   fromStaff?: boolean;
   /** 운영진 회원번호 (앞 네 자리만, 나머지 *) */
   staffCode?: string | null;
+  aiRisk?: string | null;
 }
 
 export type InquiryCategory =

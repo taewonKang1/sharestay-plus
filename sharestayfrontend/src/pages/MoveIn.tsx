@@ -14,6 +14,8 @@ import SiteFooter from "../components/SiteFooter";
 import { api } from "../lib/api";
 import { apiErrorMessage, formatDateTime } from "../lib/community";
 import { roomPath } from "../types/room";
+import { aiAgreement, aiEnabled } from "../lib/ai";
+import AiLabel from "../components/AiLabel";
 
 type CheckState = Record<string, { done: boolean; by?: string; at?: string }>;
 type Bills = { headcount: number; items: { name: string; amount: number }[] };
@@ -94,6 +96,26 @@ export default function MoveIn() {
   const [editingAgreement, setEditingAgreement] = useState(false);
   const [bills, setBills] = useState<Bills>(DEFAULT_BILLS);
   const [billsSaved, setBillsSaved] = useState(true);
+  const [aiOn, setAiOn] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiChanges, setAiChanges] = useState<string[] | null>(null);
+  useEffect(() => {
+    void aiEnabled().then(setAiOn);
+  }, []);
+  const suggestAgreement = async () => {
+    setAiBusy(true);
+    setError(null);
+    try {
+      const s = await aiAgreement(applicationId);
+      setAgreementDraft(s.text);
+      setAiChanges(s.changes);
+      setEditingAgreement(true);
+    } catch (err) {
+      setError(apiErrorMessage(err, "AI 제안을 만들지 못했어요."));
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   const apply = useCallback((p: Plan) => {
     setPlan(p);
@@ -223,6 +245,12 @@ export default function MoveIn() {
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
                 함께 살면서 지킬 규칙이에요. 누구든 고칠 수 있고, 고치면 두 사람 모두 다시 동의해야 해요.
               </Typography>
+              {editingAgreement && aiChanges && (
+                <Alert severity="info" icon={false} sx={{ mb: 1.5, bgcolor: "#faf5ff", border: "1px solid #e9d5ff" }}>
+                  <AiLabel text="AI 제안 · 저장 전에 두 사람이 읽어 보세요" />
+                  {aiChanges.map((c) => <Typography key={c} variant="body2" sx={{ mt: 0.5 }}>· {c}</Typography>)}
+                </Alert>
+              )}
               {editingAgreement ? (
                 <TextField multiline minRows={10} fullWidth value={agreementDraft} onChange={(e) => setAgreementDraft(e.target.value)} inputProps={{ maxLength: 4000 }} />
               ) : (
@@ -231,8 +259,8 @@ export default function MoveIn() {
               <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap alignItems="center">
                 {editingAgreement ? (
                   <>
-                    <Button variant="contained" onClick={async () => { if (await call(() => api.put(`/move-in/${applicationId}/agreement`, { text: agreementDraft }))) setEditingAgreement(false); }}>저장</Button>
-                    <Button onClick={() => { setAgreementDraft(plan.agreement); setEditingAgreement(false); }}>취소</Button>
+                    <Button variant="contained" onClick={async () => { if (await call(() => api.put(`/move-in/${applicationId}/agreement`, { text: agreementDraft }))) { setEditingAgreement(false); setAiChanges(null); } }}>저장</Button>
+                    <Button onClick={() => { setAgreementDraft(plan.agreement); setEditingAgreement(false); setAiChanges(null); }}>취소</Button>
                   </>
                 ) : (
                   <>
@@ -240,6 +268,11 @@ export default function MoveIn() {
                       {myAgreed ? "동의 취소" : "이 내용에 동의합니다"}
                     </Button>
                     <Button onClick={() => setEditingAgreement(true)}>내용 고치기</Button>
+                    {aiOn && (
+                      <Button onClick={() => void suggestAgreement()} disabled={aiBusy} startIcon={aiBusy ? <CircularProgress size={14} /> : undefined}>
+                        {aiBusy ? "AI가 다듬는 중…" : "✨ AI로 우리에게 맞게 다듬기"}
+                      </Button>
+                    )}
                   </>
                 )}
                 <Typography variant="caption" color="text.secondary">

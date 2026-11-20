@@ -18,6 +18,7 @@ import {
   type RoommatePost,
 } from "../lib/roommates";
 import DummyBadge from "../components/DummyBadge";
+import AiCompatCard from "../components/Roommates/AiCompatCard";
 
 export default function RoommatePostDetail() {
   const { code = "" } = useParams();
@@ -130,6 +131,7 @@ export default function RoommatePostDetail() {
                   )}
                 </Box>
               )}
+              {user && !post.mine && <AiCompatCard code={post.code} />}
               <Divider />
               <Typography sx={{ whiteSpace: "pre-wrap", lineHeight: 1.8 }}>{post.intro}</Typography>
               <Alert severity="info" icon={false} sx={{ borderRadius: 2 }}>

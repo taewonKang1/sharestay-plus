@@ -5,6 +5,7 @@ import AdminUsers from "./AdminUsers";
 import AdminBans from "./AdminBans";
 import AdminInquiries from "./AdminInquiries";
 import AdminRoomTrust from "./AdminRoomTrust";
+import AiBriefing from "../components/Admin/AiBriefing";
 import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
 
@@ -35,6 +36,7 @@ export default function AdminDashboard() {
             <Tab label="Ban 관리" />
             <Tab label="고객 문의" />
             <Tab label="매물 점검" />
+            <Tab label="AI 브리핑" />
           </Tabs>
         </Box>
 
@@ -42,6 +44,7 @@ export default function AdminDashboard() {
         {tabIndex === 1 && <AdminBans />}
         {tabIndex === 2 && <AdminInquiries />}
         {tabIndex === 3 && <AdminRoomTrust />}
+        {tabIndex === 4 && <AiBriefing onOpenInquiries={() => setTabIndex(2)} />}
       </Container>
 
       <SiteFooter />

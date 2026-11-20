@@ -1,0 +1,71 @@
+// src/lib/ai.ts
+// AI 기능 (서버가 Claude Haiku 5.5를 부른다). 서버에 키가 없으면 enabled=false 로 화면에서 숨긴다.
+import { api } from "./api";
+
+let statusPromise: Promise<boolean> | null = null;
+export function aiEnabled(): Promise<boolean> {
+  if (!statusPromise) {
+    statusPromise = api
+      .get<{ enabled: boolean }>("/ai/status")
+      .then(({ data }) => Boolean(data?.enabled))
+      .catch(() => {
+        statusPromise = null;
+        return false;
+      });
+  }
+  return statusPromise;
+}
+
+export type AiTurn = { role: "user" | "assistant"; content: string };
+export async function aiChat(messages: AiTurn[], path: string) {
+  const { data } = await api.post<{ answer: string }>("/ai/chat", { messages, path }, { timeout: 60000 });
+  return data.answer;
+}
+
+export type RoomDraft = { title: string; description: string; options: string[]; tips: string[] };
+export async function aiRoomDraft(files: File[], info: { type?: string; address?: string; rentPrice?: number; notes?: string }) {
+  const images = await Promise.all(files.slice(0, 4).map((f) => shrinkImage(f)));
+  const { data } = await api.post<RoomDraft>("/ai/room-draft", { images, ...info }, { timeout: 90000 });
+  return data;
+}
+
+export type Compat = { summary: string; good: string[]; discuss: string[] };
+export async function aiCompat(code: string) {
+  const { data } = await api.post<Compat>(`/ai/roommate-posts/${code}/compat`, {}, { timeout: 60000 });
+  return data;
+}
+
+export type AgreementSuggestion = { text: string; changes: string[] };
+export async function aiAgreement(applicationId: string | number) {
+  const { data } = await api.post<AgreementSuggestion>(`/ai/move-in/${applicationId}/agreement`, {}, { timeout: 90000 });
+  return data;
+}
+
+export type BriefingItem = { kind: "INQUIRY" | "ROOM"; id: number; title: string; reason: string; priority: "HIGH" | "MEDIUM" | "LOW" };
+export type Briefing = { summary: string; items: BriefingItem[] };
+export async function aiBriefing() {
+  const { data } = await api.get<Briefing>("/admin/ai/briefing", { timeout: 90000 });
+  return data;
+}
+
+/** 사진을 긴 변 1024px JPEG로 줄여 base64(dataURL)로 만든다 (전송량·비용 절약) */
+export function shrinkImage(file: File, max = 1024): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("사진을 읽지 못했어요."));
+    };
+    img.src = url;
+  });
+}

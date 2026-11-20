@@ -35,6 +35,10 @@ public class ChatMessage {
 
     private LocalDateTime readAt;
 
+    /** AI가 본 사기 위험 사유 (없으면 null) */
+    @Column(length = 160)
+    private String aiRisk;
+
     @PrePersist
     void onCreate() {
         if (createdAt == null) createdAt = LocalDateTime.now();

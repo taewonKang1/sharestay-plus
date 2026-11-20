@@ -26,6 +26,7 @@ import { useNavigate } from "react-router-dom";
 import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
 import RoomImagePicker from "../components/RoomImagePicker";
+import AiRoomDraft from "../components/AiRoomDraft";
 import FormTextField from "../components/FormTextField";
 import { api } from "../lib/api";
 import { useAuth } from "../auth/useAuth";
@@ -198,6 +199,7 @@ export default function ListRoom() {
     reset,
     watch,
     getValues,
+    setValue,
     formState: { isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(roomSchema),
@@ -719,6 +721,19 @@ export default function ListRoom() {
 
               <SectionPaper title="사진 업로드">
                 <RoomImagePicker files={images} onFilesChange={setImages} />
+                <AiRoomDraft
+                  files={images}
+                  info={() => {
+                    const v = getValues();
+                    const rent = Number(String(v.rentPrice ?? "").replace(/[^\d]/g, ""));
+                    return { type: v.type || undefined, address: v.address || undefined, rentPrice: rent || undefined, notes: v.description || undefined };
+                  }}
+                  onApply={(d) => {
+                    setValue("title", d.title, { shouldDirty: true, shouldValidate: true });
+                    setValue("description", d.description, { shouldDirty: true, shouldValidate: true });
+                    setSelectedFacilities((prev) => Array.from(new Set([...prev, ...d.options])));
+                  }}
+                />
               </SectionPaper>
 
               <Paper

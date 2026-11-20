@@ -90,6 +90,7 @@ export default function Messages() {
     for (const m of messages) {
       if (m.mine || m.fromStaff) continue;
       const s = detectScamSignals(m.content);
+      if (m.aiRisk) s.push(`AI 판단 ${m.aiRisk}`);
       if (s.length) map.set(m.id, s);
     }
     return map;

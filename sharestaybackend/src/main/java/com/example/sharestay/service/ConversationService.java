@@ -27,6 +27,7 @@ public class ConversationService {
     private final CurrentUserService currentUser;
     private final com.example.sharestay.repository.UserRepository userRepository;
     private final com.example.sharestay.push.Notifier notifier;
+    private final com.example.sharestay.ai.ScamCheckService scamCheck;
 
     /** 게스트가 방 호스트에게 문의 시작 (이미 있으면 기존 대화 반환) */
     @Transactional
@@ -106,6 +107,8 @@ public class ConversationService {
         c.setLastMessagePreview(content.length() > 100 ? content.substring(0, 100) + "…" : content);
         // 상대방(들)에게 푸시 알림
         boolean staff = "ADMIN".equalsIgnoreCase(sender.getRole()) && (c.isSupportThread() || !isParticipant(c, sender));
+        // 회원끼리의 대화만 AI 사기 점검 (운영진 메시지·운영진 1:1 대화는 제외)
+        if (!staff && !c.isSupportThread()) scamCheck.schedule(m.getId(), content);
         String title = staff ? "ShareStay+ 운영진" : (sender.getNickname() == null ? "새 메시지" : sender.getNickname());
         for (User u : new User[]{c.getGuest(), c.getHostUser()}) {
             if (u != null && !u.getId().equals(sender.getId())) {
@@ -195,7 +198,8 @@ public class ConversationService {
                 m.getSender().getNickname(), m.getSender().getId().equals(me.getId()),
                 m.getContent(), m.getCreatedAt(), m.getReadAt(),
                 "ADMIN".equalsIgnoreCase(m.getSender().getRole()),
-                "ADMIN".equalsIgnoreCase(m.getSender().getRole()) ? maskCode(m.getSender().getMemberCode()) : null);
+                "ADMIN".equalsIgnoreCase(m.getSender().getRole()) ? maskCode(m.getSender().getMemberCode()) : null,
+                m.getAiRisk());
     }
 
     /** 운영진 회원번호: 앞 네 자리만 보이고 나머지는 * (예: M7K2****) */
