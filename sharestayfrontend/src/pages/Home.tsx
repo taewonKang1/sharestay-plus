@@ -33,6 +33,7 @@ import type { RoomApiResponse, RoomSummary } from "../types/room";
 import { mapRoomFromApi } from "../types/room";
 import DummyBadge, { DummyBanner } from "../components/DummyBadge";
 import PriorityNav from "../components/PriorityNav";
+import { logSearch } from "../lib/activityLog";
 import { NAV_GROUPS, navItemsFor } from "../lib/navConfig";
 
 const heroBackground =
@@ -229,6 +230,7 @@ export default function Home() {
         ? data.map(mapRoomFromApi).slice(0, 3)
         : [];
       setPopularRooms(list);
+      logSearch("home", heroKeyword, { region: heroRegion, district: heroDistrict }, Array.isArray(data) ? data.length : 0);
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "추천 매물을 불러오지 못했습니다.";

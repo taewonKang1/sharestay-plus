@@ -10,9 +10,10 @@ import AiUsagePanel from "../components/Admin/AiUsagePanel";
 import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
 import AiChat from "./AiChat";
+import ActivityLogs from "../components/Admin/ActivityLogs";
 
 // 주소의 ?tab= 으로 탭을 기억한다 (새로고침해도 그대로)
-const TABS = ["users", "bans", "inquiries", "rooms", "ai-assistant", "ai"] as const;
+const TABS = ["users", "bans", "inquiries", "rooms", "ai-assistant", "ai", "logs"] as const;
 
 export default function AdminDashboard() {
   const [params, setParams] = useSearchParams();
@@ -45,6 +46,7 @@ export default function AdminDashboard() {
             <Tab label="매물 점검" />
             <Tab label="AI 비서" />
             <Tab label="AI 관리" />
+            <Tab label="검색·위치 기록" />
           </Tabs>
         </Box>
 
@@ -59,6 +61,7 @@ export default function AdminDashboard() {
             <AiBriefing onOpenInquiries={() => setTabIndex(2)} />
           </Stack>
         )}
+        {tabIndex === TABS.indexOf("logs") && <ActivityLogs />}
       </Container>
 
       <SiteFooter />

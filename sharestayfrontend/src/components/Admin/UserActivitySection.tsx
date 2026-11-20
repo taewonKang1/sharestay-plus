@@ -38,6 +38,8 @@ const TABS: { key: string; label: string }[] = [
   { key: "inquiries", label: "고객 문의" },
   { key: "bans", label: "정지 이력" },
   { key: "aiConversations", label: "AI 비서" },
+  { key: "searches", label: "검색 기록" },
+  { key: "locations", label: "위치 기록" },
 ];
 const usd = (micros: unknown) => `$${(Number(micros || 0) / 1_000_000).toFixed(4)}`;
 type AiMsg = {
@@ -267,6 +269,22 @@ export default function UserActivitySection({ userId, token }: { userId: number;
             <Field label="사유" value={r.reason as string} />
             <Field label="메모" value={r.memo as string} />
             <Field label="기간" value={`${fmtDate(r.bannedAt)} ~ ${r.endDate ? fmtDate(r.endDate) : "영구"}`} />
+          </Item>
+        );
+      case "searches":
+        return (
+          <Item key={String(r.id)} title={String(r.keyword ?? `(${r.page} 조건 검색)`)} meta={`${r.page} · 결과 ${r.resultCount ?? "-"} · ${fmtDate(r.createdAt)}`}>
+            <Field label="조건" value={String(r.params ?? "")} />
+            <Field label="IP" value={r.ip as string} />
+          </Item>
+        );
+      case "locations":
+        return (
+          <Item key={String(r.id)} title={`${Number(r.lat).toFixed(5)}, ${Number(r.lng).toFixed(5)}`} meta={`${r.accuracyM != null ? `±${Math.round(Number(r.accuracyM))}m · ` : ""}${fmtDate(r.createdAt)}`}>
+            <Field label="IP" value={r.ip as string} />
+            <Box>
+              <Button size="small" href={`https://map.kakao.com/link/map/위치,${r.lat},${r.lng}`} target="_blank" rel="noopener noreferrer">지도에서 보기</Button>
+            </Box>
           </Item>
         );
       case "aiConversations":

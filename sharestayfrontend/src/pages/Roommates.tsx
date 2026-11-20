@@ -1,5 +1,6 @@
 // src/pages/Roommates.tsx
 // 룸메이트 구해요: 방이 없어도 같이 살 사람·같이 방 구할 사람을 찾는다
+import { logSearch } from "../lib/activityLog";
 import {
   Alert, Box, Button, Chip, CircularProgress, Container, MenuItem, Paper, Stack, Tab, Tabs, TextField, Typography,
 } from "@mui/material";
@@ -66,6 +67,13 @@ export default function Roommates() {
     if (sort === "compat") list.sort((a, b) => (b.compat?.score ?? -1) - (a.compat?.score ?? -1));
     return list;
   }, [posts, mine, kind, province, district, budget, gender, sort, user]);
+
+  // 검색 기록: 조건이 바뀌고 1.5초 동안 그대로면 남긴다
+  useEffect(() => {
+    if (!posts || kind === "MINE") return;
+    const t = window.setTimeout(() => logSearch("roommates", null, { kind, province, district, budget, gender, sort }, shown.length), 1500);
+    return () => window.clearTimeout(t);
+  }, [posts, kind, province, district, budget, gender, sort, shown.length]);
 
   return (
     <Box sx={{ bgcolor: "#f4f6fb", minHeight: "100vh", display: "flex", flexDirection: "column" }}>

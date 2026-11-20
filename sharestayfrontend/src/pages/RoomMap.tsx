@@ -1,3 +1,4 @@
+import { locationConsent, logLocation, logSearch, setLocationConsent } from "../lib/activityLog";
 import React, { useEffect, useRef, useState, useCallback, useMemo,} from "react";
 import { useKakaoMaps } from "../lib/kakaoMaps";
 import { useNavigate } from "react-router-dom";
@@ -47,6 +48,50 @@ const RoomMap: React.FC = () => {
   const [facilities, setFacilities] = useState<Set<string>>(new Set());
   
   const [searchQuery, setSearchQuery] = useState("");
+  // 내 위치 표시 (파란 점 + 정확도 원)
+  const myOverlayRef = useRef<any>(null);
+  const myCircleRef = useRef<any>(null);
+  const watchIdRef = useRef<number | null>(null);
+  const [myAccuracy, setMyAccuracy] = useState<number | null>(null);
+  const [consent, setConsent] = useState(locationConsent());
+  const lastPosRef = useRef<{ lat: number; lng: number; acc?: number } | null>(null);
+  const showMyLocation = useCallback((lat: number, lng: number, accuracy?: number) => {
+    const map = mapInstanceRef.current;
+    if (!map || !window.kakao?.maps) return;
+    const pos = new window.kakao.maps.LatLng(lat, lng);
+    if (!myOverlayRef.current) {
+      const el = document.createElement("div");
+      el.setAttribute("aria-label", "내 위치");
+      el.setAttribute("data-testid", "my-location");
+      el.style.cssText = "width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px rgba(26,115,232,.35),0 2px 6px rgba(0,0,0,.3)";
+      myOverlayRef.current = new window.kakao.maps.CustomOverlay({ position: pos, content: el, zIndex: 5, yAnchor: 0.5, xAnchor: 0.5 });
+      myOverlayRef.current.setMap(map);
+      myCircleRef.current = new window.kakao.maps.Circle({
+        center: pos, radius: Math.min(accuracy ?? 50, 1500), strokeWeight: 1, strokeColor: "#1a73e8", strokeOpacity: 0.5,
+        fillColor: "#1a73e8", fillOpacity: 0.12,
+      });
+      myCircleRef.current.setMap(map);
+    } else {
+      myOverlayRef.current.setPosition(pos);
+      myCircleRef.current.setPosition(pos);
+      myCircleRef.current.setRadius(Math.min(accuracy ?? 50, 1500));
+    }
+    setMyAccuracy(accuracy ?? null);
+    lastPosRef.current = { lat, lng, acc: accuracy };
+    logLocation("map", lat, lng, accuracy);
+  }, []);
+  // 위치를 허용했으면 움직일 때마다 점을 옮긴다
+  const startWatch = useCallback(() => {
+    if (!navigator.geolocation || watchIdRef.current != null) return;
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (p) => showMyLocation(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
+      () => undefined,
+      { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 }
+    );
+  }, [showMyLocation]);
+  useEffect(() => () => {
+    if (watchIdRef.current != null) navigator.geolocation.clearWatch(watchIdRef.current);
+  }, []);
   // 필터 모달을 위한 임시 상태
   const [tempRoomType, setTempRoomType] = useState<string>("");
   const [tempPriceRange, setTempPriceRange] = useState<number[]>(defaultPriceRange);
@@ -151,8 +196,10 @@ const RoomMap: React.FC = () => {
       if (navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
           (position) => {
-            const { latitude, longitude } = position.coords;
+            const { latitude, longitude, accuracy } = position.coords;
             initializeMap(latitude, longitude);
+            showMyLocation(latitude, longitude, accuracy);
+            startWatch();
           },
           () => {
             // 2. 위치 정보 가져오기 실패 시 기본 위치(서울)로 초기화
@@ -319,7 +366,10 @@ const RoomMap: React.FC = () => {
         );
 
         setRooms(uniqueRooms);
-        console.log("매핑된 방 목록:", uniqueRooms);
+        logSearch("map", null, {
+          lat: Math.round(lat * 1000) / 1000, lng: Math.round(lng * 1000) / 1000, level,
+          type: roomType, region, district, minPrice: priceRange[0], maxPrice: priceRange[1], options: Array.from(facilities),
+        }, uniqueRooms.length);
       } catch (err) {
         console.error("주변 방 정보 로딩 실패:", err); // [추가] 실제 에러를 콘솔에 출력
         setError("주변 방 정보를 불러오는 중 오류가 발생했습니다.");
@@ -351,23 +401,26 @@ const RoomMap: React.FC = () => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          const { latitude, longitude } = position.coords;
+          const { latitude, longitude, accuracy } = position.coords;
           const myPosition = new window.kakao.maps.LatLng(latitude, longitude);
           const map = mapInstanceRef.current;
           if (map) {
+            showMyLocation(latitude, longitude, accuracy);
+            startWatch();
             map.panTo(myPosition);
             // 지도 이동 후, 해당 위치의 방들을 즉시 검색합니다.
             fetchRoomsNearby(latitude, longitude, map.getLevel());
           }
         },
         () => {
-          alert("현재 위치를 가져올 수 없습니다.");
-        }
+          alert("현재 위치를 가져올 수 없습니다. 브라우저 주소창의 위치 권한을 허용해 주세요.");
+        },
+        { enableHighAccuracy: true, timeout: 15000 }
       );
     } else {
       alert("이 브라우저에서는 위치 정보를 지원하지 않습니다.");
     }
-  }, [fetchRoomsNearby]);
+  }, [fetchRoomsNearby, showMyLocation, startWatch]);
 
   // 지도 이동 및 데이터 로딩 로직을 통합한 함수
   const panToLocationAndFetch = useCallback((lat: number, lng: number) => {
@@ -545,6 +598,7 @@ const RoomMap: React.FC = () => {
     new window.kakao.maps.services.Places().keywordSearch(
       searchQuery,
       (data, status) => {
+        logSearch("map", searchQuery, { action: "장소 검색", place: status === window.kakao.maps.services.Status.OK ? data[0].place_name : null }, status === window.kakao.maps.services.Status.OK ? data.length : 0);
         if (status === window.kakao.maps.services.Status.OK) {
           panToLocationAndFetch(Number(data[0].y), Number(data[0].x));
           setSearchQuery(""); // 검색 후 검색창 내용 초기화
@@ -940,12 +994,38 @@ const RoomMap: React.FC = () => {
           <Box ref={mapRef} sx={{ width: "100%", height: "100%" }} />
           <Fab
             color="primary"
-            aria-label="go to my location"
+            aria-label="내 위치로 이동"
             sx={{ position: "absolute", bottom: 24, right: 24 }}
             onClick={handleGoToMyLocation}
           >
             <MyLocationIcon />
           </Fab>
+          {myAccuracy != null && consent === null && (
+            <Paper sx={{ position: "absolute", left: 12, right: 88, bottom: 56, p: 1.5, borderRadius: 2, zIndex: 3, maxWidth: 420 }} data-testid="location-consent">
+              <Typography variant="body2" fontWeight={700}>내 위치를 기록해도 될까요?</Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+                지도에 내 위치를 보여 주는 것은 동의하지 않아도 돼요. 동의하면 위치(좌표)가 검색 기록과 함께 저장되어 주변 방 추천과 서비스 개선, 부정 이용 확인에 쓰여요. 언제든 브라우저 설정에서 끌 수 있어요.
+              </Typography>
+              <Stack direction="row" spacing={1}>
+                <Button size="small" variant="contained" onClick={() => {
+                  setLocationConsent("yes");
+                  setConsent("yes");
+                  const p = lastPosRef.current;
+                  if (p) logLocation("map", p.lat, p.lng, p.acc);
+                }}>기록 동의</Button>
+                <Button size="small" onClick={() => {
+                  setLocationConsent("no");
+                  setConsent("no");
+                }}>기록하지 않기</Button>
+              </Stack>
+            </Paper>
+          )}
+          {myAccuracy != null && (
+            <Box sx={{ position: "absolute", left: 12, bottom: 16, bgcolor: "rgba(255,255,255,.92)", px: 1.25, py: 0.5, borderRadius: 2, boxShadow: 1, fontSize: 12, zIndex: 2 }} data-testid="my-location-chip">
+              <Box component="span" sx={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", bgcolor: "#1a73e8", mr: 0.75 }} />
+              내 위치 · 오차 약 {Math.round(myAccuracy)}m
+            </Box>
+          )}
         </Box>
         {(isLoading || error) && (
           <Box position="absolute" top={80} right={16} p={2} zIndex={1000}>

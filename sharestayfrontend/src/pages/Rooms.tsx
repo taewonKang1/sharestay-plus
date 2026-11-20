@@ -1,4 +1,5 @@
 ﻿// src/pages/Rooms.tsx  방검색
+import { logSearch } from "../lib/activityLog";
 import { provinceDistrictMap } from "../lib/regions";
 import { stationLabel, walkMinutes } from "../lib/geo";
 import {
@@ -391,6 +392,11 @@ export default function Rooms() {
       }
 
       setRooms(sortRoomsForDisplay(normalized));
+      logSearch("rooms", keywordValue, {
+        region: regionValue, district: districtValue, type: roomTypeValue,
+        minPrice: hasCustomPriceRange ? minPrice : undefined, maxPrice: hasCustomPriceRange ? maxPrice : undefined,
+        facilities: facilityValue,
+      }, normalized.length);
 
       setCurrentPage(1);
     } catch (err) {

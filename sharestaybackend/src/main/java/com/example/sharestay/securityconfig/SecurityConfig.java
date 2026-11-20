@@ -235,6 +235,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/reviews/room/*", "/api/hosts/*/stats").permitAll()
                         // 🔹 고객 문의 접수는 비회원도 가능
                         .requestMatchers(HttpMethod.POST, "/api/inquiries").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/logs/search", "/api/logs/location").permitAll()
                         // 🔹 비회원 방문 표시 (관리자 '접속 중'용)
                         .requestMatchers(HttpMethod.GET, "/api/presence/visit").permitAll()
                         // 🔹 푸시 알림 공개 키

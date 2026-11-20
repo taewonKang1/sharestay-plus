@@ -87,6 +87,8 @@ public class AdminUserInsightController {
         counts.put("inquiries", count("select count(i) from SupportInquiry i where i.user.id = :id", userId));
         counts.put("bans", count("select count(b) from Ban b where b.user.id = :id", userId));
         counts.put("aiConversations", count("select count(c) from AiConversation c where c.userId = :id", userId));
+        counts.put("searches", count("select count(l) from SearchLog l where l.userId = :id", userId));
+        counts.put("locations", count("select count(l) from LocationLog l where l.userId = :id", userId));
         out.put("counts", counts);
         out.put("limit", n);
 
@@ -114,6 +116,10 @@ public class AdminUserInsightController {
                 userId, n, "id", "category", "title", "content", "answer", "answeredAt", "createdAt"));
         out.put("bans", rows("select b.id, b.reason, b.memo, b.bannedAt, b.endDate, b.isActive from Ban b where b.user.id = :id order by b.id desc",
                 userId, n, "id", "reason", "memo", "bannedAt", "endDate", "active"));
+        out.put("searches", rows("select l.id, l.createdAt, l.page, l.keyword, l.params, l.resultCount, l.ip from SearchLog l where l.userId = :id order by l.id desc",
+                userId, n, "id", "createdAt", "page", "keyword", "params", "resultCount", "ip"));
+        out.put("locations", rows("select l.id, l.createdAt, l.page, l.lat, l.lng, l.accuracyM, l.ip from LocationLog l where l.userId = :id order by l.id desc",
+                userId, n, "id", "createdAt", "page", "lat", "lng", "accuracyM", "ip"));
         // AI 비서: 대화별 질문 수·토큰·비용 (회원이 지운 대화도 표시)
         out.put("aiConversations", rows("select c.id, c.title, c.createdAt, c.updatedAt, c.deletedAt, "
                         + "(select count(m) from AiChatMessage m where m.conversationId = c.id and m.role = 'user'), "
