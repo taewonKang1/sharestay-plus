@@ -65,7 +65,7 @@ export async function onRequestGet(ctx) {
   const page = await env.ASSETS.fetch(new URL("/", request.url));
   const id = String(params.id ?? "");
   const ua = request.headers.get("user-agent") ?? "";
-  if (!/^\d{1,12}$/.test(id) || !CRAWLER.test(ua)) return page;
+  if (!/^[A-Za-z0-9]{1,16}$/.test(id) || !CRAWLER.test(ua)) return page;
 
   const apiBase = env.VITE_API_BASE || DEFAULT_API_BASE;
   const room = await fetchRoom(id, apiBase, ctx);
@@ -98,6 +98,7 @@ export async function onRequestGet(ctx) {
         if (!image.endsWith("/og-image.png")) el.remove();
       },
     })
+    .on("head", { element: (el) => el.append(`<link rel="canonical" href="${pageUrl}" />`, { html: true }) })
     .on('meta[property="og:type"]', set("article"))
     .on('meta[name="twitter:title"]', set(title))
     .on('meta[name="twitter:description"]', set(description))
