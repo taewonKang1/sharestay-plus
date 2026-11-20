@@ -33,6 +33,13 @@ function setStoredUsername(username: string | null) {
 function clearTokens() {
   setAccessToken(null);
   setStoredUsername(null);
+  try {
+    // 로그아웃하면 관리자 잠금 해제 키와 예전 refresh token 도 지운다
+    localStorage.removeItem("sharestay.adminUnlock");
+    localStorage.removeItem("refreshToken");
+  } catch {
+    /* 무시 */
+  }
 }
 
 // 모든 요청에 Authorization 헤더를 자동으로 붙입니다.

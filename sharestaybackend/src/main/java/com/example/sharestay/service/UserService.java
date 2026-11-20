@@ -27,6 +27,10 @@ public class UserService {
     private final BCryptPasswordEncoder passwordEncoder;
 
     public AuthResponse signup(SignupRequest request) {
+        if (request.getUsername() == null || !request.getUsername().trim().matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+            throw new IllegalArgumentException("이메일 형식이 올바르지 않습니다.");
+        }
+        AccountService.validateNewPassword(request.getPassword());
         if (userRepository.existsByUsername(request.getUsername())) {
             throw new IllegalArgumentException("이미 존재하는 이메일입니다.");
         }

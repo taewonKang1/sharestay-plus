@@ -22,7 +22,6 @@ export default function LoginSuccess() {
     window.history.replaceState(null, "", window.location.pathname);
 
     const accessToken = params.get("accessToken");
-    const refreshToken = params.get("refreshToken");
     const username = params.get("username");
 
     if (!accessToken || !username) {
@@ -31,8 +30,10 @@ export default function LoginSuccess() {
     }
 
     setAccessToken(accessToken);
-    if (refreshToken) {
-      localStorage.setItem("refreshToken", refreshToken);
+    try {
+      localStorage.removeItem("refreshToken"); // 예전에 저장한 토큰 정리 (이제 쓰지 않음)
+    } catch {
+      /* 무시 */
     }
     setStoredUsername(username);
 

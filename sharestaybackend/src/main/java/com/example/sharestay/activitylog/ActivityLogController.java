@@ -70,8 +70,8 @@ public class ActivityLogController {
         l.setUserId(currentUser.find().map(User::getId).orElse(null));
         l.setVisitorId(cut(req.visitorId(), 40));
         l.setPage(cut(req.page() == null ? "map" : req.page(), 30));
-        l.setLat(Math.round(req.lat() * 1e6) / 1e6);
-        l.setLng(Math.round(req.lng() * 1e6) / 1e6);
+        l.setLat(Math.round(req.lat() * 1e4) / 1e4); // 약 10m 단위로만 저장
+        l.setLng(Math.round(req.lng() * 1e4) / 1e4);
         l.setAccuracyM(req.accuracy() == null ? null : Math.min(100000, Math.max(0, req.accuracy())));
         l.setIp(cut(LoginRecordService.clientIp(http), 64));
         l.setCreatedAt(Instant.now());

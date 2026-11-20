@@ -62,10 +62,8 @@ public class CustomSuccessHandler implements AuthenticationSuccessHandler {
         }
         // jwt 토큰 생성
         String accessToken = jwtService.generateAccessToken(email);
-        String refreshToken = jwtService.generateRefreshToken(email);
 
         String fragment = "accessToken=" + java.net.URLEncoder.encode(accessToken, java.nio.charset.StandardCharsets.UTF_8)
-                + "&refreshToken=" + java.net.URLEncoder.encode(refreshToken, java.nio.charset.StandardCharsets.UTF_8)
                 + "&username=" + java.net.URLEncoder.encode(email, java.nio.charset.StandardCharsets.UTF_8);
         // 토큰은 fragment(#)로 전달: 서버 접근 로그와 Referer 헤더에 남지 않음
         String redirectWithToken = redirectUrl + "#" + fragment;

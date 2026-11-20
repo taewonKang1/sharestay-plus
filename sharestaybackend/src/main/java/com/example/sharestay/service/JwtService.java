@@ -79,17 +79,12 @@ public class JwtService {
                 .compact();
     }
 
-    public String generateRefreshToken(String username) {
-        return Jwts.builder()
-                .setSubject(username)
-                .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + 7 * 24 * 3600_000)) // 7일
-                .signWith(key)
-                .compact();
-    }
 
     public boolean isTokenValid(String token, UserDetails userDetails) {
         final String username = extractUsername(token);
+        // 예전에 발급한 7일짜리 refresh token 은 받지 않는다 (access token 은 최대 1일)
+        Claims c = extractClaim(token, x -> x);
+        if (c.getIssuedAt() == null || c.getExpiration().getTime() - c.getIssuedAt().getTime() > 25L * 3600_000) return false;
         return (username.equals(userDetails.getUsername())) && !isTokenExpired(token);
     }
 

@@ -86,9 +86,8 @@ public class AiInquiryAnswerService {
                 + (q.getAnswer() != null ? "\n\n(이전에 보낸 답변)\n" + q.getAnswer() : "");
         AiService.Result r = ai.chatWithTools(FEATURE, GUIDE + "\n오늘 날짜: " + java.time.LocalDate.now() + "\n",
                 List.of(MessageParam.ofUser(body)), 2500,
-                settings.adminModel(), null, List.of(roomSearch.definition(), adminData.definition()),
+                settings.adminModel(), null, List.of(roomSearch.definition()), // 외부 입력이라 관리자 데이터 도구는 주지 않는다
                 (name, input) -> RoomSearchTool.NAME.equals(name) ? tx.execute(s -> roomSearch.run(input))
-                        : AdminDataTool.NAME.equals(name) ? tx.execute(s -> adminData.run(input))
                         : Map.of("error", "모르는 도구"));
         String draft = r.text().length() > 3000 ? r.text().substring(0, 3000) : r.text();
         tx.executeWithoutResult(s -> inquiries.findById(id).ifPresent(x -> {

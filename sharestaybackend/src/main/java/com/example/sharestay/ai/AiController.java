@@ -321,12 +321,14 @@ public class AiController {
     /** GitHub(anthropics/skills) 스킬 가져오기 결과 */
     @GetMapping("/admin/ai/skills/github")
     public Map<String, Object> githubSkills() {
+        if (!currentUser.isAdmin()) throw new AccessDeniedException("admin only");
         return githubSkills.status();
     }
 
     /** GitHub(anthropics/skills)에서 운영진 AI 비서용 스킬 다시 가져오기 */
     @PostMapping("/admin/ai/skills/github")
     public Map<String, Object> importGithubSkills(@RequestHeader(value = "X-Admin-Unlock", required = false) String unlock) throws Exception {
+        if (!currentUser.isAdmin()) throw new AccessDeniedException("admin only");
         pinService.requireUnlock(unlock);
         return githubSkills.importMissing(false);
     }
