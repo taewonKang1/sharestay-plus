@@ -24,6 +24,7 @@ type Usage = {
   enabled: boolean;
   model: string;
   generalModel: string;
+  adminModel: string;
   byModel: { model: string; calls: number; inputTokens: number; outputTokens: number; usd: number }[];
   models: { id: string; label: string; note: string; inputUsdPerMTok: number; outputUsdPerMTok: number }[];
   lastChangedBy?: string | null;
@@ -33,19 +34,20 @@ type Usage = {
 function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void }) {
   const [model, setModel] = useState(u.model);
   const [generalModel, setGeneralModel] = useState(u.generalModel);
+  const [adminModel, setAdminModel] = useState(u.adminModel);
   const [cap, setCap] = useState(String(u.capUsd));
   const [pinOpen, setPinOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const capNum = Number(cap);
   const capValid = Number.isFinite(capNum) && capNum >= 0.1 && capNum <= 100;
-  const changed = model !== u.model || generalModel !== u.generalModel || (capValid && Math.abs(capNum - u.capUsd) > 0.001);
+  const changed = model !== u.model || generalModel !== u.generalModel || adminModel !== u.adminModel || (capValid && Math.abs(capNum - u.capUsd) > 0.001);
 
   const save = async (token: string) => {
     setSaving(true);
     setMsg(null);
     try {
-      const { data } = await api.put<Usage>("/admin/ai/settings", { model, generalModel, dailyCapUsd: capNum }, { headers: { "X-Admin-Unlock": token } });
+      const { data } = await api.put<Usage>("/admin/ai/settings", { model, generalModel, adminModel, dailyCapUsd: capNum }, { headers: { "X-Admin-Unlock": token } });
       onSaved(data);
       setMsg({ ok: true, text: "저장했어요. 바로 적용됩니다." });
     } catch (err) {
@@ -106,6 +108,11 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
         회원이 일상 질문에 쓰는 AI 비서 화면(/ai)
       </Typography>
       {picker(generalModel, setGeneralModel)}
+      <Typography variant="body2" fontWeight={700} sx={{ mt: 2, mb: 0.25 }}>운영진 AI 비서 모델</Typography>
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+        관리자가 /ai 에서 쓰는 AI 비서 (파일 첨부·웹 검색·코드 실행·스킬). 복잡한 작업은 Sonnet·Opus가 더 잘해요.
+      </Typography>
+      {picker(adminModel, setAdminModel)}
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }} sx={{ mt: 1 }}>
         <TextField
           size="small"
@@ -124,7 +131,7 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
           {saving ? "저장 중…" : "저장 (관리자 비밀번호 확인)"}
         </Button>
       </Stack>
-      {((model !== u.model && model !== "claude-haiku-5-5") || (generalModel !== u.generalModel && generalModel !== "claude-haiku-5-5")) && (
+      {((model !== u.model && model !== "claude-haiku-5-5") || (generalModel !== u.generalModel && generalModel !== "claude-haiku-5-5") || (adminModel !== u.adminModel && adminModel !== "claude-haiku-5-5")) && (
         <Alert severity="warning" sx={{ mt: 1.5 }}>
           더 비싼 모델은 같은 하루 한도에서 처리할 수 있는 질문 수가 줄어요. 한도를 함께 확인해 주세요.
         </Alert>
@@ -151,6 +158,7 @@ const FEATURE: Record<string, string> = {
   agreement: "약속서 다듬기",
   briefing: "운영 브리핑",
   general: "AI 비서(범용)",
+  "admin-chat": "AI 비서(운영진)",
   "scam-check": "메시지 사기 점검",
 };
 const usd = (v: number) => `$${v.toFixed(v < 1 ? 4 : 2)}`;
@@ -203,7 +211,7 @@ export default function AiUsagePanel() {
         <Box sx={{ flex: 1 }}>
           <Typography variant="h6" fontWeight={800}>AI 실시간 사용량</Typography>
           <Typography variant="caption" color="text.secondary">
-            사이트 {modelLabel(u.model)} · AI 비서 {modelLabel(u.generalModel)} · 오늘({u.day}, 한국 시간) · 10초마다 갱신{at ? ` · 마지막 ${at.toLocaleTimeString()}` : ""}
+            사이트 {modelLabel(u.model)} · AI 비서 {modelLabel(u.generalModel)} · 운영진 {modelLabel(u.adminModel)} · 오늘({u.day}, 한국 시간) · 10초마다 갱신{at ? ` · 마지막 ${at.toLocaleTimeString()}` : ""}
           </Typography>
         </Box>
         <Chip label={status.label} color={status.color} sx={{ fontWeight: 700 }} />
@@ -288,7 +296,7 @@ export default function AiUsagePanel() {
         </Box>
       )}
 
-      <AiSettingsCard key={`${u.model}-${u.generalModel}-${u.capUsd}`} u={u} onSaved={setU} />
+      <AiSettingsCard key={`${u.model}-${u.generalModel}-${u.adminModel}-${u.capUsd}`} u={u} onSaved={setU} />
 
       {u.days.length > 0 && (
         <Box sx={{ mt: 2.5 }}>

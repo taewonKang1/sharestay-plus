@@ -65,7 +65,7 @@ public class AiController {
         return out;
     }
 
-    public record SettingsRequest(String model, String generalModel, Double dailyCapUsd) {}
+    public record SettingsRequest(String model, String generalModel, String adminModel, Double dailyCapUsd) {}
 
     /** 관리자: 모델·하루 한도 바꾸기 (관리자 비밀번호 확인) */
     @PutMapping("/admin/ai/settings")
@@ -74,7 +74,7 @@ public class AiController {
         if (!currentUser.isAdmin()) throw new AccessDeniedException("admin only");
         pinService.requireUnlock(unlock);
         User me = currentUser.require();
-        settings.update(req == null ? null : req.model(), req == null ? null : req.generalModel(), req == null ? null : req.dailyCapUsd(), me.getNickname() + " (" + me.getMemberCode() + ")");
+        settings.update(req == null ? null : req.model(), req == null ? null : req.generalModel(), req == null ? null : req.adminModel(), req == null ? null : req.dailyCapUsd(), me.getNickname() + " (" + me.getMemberCode() + ")");
         return usage();
     }
 

@@ -57,10 +57,15 @@ public class AiUsageService {
 
     /** 호출 뒤 기록 */
     /** 호출 뒤 기록. 가격은 응답에 적힌 실제 모델 기준. 이번 호출 비용(백만분의 1달러)을 돌려준다 */
-    public synchronized long record(String feature, String model, long input, long output) {
+    public long record(String feature, String model, long input, long output) {
+        return record(feature, model, input, output, 0);
+    }
+
+    /** extraMicros: 웹 검색처럼 토큰 밖에서 드는 비용 */
+    public synchronized long record(String feature, String model, long input, long output, long extraMicros) {
         String day = today();
         AiSettings.ModelInfo price = AiSettings.info(model);
-        long cost = (input * price.inputMicrosPerMTok() + output * price.outputMicrosPerMTok() + 999_999) / 1_000_000;
+        long cost = (input * price.inputMicrosPerMTok() + output * price.outputMicrosPerMTok() + 999_999) / 1_000_000 + Math.max(0, extraMicros);
         String m = model == null || model.isBlank() ? "unknown" : (model.length() > 40 ? model.substring(0, 40) : model);
         tx.executeWithoutResult(status -> {
             AiUsage u = repository.findByDayAndFeatureAndModel(day, feature, m).orElseGet(() -> {

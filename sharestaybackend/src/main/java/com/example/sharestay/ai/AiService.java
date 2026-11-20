@@ -57,7 +57,7 @@ public class AiService {
         return client != null;
     }
 
-    private AnthropicClient client() {
+    AnthropicClient client() {
         if (client == null) throw new IllegalArgumentException("AI 기능이 아직 준비되지 않았어요.");
         return client;
     }
@@ -190,7 +190,7 @@ public class AiService {
                 .orElseThrow(() -> new IllegalArgumentException("AI 답변을 받지 못했어요. 다시 시도해 주세요."));
     }
 
-    private <R> R call(java.util.function.Supplier<R> fn) {
+    <R> R call(java.util.function.Supplier<R> fn) {
         client();
         usageService.ensureUnderCap();
         try {

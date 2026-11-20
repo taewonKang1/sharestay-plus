@@ -149,13 +149,13 @@ export default function SiteHeader(_: Props) {
             aria-label="주요 메뉴"
             sx={{
               flex: "1 1 auto",
-              display: { xs: "none", md: "flex" },
+              display: { xs: "none", lg: "flex" },
               justifyContent: "center",
             }}
           >
             <Stack
               direction="row"
-              spacing={{ xs: 0.75, sm: 1.25, md: 1.75 }}
+              spacing={{ xs: 0.25, md: 0.25, lg: 1.25 }}
               alignItems="center"
               flexWrap="wrap"
             >
@@ -168,8 +168,8 @@ export default function SiteHeader(_: Props) {
                   aria-current={isActive(link.href) ? "page" : undefined}
                   sx={{
                     fontWeight: isActive(link.href) ? 700 : 500,
-                    px: { xs: 1.25, sm: 1.75, md: 2 },
-                    minWidth: 72,
+                    px: { xs: 1, md: 1.1, lg: 1.75 },
+                    minWidth: 0,
                     whiteSpace: "nowrap",
                     flexShrink: 0,
                   }}
@@ -180,7 +180,7 @@ export default function SiteHeader(_: Props) {
             </Stack>
           </Box>
 
-          <Stack direction="row" alignItems="center" spacing={0.5} sx={{ display: { xs: "flex", md: "none" } }}>
+          <Stack direction="row" alignItems="center" spacing={0.5} sx={{ display: { xs: "flex", lg: "none" } }}>
             {savedSearchButton}
             {user && (
               <IconButton component={RouterLink} to="/messages" color="inherit" aria-label="메시지">
@@ -203,7 +203,7 @@ export default function SiteHeader(_: Props) {
           <Box
             sx={{
               flex: "0 0 auto",
-              display: { xs: "none", md: "flex" },
+              display: { xs: "none", lg: "flex" },
               justifyContent: "flex-end",
               pr: 2,
             }}

@@ -18,6 +18,7 @@ public class AiSettings {
     static final String MODEL_KEY = "ai_model";
     static final String CAP_KEY = "ai_daily_cap_usd";
     static final String GENERAL_MODEL_KEY = "ai_general_model";
+    static final String ADMIN_MODEL_KEY = "ai_admin_model";
     public static final String DEFAULT_MODEL = "claude-haiku-5-5";
 
     /** 고를 수 있는 모델과 정가 (100만 토큰당, 백만분의 1달러 단위) */
@@ -32,6 +33,7 @@ public class AiSettings {
     private volatile String model;
     private volatile Long capMicros;
     private volatile String generalModel;
+    private volatile String adminModel;
 
     public AiSettings(AppSettingRepository settings) {
         this.settings = settings;
@@ -58,6 +60,15 @@ public class AiSettings {
         return generalModel;
     }
 
+    /** 운영진이 쓰는 AI 비서 모델 (첨부·도구·스킬) */
+    public String adminModel() {
+        if (adminModel == null) {
+            String v = settings.findById(ADMIN_MODEL_KEY).map(AppSetting::getValue).orElse(null);
+            adminModel = v != null && MODELS.stream().anyMatch(m -> m.id().equals(v)) ? v : DEFAULT_MODEL;
+        }
+        return adminModel;
+    }
+
     public long dailyCapMicros() {
         if (capMicros == null) {
             String v = settings.findById(CAP_KEY).map(AppSetting::getValue).orElse(null);
@@ -74,7 +85,12 @@ public class AiSettings {
     }
 
     @Transactional
-    public void update(String newModel, String newGeneralModel, Double capUsd, String by) {
+    public void update(String newModel, String newGeneralModel, String newAdminModel, Double capUsd, String by) {
+        if (newAdminModel != null) {
+            if (MODELS.stream().noneMatch(m -> m.id().equals(newAdminModel))) throw new IllegalArgumentException("고를 수 없는 모델입니다.");
+            save(ADMIN_MODEL_KEY, newAdminModel, by);
+            adminModel = newAdminModel;
+        }
         if (newGeneralModel != null) {
             if (MODELS.stream().noneMatch(m -> m.id().equals(newGeneralModel))) throw new IllegalArgumentException("고를 수 없는 모델입니다.");
             save(GENERAL_MODEL_KEY, newGeneralModel, by);
@@ -103,6 +119,7 @@ public class AiSettings {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("model", model());
         m.put("generalModel", generalModel());
+        m.put("adminModel", adminModel());
         m.put("models", MODELS.stream().map(i -> Map.of("id", i.id(), "label", i.label(), "note", i.note(),
                 "inputUsdPerMTok", i.inputMicrosPerMTok() / 1e6, "outputUsdPerMTok", i.outputMicrosPerMTok() / 1e6)).toList());
         m.put("capUsd", dailyCapMicros() / 1e6);
