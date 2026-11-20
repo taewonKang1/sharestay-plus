@@ -11,6 +11,9 @@ import {
   List,
   ListItemButton,
   ListItemText,
+  ListSubheader,
+  Menu,
+  MenuItem,
   Stack,
   Toolbar,
   Tooltip,
@@ -26,35 +29,28 @@ import { fetchUnreadCount } from "../lib/community";
 import BookmarkBorderIcon from "@mui/icons-material/BookmarkBorder";
 import { SAVED_SEARCH_EVENT, savedSearchSummary } from "../lib/savedSearch";
 import { useAuth } from "../auth/useAuth";
-import type { Roles } from "../auth/types";
 import { DummyBanner } from "./DummyBadge";
-
-const navLinks: { label: string; href: string; requireRoles?: Roles[] }[] = [
-  { label: "방찾기", href: "/rooms" },
-  { label: "지도로 찾기", href: "/RoomMap" },
-  { label: "룸메이트 찾기", href: "/roommates" },
-  { label: "지역 안전도", href: "/safety-map" },
-  { label: "이용 가이드", href: "/guide" },
-  { label: "AI 비서", href: "/ai", requireRoles: ["GUEST", "HOST", "ADMIN"] },
-  { label: "룸 등록", href: "/list-room", requireRoles: ["HOST", "ADMIN"] },
-];
+import PriorityNav from "./PriorityNav";
+import { NAV_GROUPS, isNavActive, navItemsFor } from "../lib/navConfig";
 
 type Props = { activePath?: string };
 
-export default function SiteHeader(_: Props) {
+export default function SiteHeader(props: Props) {
+  void props;
   const { user, isLoading, logout } = useAuth();
   const roles = user?.roles ?? (user?.role ? [user.role] : []);
 
   const location = useLocation();
   const [unread, setUnread] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [userMenu, setUserMenu] = useState<HTMLElement | null>(null);
 
   // 페이지를 옮기면 모바일 메뉴를 닫는다
   useEffect(() => {
     setDrawerOpen(false);
   }, [location.pathname]);
 
-  const isActive = (href: string) => location.pathname.toLowerCase().startsWith(href.toLowerCase());
+  const isActive = (href: string) => isNavActive(location.pathname, href);
 
   // 로그인 상태면 안 읽은 메시지 수를 주기적으로 확인한다
   useEffect(() => {
@@ -108,10 +104,8 @@ export default function SiteHeader(_: Props) {
       </Tooltip>
     ) : null;
 
-  const allowedLinks = navLinks.filter((link) => {
-    if (!link.requireRoles) return true;
-    return roles.some((role) => link.requireRoles?.includes(role));
-  });
+  // 메뉴는 lib/navConfig.ts 한곳에서 관리한다
+  const allowedLinks = navItemsFor(roles);
 
   return (
     <>
@@ -128,7 +122,7 @@ export default function SiteHeader(_: Props) {
       >
         <DummyBanner />
         <Toolbar sx={{ display: "flex", justifyContent: "space-between" }}>
-          <Box sx={{ flex: "0 0 auto", minWidth: { xs: 0, md: 160 } }}>
+          <Box sx={{ flex: "0 0 auto", mr: { md: 1 } }}>
             <Typography
               component={RouterLink}
               to="/"
@@ -147,40 +141,12 @@ export default function SiteHeader(_: Props) {
           <Box
             component="nav"
             aria-label="주요 메뉴"
-            sx={{
-              flex: "1 1 auto",
-              display: { xs: "none", lg: "flex" },
-              justifyContent: "center",
-            }}
+            sx={{ flex: "1 1 auto", minWidth: 0, display: { xs: "none", md: "flex" }, px: 1 }}
           >
-            <Stack
-              direction="row"
-              spacing={{ xs: 0.25, md: 0.25, lg: 1.25 }}
-              alignItems="center"
-              flexWrap="wrap"
-            >
-              {allowedLinks.map((link) => (
-                <Button
-                  key={link.href}
-                  component={RouterLink}
-                  to={link.href}
-                  color={isActive(link.href) ? "primary" : "inherit"}
-                  aria-current={isActive(link.href) ? "page" : undefined}
-                  sx={{
-                    fontWeight: isActive(link.href) ? 700 : 500,
-                    px: { xs: 1, md: 1.1, lg: 1.75 },
-                    minWidth: 0,
-                    whiteSpace: "nowrap",
-                    flexShrink: 0,
-                  }}
-                >
-                  {link.label}
-                </Button>
-              ))}
-            </Stack>
+            <PriorityNav items={allowedLinks} />
           </Box>
 
-          <Stack direction="row" alignItems="center" spacing={0.5} sx={{ display: { xs: "flex", lg: "none" } }}>
+          <Stack direction="row" alignItems="center" spacing={0.5} sx={{ display: { xs: "flex", md: "none" } }}>
             {savedSearchButton}
             {user && (
               <IconButton component={RouterLink} to="/messages" color="inherit" aria-label="메시지">
@@ -200,32 +166,13 @@ export default function SiteHeader(_: Props) {
             </IconButton>
           </Stack>
 
-          <Box
-            sx={{
-              flex: "0 0 auto",
-              display: { xs: "none", lg: "flex" },
-              justifyContent: "flex-end",
-              pr: 2,
-            }}
-          >
+          <Box sx={{ flex: "0 0 auto", display: { xs: "none", md: "flex" }, justifyContent: "flex-end", alignItems: "center" }}>
             {isLoading ? (
               <Typography variant="body2" color="text.secondary">
                 Loading...
               </Typography>
             ) : user ? (
-              <Stack
-                direction="row"
-                spacing={{ xs: 0.75, sm: 1.25, md: 1.5 }}
-                alignItems="center"
-                flexWrap="wrap"
-                justifyContent="flex-end"
-              >
-                <Stack direction="row" spacing={1} alignItems="center" component={RouterLink} to="/profile" sx={{ color: "inherit", textDecoration: "none" }}>
-                  <UserAvatar name={user.nickname ?? user.username} src={user.profileImageUrl} size={30} />
-                  <Typography variant="body2" fontWeight={600}>
-                    {user.nickname ?? user.email ?? user.username}
-                  </Typography>
-                </Stack>
+              <Stack direction="row" spacing={0.5} alignItems="center">
                 {savedSearchButton}
                 <Tooltip title="메시지">
                   <IconButton component={RouterLink} to="/messages" color="inherit" aria-label="메시지">
@@ -234,39 +181,45 @@ export default function SiteHeader(_: Props) {
                     </Badge>
                   </IconButton>
                 </Tooltip>
-                <Button
-                  component={RouterLink}
-                  to="/profile"
-                  color="inherit"
-                  sx={{ px: { xs: 1, sm: 1.25, md: 1.5 }, minWidth: "auto" }}
-                >
-                  프로필
-                </Button>
-                <Button
-                  onClick={logout}
-                  color="inherit"
-                  sx={{ px: { xs: 1, sm: 1.25, md: 1.5 }, minWidth: "auto" }}
-                >
-                  로그아웃
-                </Button>
                 {roles.includes("ADMIN") && (
-                  <Button
-                    component={RouterLink}
-                    to="/admin"
-                    color="primary"
-                    variant="outlined"
-                    sx={{ px: { xs: 1, sm: 1.25, md: 1.5 }, minWidth: "auto" }}
-                  >
+                  <Button component={RouterLink} to="/admin" color="primary" variant="outlined" size="small" sx={{ minWidth: "auto", whiteSpace: "nowrap" }}>
                     관리자
                   </Button>
                 )}
+                <Button
+                  color="inherit"
+                  onClick={(e) => setUserMenu(e.currentTarget)}
+                  aria-label="내 메뉴"
+                  aria-haspopup="menu"
+                  sx={{ textTransform: "none", minWidth: 0, px: 1, gap: 1 }}
+                  data-testid="user-menu"
+                >
+                  <UserAvatar name={user.nickname ?? user.username} src={user.profileImageUrl} size={30} />
+                  <Typography variant="body2" fontWeight={600} noWrap sx={{ maxWidth: 120, display: { md: "none", lg: "block" } }}>
+                    {user.nickname ?? user.email ?? user.username}
+                  </Typography>
+                </Button>
+                <Menu anchorEl={userMenu} open={Boolean(userMenu)} onClose={() => setUserMenu(null)} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }}>
+                  <MenuItem component={RouterLink} to="/profile" onClick={() => setUserMenu(null)}>프로필</MenuItem>
+                  <MenuItem component={RouterLink} to="/messages" onClick={() => setUserMenu(null)}>{unread > 0 ? `메시지 (${unread})` : "메시지"}</MenuItem>
+                  {roles.includes("ADMIN") && <MenuItem component={RouterLink} to="/admin" onClick={() => setUserMenu(null)}>관리자</MenuItem>}
+                  <Divider />
+                  <MenuItem
+                    onClick={() => {
+                      setUserMenu(null);
+                      logout();
+                    }}
+                  >
+                    로그아웃
+                  </MenuItem>
+                </Menu>
               </Stack>
             ) : (
               <Stack direction="row" spacing={1}>
-                <Button component={RouterLink} to="/login" color="inherit">
+                <Button component={RouterLink} to="/login" color="inherit" sx={{ whiteSpace: "nowrap" }}>
                   로그인
                 </Button>
-                <Button component={RouterLink} to="/signup" variant="contained">
+                <Button component={RouterLink} to="/signup" variant="contained" sx={{ whiteSpace: "nowrap" }}>
                   회원가입
                 </Button>
               </Stack>
@@ -288,16 +241,20 @@ export default function SiteHeader(_: Props) {
             </IconButton>
           </Stack>
           <Divider />
-          <List>
-            {allowedLinks.map((link) => (
-              <ListItemButton key={link.href} component={RouterLink} to={link.href} selected={isActive(link.href)}>
-                <ListItemText primary={link.label} />
-              </ListItemButton>
-            ))}
-            <ListItemButton component={RouterLink} to="/Contact" selected={isActive("/Contact")}>
-              <ListItemText primary="고객센터" />
-            </ListItemButton>
-          </List>
+          {NAV_GROUPS.map((g) => {
+            const items = allowedLinks.filter((l) => l.group === g);
+            if (items.length === 0) return null;
+            return (
+              <List key={g} dense subheader={<ListSubheader sx={{ lineHeight: "32px" }}>{g}</ListSubheader>}>
+                {items.map((link) => (
+                  <ListItemButton key={link.href} component={RouterLink} to={link.href} selected={isActive(link.href)}>
+                    <Typography sx={{ width: 28 }}>{link.icon}</Typography>
+                    <ListItemText primary={link.label} primaryTypographyProps={{ fontWeight: 600 }} />
+                  </ListItemButton>
+                ))}
+              </List>
+            );
+          })}
           <Divider />
           {user ? (
             <List>

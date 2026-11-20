@@ -4,6 +4,7 @@ import {
   Snackbar,
   Avatar,
   Box,
+  Paper,
   Button,
   Card,
   CardContent,
@@ -26,26 +27,18 @@ import { useEffect, useMemo, useState } from "react";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/useAuth";
 import { api } from "../lib/api";
-import type { Roles } from "../auth/types";
 import SiteFooter from "../components/SiteFooter";
 import HomeSafetySection from "../components/Safety/HomeSafetySection";
 import type { RoomApiResponse, RoomSummary } from "../types/room";
 import { mapRoomFromApi } from "../types/room";
 import DummyBadge, { DummyBanner } from "../components/DummyBadge";
+import PriorityNav from "../components/PriorityNav";
+import { NAV_GROUPS, navItemsFor } from "../lib/navConfig";
 
 const heroBackground =
   "https://firebasestorage.googleapis.com/v0/b/sharestay-4d2c6.firebasestorage.app/o/rooms%2Fnew-york-7577186_1280.jpg?alt=media&token=e16af7f6-5c8c-4045-bad7-681e46617c8c";
 
-const navLinks = [
-  { label: "방 찾기", href: "/rooms" },
-  { label: "지도로 찾기", href: "/RoomMap" },
-  { label: "이용방법", href: "/guide" },
-  {
-    label: "방 등록",
-    href: "/list-room",
-    requireRoles: ["HOST", "ADMIN"] as Roles[],
-  },
-];
+
 const featureHighlights = [
   {
     icon: <SecurityOutlined fontSize="large" color="primary" />,
@@ -215,11 +208,8 @@ export default function Home() {
   }, [isLoading, logout, user]);
 
   const userRoles = user?.roles ?? (user?.role ? [user.role] : []);
-  const allowedNavLinks = navLinks.filter(
-    (link) =>
-      !link.requireRoles ||
-      link.requireRoles.some((role) => userRoles.includes(role))
-  );
+  // 메뉴는 lib/navConfig.ts 한곳에서 관리 (상단 메뉴와 같은 목록)
+  const allowedNavLinks = navItemsFor(userRoles);
   const canManageRooms =
     userRoles.includes("HOST") || userRoles.includes("ADMIN");
 
@@ -299,24 +289,9 @@ export default function Home() {
             >
               ShareStay+
             </Typography>
-            <Stack
-              direction="row"
-              alignItems="center"
-              spacing={{ xs: 2, md: 3 }}
-              sx={{ display: { xs: "none", md: "flex" } }}
-            >
-              {allowedNavLinks.map((link) => (
-                <Button
-                  key={link.label}
-                  component={RouterLink}
-                  to={link.href}
-                  color="inherit"
-                  sx={{ fontWeight: 500 }}
-                >
-                  {link.label}
-                </Button>
-              ))}
-            </Stack>
+            <Box component="nav" aria-label="주요 메뉴" sx={{ flex: 1, minWidth: 0, mx: 2, display: { xs: "none", md: "flex" } }}>
+              <PriorityNav items={allowedNavLinks} tone="light" />
+            </Box>
             {userActions}
           </Stack>
 
@@ -328,10 +303,10 @@ export default function Home() {
               mb: 3,
             }}
           >
-            {allowedNavLinks.map((link) => (
+            {allowedNavLinks.filter((l) => !l.secondary).map((link) => (
               <Chip
                 key={link.label}
-                label={link.label}
+                label={`${link.icon} ${link.label}`}
                 component={RouterLink}
                 to={link.href}
                 clickable
@@ -463,6 +438,48 @@ export default function Home() {
           </Grid>
         </Container>
       </Box>
+
+      {/* 바로가기: 상단 메뉴의 모든 화면을 한눈에 (lib/navConfig.ts 에서 관리) */}
+      <Container maxWidth="lg" sx={{ mt: { xs: -6, md: -10 }, position: "relative", zIndex: 1 }}>
+        <Paper sx={{ p: { xs: 2, md: 3 }, borderRadius: 4, boxShadow: "0 12px 32px rgba(15,35,95,0.12)" }} data-testid="home-shortcuts">
+          <Typography variant="h6" fontWeight={800} sx={{ mb: 1.5 }}>
+            바로가기
+          </Typography>
+          <Stack spacing={2}>
+            {NAV_GROUPS.map((g) => {
+              const items = allowedNavLinks.filter((l) => l.group === g && l.home);
+              if (items.length === 0) return null;
+              return (
+                <Box key={g}>
+                  <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                    {g}
+                  </Typography>
+                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(3, 1fr)", md: "repeat(4, 1fr)" }, gap: 1.25, mt: 0.75 }}>
+                    {items.map((it) => (
+                      <Box
+                        key={it.href}
+                        component={RouterLink}
+                        to={it.href}
+                        sx={{
+                          display: "flex", gap: 1.25, alignItems: "flex-start", p: 1.5, borderRadius: 2.5, textDecoration: "none", color: "inherit",
+                          border: 1, borderColor: "divider", bgcolor: "#fafbff", minWidth: 0,
+                          transition: "all .15s", "&:hover": { borderColor: "primary.main", bgcolor: "#f0f4ff", transform: "translateY(-1px)" },
+                        }}
+                      >
+                        <Typography sx={{ fontSize: 24, lineHeight: 1.2 }}>{it.icon}</Typography>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography fontWeight={800} variant="body2">{it.label}</Typography>
+                          <Typography variant="caption" color="text.secondary" sx={{ display: "block", lineHeight: 1.4 }}>{it.description}</Typography>
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
+                </Box>
+              );
+            })}
+          </Stack>
+        </Paper>
+      </Container>
 
       <Container maxWidth="lg" sx={{ py: { xs: 8, md: 10 } }}>
         <Stack spacing={8}>
