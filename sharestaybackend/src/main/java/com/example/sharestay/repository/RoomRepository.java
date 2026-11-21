@@ -72,6 +72,11 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
 
     List<Room> findByHostId(Long hostId);
 
+    /** 관리자: 가까운 역 정보가 없는 방 (전체를 읽지 않고 필요한 만큼만) */
+    long countByNearestStationIsNull();
+
+    List<Room> findByNearestStationIsNullOrderByIdAsc(org.springframework.data.domain.Pageable pageable);
+
     /** 공개 목록: 운영진이 가린 방 제외 */
     @Query("SELECT r FROM Room r WHERE r.hidden IS NULL OR r.hidden = false")
     List<Room> findAllVisible();

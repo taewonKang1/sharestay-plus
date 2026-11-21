@@ -489,9 +489,9 @@ public class RoomService {
     /** 관리자: 가까운 역 정보가 없는 방 (좌표·주소 포함) */
     @Transactional(readOnly = true)
     public List<java.util.Map<String, Object>> roomsMissingStation(int limit) {
-        return roomRepository.findAll().stream()
-                .filter(r -> r.getNearestStation() == null)
-                .limit(Math.max(1, Math.min(limit, 500)))
+        return roomRepository.findByNearestStationIsNullOrderByIdAsc(
+                        org.springframework.data.domain.PageRequest.of(0, Math.max(1, Math.min(limit, 500))))
+                .stream()
                 .map(r -> {
                     java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
                     m.put("id", r.getId());
@@ -504,7 +504,7 @@ public class RoomService {
 
     @Transactional(readOnly = true)
     public long countMissingStation() {
-        return roomRepository.findAll().stream().filter(r -> r.getNearestStation() == null).count();
+        return roomRepository.countByNearestStationIsNull();
     }
 
     /** 관리자: 가까운 역 저장 (역이 없으면 '없음'으로 표시해 다시 묻지 않는다) */

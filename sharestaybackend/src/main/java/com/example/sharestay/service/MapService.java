@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 public class MapService {
 
     private final RoomRepository roomRepository;
+    private final com.example.sharestay.service.RoomListCache roomListCache;
 
     // 전체 방 지도 정보 조회
     public List<MapDto> getAllRoomsForMap() {
@@ -68,43 +69,37 @@ public class MapService {
             Double swLat, Double swLng, Double neLat, Double neLng,
             Double minPrice, Double maxPrice, String type, List<String> options
     ) {
-        // 1. DB 1차 필터 (여기서 이미 null 좌표 포함된 상태로 가져옴)
-        List<Room> rooms = roomRepository.findRoomsInBoundary(
-                swLat, swLng, neLat, neLng, minPrice, maxPrice
-        );
-
-        // 2. 서비스에서 추가 필터 적용
-        List<Room> filteredRooms = rooms.stream()
-                .filter(room ->
-                        type == null ||
-                                type.isEmpty() ||
-                                room.getType().equalsIgnoreCase(type)
-                )
-                .filter(room -> {
+        // 지도를 움직일 때마다 방 2천여 개를 DB에서 다시 읽지 않고, 60초 동안 보관한 전체 지도 정보에서 거른다
+        return allMapRooms().stream()
+                .filter(r -> r.getLatitude() != null && r.getLongitude() != null)
+                .filter(r -> r.getLatitude() >= swLat && r.getLatitude() <= neLat)
+                .filter(r -> r.getLongitude() >= swLng && r.getLongitude() <= neLng)
+                .filter(r -> r.getRentPrice() >= minPrice && r.getRentPrice() <= maxPrice)
+                .filter(r -> type == null || type.isEmpty() || type.equalsIgnoreCase(r.getType()))
+                .filter(r -> {
                     if (options == null || options.isEmpty()) return true;
-                    String description = room.getDescription() != null ? room.getDescription() : "";
+                    String description = r.getDescription() != null ? r.getDescription() : "";
                     return options.stream().allMatch(description::contains);
                 })
-                .collect(Collectors.toList());
-
-        // 3. DTO 변환
-        return filteredRooms.stream()
-                .map(room -> MapDto.builder()
-                        .roomId(room.getId())
-                        .code(room.getCode())
-                        .title(room.getTitle())
-                        .address(room.getAddress())
-                        .type(room.getType())
-                        .latitude(room.getLatitude())
-                        .longitude(room.getLongitude())
-                        .rentPrice(room.getRentPrice())
-                        .availabilityStatus(availabilityStatusToString(room.getAvailabilityStatus()))
-                        .description(room.getDescription())
-                        .images(room.getRoomImages().stream()
-                                .map(img -> new RoomImageResponse(img.getId(), img.getImageUrl()))
-                                .collect(Collectors.toList()))
-                        .build())
                 .toList();
+    }
+
+    private static final long MAP_TTL_MS = 60_000;
+    private volatile List<MapDto> mapRooms;
+    private volatile long mapRoomsExpiresAt;
+    private volatile long mapRoomsVersion = -1;
+
+    /** 공개된 방 전체의 지도 정보 (방이 등록·수정·삭제되면 바로 새로 읽는다) */
+    private List<MapDto> allMapRooms() {
+        long now = System.currentTimeMillis();
+        long ver = roomListCache.version();
+        List<MapDto> cached = mapRooms;
+        if (cached != null && mapRoomsVersion == ver && now < mapRoomsExpiresAt) return cached;
+        List<MapDto> loaded = getAllRoomsForMap();
+        mapRooms = loaded;
+        mapRoomsVersion = ver;
+        mapRoomsExpiresAt = now + MAP_TTL_MS;
+        return loaded;
     }
 
     // int 상태 코드를 String으로 변환

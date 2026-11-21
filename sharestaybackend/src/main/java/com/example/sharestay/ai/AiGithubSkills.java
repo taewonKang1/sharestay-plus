@@ -106,6 +106,10 @@ public class AiGithubSkills {
                 if (slash < 0) continue;
                 path = path.substring(slash + 1);
                 if (!path.startsWith("skills/")) continue;
+                // 등록할 스킬의 파일만 메모리에 담는다 (저장소의 다른 스킬 파일은 건너뜀)
+                String rest = path.substring("skills/".length());
+                int end = rest.indexOf('/');
+                if (end < 0 || !SKILLS.containsKey(rest.substring(0, end))) continue;
                 byte[] data = zip.readAllBytes();
                 if (data.length > 10_000_000) continue;
                 repoFiles.put(path, data);

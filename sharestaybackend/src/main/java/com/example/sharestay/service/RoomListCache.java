@@ -25,6 +25,12 @@ public class RoomListCache {
     private record Entry(List<RoomResponse> value, long expiresAt) {}
 
     private final Map<String, Entry> entries = new ConcurrentHashMap<>();
+    /** 방 데이터가 바뀔 때마다 1씩 오른다. 다른 캐시(지도)가 자기 내용이 낡았는지 알 수 있게 한다 */
+    private final java.util.concurrent.atomic.AtomicLong version = new java.util.concurrent.atomic.AtomicLong();
+
+    public long version() {
+        return version.get();
+    }
 
     public List<RoomResponse> get(String key, Supplier<List<RoomResponse>> loader) {
         long now = System.currentTimeMillis();
@@ -56,11 +62,13 @@ public class RoomListCache {
     /** 방 데이터가 바뀌면 호출 */
     public void invalidate() {
         entries.clear();
+        version.incrementAndGet();
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
                     entries.clear();
+                    version.incrementAndGet();
                 }
             });
         }

@@ -20,7 +20,7 @@ public final class ImageHash {
     /** 읽을 수 없는 형식(예: webp)이면 null */
     public static Long dHash(byte[] bytes) {
         try {
-            BufferedImage src = ImageIO.read(new ByteArrayInputStream(bytes));
+            BufferedImage src = readSmall(bytes);
             if (src == null) return null;
             BufferedImage small = new BufferedImage(9, 8, BufferedImage.TYPE_BYTE_GRAY);
             Graphics2D g = small.createGraphics();
@@ -39,6 +39,32 @@ public final class ImageHash {
             return (hash == 0 || hash == -1L) ? null : hash;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** 짧은 변 기준 이 정도 픽셀이 남도록 건너뛰며 읽는다 (9×8로 줄일 것이라 원본 해상도가 필요 없다) */
+    static final int DECODE_TARGET = 128;
+
+    /**
+     * 사진을 원본 크기로 풀지 않고 픽셀을 건너뛰며 읽는다.
+     * 1,200만 화소 사진을 그대로 풀면 36MB가량을 잡지만, 이렇게 읽으면 수십 KB로 끝난다.
+     */
+    static BufferedImage readSmall(byte[] bytes) throws java.io.IOException {
+        try (javax.imageio.stream.ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            if (in == null) return null;
+            java.util.Iterator<javax.imageio.ImageReader> readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) return null;
+            javax.imageio.ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                int shortSide = Math.min(reader.getWidth(0), reader.getHeight(0));
+                int step = Math.max(1, shortSide / DECODE_TARGET);
+                javax.imageio.ImageReadParam param = reader.getDefaultReadParam();
+                param.setSourceSubsampling(step, step, 0, 0);
+                return reader.read(0, param);
+            } finally {
+                reader.dispose();
+            }
         }
     }
 
