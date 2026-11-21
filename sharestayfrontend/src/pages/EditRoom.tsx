@@ -199,6 +199,8 @@ export default function EditRoom() {
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
   const [existingImages, setExistingImages] = useState<string[]>([]);
   const initialImagesRef = useRef<string[]>([]);
+  // 처음 불러온 주소·좌표: 주소만 바꾸면 좌표도 새 주소로 옮기기 위해 기억해 둔다
+  const initialLocationRef = useRef<{ address: string; latitude: string; longitude: string }>({ address: "", latitude: "", longitude: "" });
   const lastValuesRef = useRef<FormValues | null>(null);
   const initialLifestyleRef = useRef<string[]>([]);
   const initialFacilitiesRef = useRef<string[]>([]);
@@ -318,6 +320,7 @@ export default function EditRoom() {
           data.imageUrls ??
           [];
         initialImagesRef.current = urls;
+        initialLocationRef.current = { address: nextValues.address ?? "", latitude: nextValues.latitude ?? "", longitude: nextValues.longitude ?? "" };
         setExistingImages(urls);
       } catch (err) {
         const message = apiErrorMessage(err, "방 정보를 불러오지 못했습니다.");
@@ -367,7 +370,10 @@ export default function EditRoom() {
   };
 
   const onSubmit = async (values: FormValues) => {
-    if (!roomId || !roomHostId) return;
+    if (!roomId || !roomHostId) {
+      alert("방 정보를 아직 불러오지 못했어요. 새로고침한 뒤 다시 저장해 주세요.");
+      return;
+    }
     if (!canManageRoom) {
       alert("이 방을 수정할 권한이 없습니다.");
       return;
@@ -393,6 +399,14 @@ export default function EditRoom() {
         (latitudeValue !== undefined && longitudeValue !== undefined
           ? await regionFromCoords(latitudeValue, longitudeValue)
           : null);
+      // 주소를 바꿨는데 좌표는 예전 그대로면, 새 주소의 좌표를 쓴다 (지도 위치·가까운 역·안전도가 새 주소 기준이 되도록)
+      const init = initialLocationRef.current;
+      const addressChanged = (values.address ?? "").trim() !== (init.address ?? "").trim();
+      const coordsUntouched = (values.latitude ?? "") === init.latitude && (values.longitude ?? "") === init.longitude;
+      if (addressChanged && coordsUntouched && addressInfo) {
+        latitudeValue = addressInfo.lat;
+        longitudeValue = addressInfo.lng;
+      }
       if ((latitudeValue === undefined || longitudeValue === undefined) && addressInfo) {
         latitudeValue = addressInfo.lat;
         longitudeValue = addressInfo.lng;
