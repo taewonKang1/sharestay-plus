@@ -47,7 +47,11 @@ public class LoginController {
 
     private void fail(String key) {
         long now = System.currentTimeMillis() / 60_000;
-        if (failures.size() > 100_000) failures.clear();
+        if (failures.size() > 100_000) {
+            // 창이 끝난 기록만 지운다 (전부 비우면 진행 중인 차단이 풀린다)
+            failures.entrySet().removeIf(e -> now - e.getValue()[0] >= WINDOW_MIN);
+            if (failures.size() > 100_000) return;
+        }
         failures.compute(key, (k, v) -> v == null || now - v[0] >= WINDOW_MIN ? new long[]{now, 1} : new long[]{v[0], v[1] + 1});
     }
 

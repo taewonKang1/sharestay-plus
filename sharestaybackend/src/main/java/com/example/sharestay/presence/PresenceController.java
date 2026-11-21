@@ -17,6 +17,12 @@ public class PresenceController {
     private final com.example.sharestay.activitylog.VisitorLogService visitorLog;
     /** username → user id (접속 이력 저장용) */
     private final java.util.Map<String, Long> idCache = new java.util.concurrent.ConcurrentHashMap<>();
+    /** IP당 1분에 40번까지 (화면은 1분마다, 그리고 페이지를 옮길 때 부른다) */
+    private final com.example.sharestay.security.IpRateLimiter visitRate =
+            new com.example.sharestay.security.IpRateLimiter(60_000, 40, 20_000);
+    /** IP당 1시간에 새 방문자 ID 20개까지 (ID를 바꿔 가며 기록을 늘리는 것 방지) */
+    private final com.example.sharestay.security.IpRateLimiter newVisitorRate =
+            new com.example.sharestay.security.IpRateLimiter(3_600_000, 20, 20_000);
 
     /**
      * 화면이 열려 있는 동안 1분마다 부른다. 인터셉터가 활동 시각을 남기고,
@@ -53,6 +59,7 @@ public class PresenceController {
             put(info, "device", p[2], 16);
             put(info, "deviceName", com.example.sharestay.loginlog.LoginRecordService.deviceName(ua, params.get("uaModel")), 60);
             presenceService.updateClient(auth.getName(), info);
+            if (idCache.size() > 10_000) idCache.clear();
             Long uid = idCache.computeIfAbsent(auth.getName(),
                     n -> userRepository.findByUsername(n).map(com.example.sharestay.entity.User::getId).orElse(null));
             String vid = params.get("vid");
@@ -70,6 +77,10 @@ public class PresenceController {
                                       @org.springframework.web.bind.annotation.RequestParam Map<String, String> params) {
         String vid = params.get("vid");
         if (vid == null || !VID.matcher(vid).matches()) return Map.of("ok", false);
+        // 비회원 기록은 로그인 없이 부를 수 있으므로 IP마다 횟수를 제한한다 (메모리·DB가 끝없이 커지는 것 방지)
+        String ip = com.example.sharestay.loginlog.LoginRecordService.clientIp(req);
+        if (!visitRate.tryAcquire(ip)) return Map.of("ok", false);
+        if (!presenceService.knowsVisitor(vid) && !newVisitorRate.tryAcquire(ip)) return Map.of("ok", false);
         Map<String, Object> info = new java.util.LinkedHashMap<>();
         params.forEach((k, v) -> { if (CLIENT_KEYS.contains(k)) put(info, k, v, 300); });
         put(info, "ip", com.example.sharestay.loginlog.LoginRecordService.clientIp(req), 64);

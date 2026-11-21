@@ -32,7 +32,10 @@ public class PresenceService {
     public void visit(String vid, Map<String, Object> info) {
         if (vid == null || vid.isBlank()) return;
         Instant now = Instant.now();
-        if (visitorSeen.size() > 20_000) pruneVisitors(Duration.ofHours(1));
+        if (visitorSeen.size() >= MAX_VISITORS && !visitorSeen.containsKey(vid)) {
+            pruneVisitors(Duration.ofHours(1));
+            if (visitorSeen.size() >= MAX_VISITORS) evictOldestVisitors(MAX_VISITORS / 4);
+        }
         visitorSeen.put(vid, now);
         visitorFirst.putIfAbsent(vid, now);
         Map<String, Object> m = new LinkedHashMap<>(info);
@@ -51,6 +54,22 @@ public class PresenceService {
                 while (h.size() > 30) h.pollLast();
             }
         }
+    }
+
+    /** 메모리에 두는 비회원 방문자 수 상한 (넘으면 오래된 방문자부터 뺀다) */
+    static final int MAX_VISITORS = 20_000;
+
+    public boolean knowsVisitor(String vid) {
+        return vid != null && visitorSeen.containsKey(vid);
+    }
+
+    private void evictOldestVisitors(int n) {
+        visitorSeen.entrySet().stream()
+                .sorted(Map.Entry.comparingByValue())
+                .limit(n)
+                .map(Map.Entry::getKey)
+                .toList()
+                .forEach(this::forgetVisitor);
     }
 
     /** 로그인하면 방문자 기록은 회원 쪽으로 넘어가므로 지운다 */

@@ -19,6 +19,8 @@ public class RoomListCache {
 
     static final long TTL_MS = 60_000;
     static final int MAX_KEYS = 200;
+    /** 캐시에 담는 방 수 합계 상한 (검색 조건만 바꾼 요청으로 전체 목록이 수백 벌 쌓이는 것 방지) */
+    static final int MAX_TOTAL_ROOMS = 12_000;
 
     private record Entry(List<RoomResponse> value, long expiresAt) {}
 
@@ -29,9 +31,19 @@ public class RoomListCache {
         Entry e = entries.get(key);
         if (e != null && e.expiresAt() > now) return e.value();
         List<RoomResponse> value = List.copyOf(loader.get());
-        if (entries.size() >= MAX_KEYS) entries.entrySet().removeIf(x -> x.getValue().expiresAt() <= now);
-        if (entries.size() < MAX_KEYS) entries.put(key, new Entry(value, now + TTL_MS));
+        if (entries.size() >= MAX_KEYS || totalRooms() + value.size() > MAX_TOTAL_ROOMS) {
+            entries.entrySet().removeIf(x -> x.getValue().expiresAt() <= now);
+        }
+        if (entries.size() < MAX_KEYS && totalRooms() + value.size() <= MAX_TOTAL_ROOMS) {
+            entries.put(key, new Entry(value, now + TTL_MS));
+        }
         return value;
+    }
+
+    private int totalRooms() {
+        int n = 0;
+        for (Entry e : entries.values()) n += e.value().size();
+        return n;
     }
 
     /** 방 데이터가 바뀌면 호출 */
