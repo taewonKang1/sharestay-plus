@@ -40,6 +40,13 @@ public class RoomListCache {
         return value;
     }
 
+    /** 시간이 지난 목록은 다음 요청을 기다리지 않고 1분마다 지운다 (메모리에 남아 있지 않도록) */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60_000)
+    public void purgeExpired() {
+        long now = System.currentTimeMillis();
+        entries.entrySet().removeIf(x -> x.getValue().expiresAt() <= now);
+    }
+
     private int totalRooms() {
         int n = 0;
         for (Entry e : entries.values()) n += e.value().size();
