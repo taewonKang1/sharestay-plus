@@ -248,8 +248,10 @@ public class BanService {
      */
     private boolean releaseIfOwner(Ban ban) {
         if (!ban.isActive() || !isOwnerBan(ban)) return false;
+        // 조건부 해제 쿼리를 먼저 실행한다. 엔티티를 먼저 바꾸면 쿼리 전 flush 로 이미 해제돼 0건이 되고 이력이 빠진다
+        int changed = banRepository.deactivateIfActive(ban.getId());
         ban.deactivate();
-        if (banRepository.deactivateIfActive(ban.getId()) == 1) {
+        if (changed == 1) {
             evictBanCache(ban.getUser().getId());
             logHistory(ban, ban.getUser(), "AUTO_OWNER_RELEASE", ban.getReason(), ban.getEndDate(), ban.getMemo());
             log.warn("최고 관리자 계정에 걸린 정지(ID {})를 자동 해제했습니다.", ban.getId());
@@ -264,9 +266,11 @@ public class BanService {
         if (ban.isActive()) {
             LocalDateTime endDate = ban.getEndDate();
             if (endDate != null && endDate.isBefore(LocalDateTime.now())) {
+                // 스케줄러와 로그인 확인이 동시에 해제해도 이력은 한 번만 남긴다.
+                // 조건부 쿼리를 엔티티 변경보다 먼저 실행해야 한다 (먼저 바꾸면 flush 때문에 항상 0건)
+                int changed = banRepository.deactivateIfActive(ban.getId());
                 ban.deactivate();
-                // 스케줄러와 로그인 확인이 동시에 해제해도 이력은 한 번만 남긴다
-                if (banRepository.deactivateIfActive(ban.getId()) == 1) {
+                if (changed == 1) {
                     evictBanCache(ban.getUser().getId());
                     logHistory(ban, ban.getUser(), "AUTO_EXPIRE", ban.getReason(), ban.getEndDate(), ban.getMemo());
                 }
