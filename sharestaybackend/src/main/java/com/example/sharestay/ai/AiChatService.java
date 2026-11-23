@@ -433,7 +433,8 @@ public class AiChatService {
                     if (code || web) qwenTools.add(handOffTool());
                     try {
                         progress(answer, "답변 쓰는 중");
-                        AiService.Result r = ai.qwenOnly(feature, system, textConvo, admin ? 8000L : 4000L, qwenTools,
+                        String qwenSystem = system + (code || web ? QWEN_NOTE : "");
+                        AiService.Result r = ai.qwenOnly(feature, qwenSystem, textConvo, admin ? 8000L : 4000L, qwenTools,
                                 (name, input) -> {
                                     if (HAND_OFF.equals(name)) throw new AiService.HandOffToClaude(String.valueOf(input.get("reason")));
                                     return runTool(name, input, admin);
@@ -761,13 +762,22 @@ public class AiChatService {
 
     static final String HAND_OFF = "use_claude";
 
+    /** Qwen 으로 답할 때 덧붙이는 안내: 위의 웹 검색·코드·스킬은 지금 직접 쓸 수 없다 */
+    static final String QWEN_NOTE = """
+
+            [지금 답하는 모델 안내] 위에 적힌 웹 검색·웹 페이지 읽기·코드 실행·스킬(internal-comms 등)은 지금 직접 쓸 수 없다.
+            공지문·보고서·문의 답변 초안·요약·번역·설명 같은 글은 스킬 없이 직접 잘 써서 답한다 (사이트 도구는 그대로 쓸 수 있다).
+            최신 정보를 웹에서 찾아야 하거나, 링크 내용을 읽어야 하거나, 계산 코드를 돌리거나, 엑셀·워드·PPT·PDF 파일을 만들어야 할 때만
+            use_claude 도구를 불러 넘긴다.
+            """;
+
     /** Qwen 이 직접 못 하는 일(웹 검색·웹 페이지 읽기·코드 실행·파일 만들기)이 필요할 때 Claude 에게 넘기는 도구 */
     private Tool handOffTool() {
         return Tool.builder()
                 .name(HAND_OFF)
                 .description("너는 웹 검색, 웹 페이지 읽기, 코드 실행, 엑셀·워드·PPT·PDF 파일 만들기를 직접 할 수 없다. "
                         + "질문에 답하려면 이 중 하나가 꼭 필요할 때만(예: 최신 뉴스·제도 검색, 링크 내용 읽기, 계산 코드 실행, 파일로 만들어 달라는 요청) 이 도구를 부른다. "
-                        + "글쓰기·요약·번역·설명·사이트 도구로 되는 일에는 부르지 않는다.")
+                        + "글쓰기·요약·번역·설명·사이트 도구로 되는 일에는 부르지 않는다. 스킬을 쓰려고 부르지 않는다.")
                 .inputSchema(Tool.InputSchema.builder()
                         .properties(Tool.InputSchema.Properties.builder()
                                 .putAdditionalProperty("reason", com.anthropic.core.JsonValue.from(Map.of("type", "string",
