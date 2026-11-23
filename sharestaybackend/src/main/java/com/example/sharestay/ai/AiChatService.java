@@ -422,14 +422,26 @@ public class AiChatService {
             if (admin && tools.contains("answer_inquiry")) custom.add(answerInquiryTool());
 
             // Qwen(자체 서버): 글자 대화와 사이트 도구만. 파일·코드가 필요하거나 Qwen 이 실패하면 Claude Haiku 가 이어서 답한다
+            // 운영진 화면은 코드·웹 검색·스킬을 늘 켜서 보내므로, 켜져 있다는 것만으로 Claude 로 넘기지 않는다.
+            // Qwen 이 먼저 답하고, 웹 검색·코드 실행·파일 만들기가 정말 필요할 때만 use_claude 도구로 넘긴다.
             if (AiSettings.isQwen(model)) {
-                if (ai.useQwen(model) && !code && QwenClient.textOnly(convo)) {
+                boolean binaryFiles = needsCode(history);
+                List<MessageParam> textConvo = code && !binaryFiles ? buildHistory(history, admin, false, new HashSet<>()) : convo;
+                if (ai.useQwen(model) && !binaryFiles && QwenClient.textOnly(textConvo)) {
+                    boolean web = tools.contains("web_search") || tools.contains("web_fetch");
+                    List<Tool> qwenTools = new ArrayList<>(custom);
+                    if (code || web) qwenTools.add(handOffTool());
                     try {
                         progress(answer, "답변 쓰는 중");
-                        AiService.Result r = ai.qwenOnly(feature, system, convo, admin ? 8000L : 4000L, custom,
-                                (name, input) -> runTool(name, input, admin));
+                        AiService.Result r = ai.qwenOnly(feature, system, textConvo, admin ? 8000L : 4000L, qwenTools,
+                                (name, input) -> {
+                                    if (HAND_OFF.equals(name)) throw new AiService.HandOffToClaude(String.valueOf(input.get("reason")));
+                                    return runTool(name, input, admin);
+                                });
                         finish(answer, AiChatMessage.DONE, r.text(), r.model(), r.inputTokens(), r.outputTokens(), 0, outputs);
                         return;
+                    } catch (AiService.HandOffToClaude e) {
+                        log.info("Qwen 이 Claude 에게 넘김: {}", e.getMessage());
                     } catch (RuntimeException e) {
                         log.warn("Qwen 실패, Claude 로 대신 답합니다: {}", e.getMessage());
                     }
@@ -744,6 +756,25 @@ public class AiChatService {
                 .description("고객 문의에 답변한다. 답변 대기 문의를 처리해 달라고 하면 admin_data(inquiries, status=UNANSWERED)로 목록을 보고 문의마다 호출한다. "
                         + "send=false 면 초안만 저장하고, send=true 면 회원에게 바로 보낸다.")
                 .inputSchema(Tool.InputSchema.builder().properties(props.build()).required(List.of("id")).build())
+                .build();
+    }
+
+    static final String HAND_OFF = "use_claude";
+
+    /** Qwen 이 직접 못 하는 일(웹 검색·웹 페이지 읽기·코드 실행·파일 만들기)이 필요할 때 Claude 에게 넘기는 도구 */
+    private Tool handOffTool() {
+        return Tool.builder()
+                .name(HAND_OFF)
+                .description("너는 웹 검색, 웹 페이지 읽기, 코드 실행, 엑셀·워드·PPT·PDF 파일 만들기를 직접 할 수 없다. "
+                        + "질문에 답하려면 이 중 하나가 꼭 필요할 때만(예: 최신 뉴스·제도 검색, 링크 내용 읽기, 계산 코드 실행, 파일로 만들어 달라는 요청) 이 도구를 부른다. "
+                        + "글쓰기·요약·번역·설명·사이트 도구로 되는 일에는 부르지 않는다.")
+                .inputSchema(Tool.InputSchema.builder()
+                        .properties(Tool.InputSchema.Properties.builder()
+                                .putAdditionalProperty("reason", com.anthropic.core.JsonValue.from(Map.of("type", "string",
+                                        "description", "넘기는 까닭 (한 줄)")))
+                                .build())
+                        .required(List.of("reason"))
+                        .build())
                 .build();
     }
 

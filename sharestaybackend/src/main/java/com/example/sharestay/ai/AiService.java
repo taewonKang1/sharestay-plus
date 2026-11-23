@@ -186,6 +186,8 @@ public class AiService {
                 try {
                     Map<String, Object> input = tu._input().convert(new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
                     body = json.writeValueAsString(runTool.apply(tu.name(), input == null ? Map.of() : input));
+                } catch (HandOffToClaude e) {
+                    throw e;
                 } catch (Exception e) {
                     body = "도구 실행 실패: " + e.getMessage();
                     error = true;
@@ -230,6 +232,13 @@ public class AiService {
 
     // ---------------- Qwen (자체 서버, OpenAI 호환) ----------------
 
+    /** Qwen 이 직접 못 하는 일이라 Claude 에게 넘긴다는 신호 */
+    static class HandOffToClaude extends RuntimeException {
+        HandOffToClaude(String reason) {
+            super(reason);
+        }
+    }
+
     /** Qwen 으로만 답한다 (실패하면 예외, 대신 답하기는 부르는 쪽이 정한다) */
     Result qwenOnly(String feature, String system, List<MessageParam> messages, long maxTokens,
                     List<com.anthropic.models.messages.Tool> tools,
@@ -270,6 +279,8 @@ public class AiService {
                     Map<String, Object> input = args.isBlank() ? Map.of()
                             : json.readValue(args, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
                     body = json.writeValueAsString(runTool.apply(name, input == null ? Map.of() : input));
+                } catch (HandOffToClaude e) {
+                    throw e;
                 } catch (Exception e) {
                     body = "도구 실행 실패: " + e.getMessage();
                 }
