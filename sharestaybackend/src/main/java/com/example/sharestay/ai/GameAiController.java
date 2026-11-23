@@ -8,7 +8,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,6 +46,13 @@ public class GameAiController {
     private final IpRateLimiter rate = new IpRateLimiter(600_000, 30, 20_000);
     /** 동시에 AI 를 부르는 게임 요청은 3개까지 (자체 서버를 붙잡지 않게) */
     private final Semaphore inflight = new Semaphore(3);
+    private final ExecutorService pool = Executors.newFixedThreadPool(3, r -> {
+        Thread t = new Thread(r, "game-ai");
+        t.setDaemon(true);
+        return t;
+    });
+    /** 게임 화면이 기다리는 최대 시간. 넘으면 기본 문구 */
+    static final int WAIT_SECONDS = 15;
 
     /** 게임이 보내는 값: 모두 숫자나 정해진 단어 */
     public record Stats(String kind, Integer wave, Integer hp, Integer maxHp, Integer coins, Integer kills,
@@ -63,7 +75,10 @@ public class GameAiController {
             너는 웹게임 '먼지 대소동 — 셰어하우스 대청소'의 하우스 매니저 캐릭터다. 셰어하우스에 이사 온 새 입주자(플레이어)가
             청소 도구로 먼지 몬스터를 물리치는 귀엽고 밝은 게임이다. 폭력·피 표현은 쓰지 않는다(먼지는 '청소된다', '사라진다').
             무기: W1 물총 블래스터, W2 분무기 샷건, W3 진공 흡입기, W4 스펀지 폭탄 런처, W5 고압 세척 레일건.
-            주어진 기록 숫자만 근거로 말하고, 없는 사실을 지어내지 않는다. 해요체, 짧고 재치 있게. 이모지는 0~1개.
+            주어진 기록 숫자만 근거로 말하고, 없는 사실을 지어내지 않는다. 짧고 재치 있게. 이모지는 0~1개.
+            말투는 반드시 존댓말 해요체다. 반말(~했네, ~해!, ~자, ~야)은 절대 쓰지 않는다.
+            좋은 예: "웨이브 3까지 깔끔하게 치웠어요! 명중률 63%, 손이 점점 빨라지네요." / 나쁜 예: "잘했네! 계속 가자!"
+            팁에는 가진 무기만 언급하고, 아직 없는 무기는 '상점에서 살 수 있어요'처럼만 말한다.
             briefing 이면 다음 웨이브를 위한 격려와 미션을, gameover 면 이번 판을 정리하고 다음 판을 응원한다(미션 type 은 none).
             미션은 이번 기록으로 달성 가능한 수준으로 정한다(너무 쉽거나 불가능하지 않게).
             """;
@@ -77,22 +92,38 @@ public class GameAiController {
         Stats in = clean(s);
         Briefing b = null;
         String source = "fallback";
-        boolean got = false;
         try {
-            got = inflight.tryAcquire(2, TimeUnit.SECONDS);
-            if (got) {
-                ai.takeQuota("game|" + ip, 300);
-                b = ai.structured("game", settings.gameModel(), SYSTEM, List.of(ContentBlockParam.ofText(prompt(in))), Briefing.class, 600);
+            if (inflight.tryAcquire()) {
+                // 자리는 AI 호출이 실제로 끝날 때 돌려준다 (기다리다 포기해도 뒤에서 도는 호출 수가 3개를 넘지 않게)
+                CompletableFuture<Briefing> f;
+                try {
+                    ai.takeQuota("game|" + ip, 300);
+                    f = CompletableFuture.supplyAsync(() -> ask(in), pool);
+                } catch (RuntimeException e) {
+                    inflight.release();
+                    throw e;
+                }
+                f.whenComplete((r, e) -> inflight.release());
+                b = f.get(WAIT_SECONDS, TimeUnit.SECONDS);
                 source = "ai";
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        } catch (RuntimeException e) {
+        } catch (TimeoutException e) {
+            log.info("게임 AI 가 {}초 안에 답하지 않아 기본 문구로 답합니다", WAIT_SECONDS);
+        } catch (ExecutionException | RuntimeException e) {
             log.info("게임 AI 실패, 기본 문구로 답합니다: {}", e.getMessage());
-        } finally {
-            if (got) inflight.release();
         }
         return ResponseEntity.ok(view(in, b == null ? fallback(in) : b, source));
+    }
+
+    /** 게임 모델이 Qwen 이면 Qwen 만 (실패해도 유료 모델로 넘기지 않음), 아니면 관리자가 고른 모델 */
+    private Briefing ask(Stats in) {
+        String model = settings.gameModel();
+        List<ContentBlockParam> content = List.of(ContentBlockParam.ofText(prompt(in)));
+        return AiSettings.isQwen(model)
+                ? ai.qwenStructuredOnly("game", SYSTEM, content, Briefing.class, 600)
+                : ai.structured("game", model, SYSTEM, content, Briefing.class, 600);
     }
 
     /** 받은 값의 범위를 좁힌다 (이상한 값은 기본값) */

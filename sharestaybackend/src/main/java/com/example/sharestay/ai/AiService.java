@@ -205,6 +205,12 @@ public class AiService {
         return structured(feature, settings.model(), system, content, type, maxTokens);
     }
 
+    /** Qwen 으로만 정해진 형식 답변을 받는다 (실패하면 예외. 공개 기능이 유료 모델로 넘어가지 않게) */
+    public <T> T qwenStructuredOnly(String feature, String system, List<ContentBlockParam> content, Class<T> type, long maxTokens) {
+        if (!qwen.configured()) throw new IllegalStateException("Qwen 이 설정되지 않았어요.");
+        return qwenStructured(feature, system, content, type, maxTokens);
+    }
+
     /** 기능마다 정한 모델로 정해진 형식 답변을 받는다 (Qwen 이면 먼저 Qwen, 실패하면 Claude Haiku) */
     public <T> T structured(String feature, String model, String system, List<ContentBlockParam> content, Class<T> type, long maxTokens) {
         if (useQwen(model) && QwenClient.textOnlyBlocks(content)) {
