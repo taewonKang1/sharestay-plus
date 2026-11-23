@@ -167,6 +167,11 @@ public class GameAiController {
     static Map<String, Object> view(Stats in, Briefing b, String source) {
         Mission m = b.mission();
         String type = m != null && in(MISSIONS, m.type()) ? m.type() : "none";
+        if ("none".equals(type) && "briefing".equals(in.kind())) {
+            // AI 가 미션을 비워 두면 기본 미션을 준다 (웨이브 사이마다 할 거리가 있게)
+            m = fallback(in).mission();
+            type = m.type();
+        }
         if ("gameover".equals(in.kind())) type = "none";
         int target = m == null ? 0 : clamp(m.target(), 1, "speed".equals(type) ? 300 : 50, 5);
         int reward = m == null ? 0 : clamp(m.reward(), 10, MAX_REWARD, 20);
@@ -175,7 +180,7 @@ public class GameAiController {
         Map<String, Object> mission = "none".equals(type) ? Map.of("type", "none")
                 : Map.of("type", type, "target", target, "reward", reward, "weapon", weapon,
                         "label", cut(m.label(), 30));
-        return Map.of("title", cut(b.title(), 20), "message", cut(b.message(), 90), "tip", cut(b.tip(), 60),
+        return Map.of("title", cut(b.title(), 20), "message", sentences(b.message(), 90), "tip", sentences(b.tip(), 60),
                 "mission", mission, "source", source);
     }
 
@@ -187,6 +192,22 @@ public class GameAiController {
         int target = Math.min(50, 4 + s.wave() * 2);
         return new Briefing("다음 웨이브 준비!", "웨이브 " + s.wave() + " 청소 완료! 이 기세로 계속 가요.",
                 "모퉁이를 등지고 싸우면 덜 맞아요.", new Mission("kills", target, 20, "", "먼지 " + target + "마리 청소하기"));
+    }
+
+    /** 길면 n 글자 안에서 마지막 문장 끝(. ! ? 요)까지만 남긴다. 문장 끝이 없으면 글자 수로 자르고 … */
+    static String sentences(String s, int n) {
+        String t = cut(s, 10_000);
+        if (t.length() <= n) return t;
+        String head = t.substring(0, n);
+        int end = -1;
+        for (int i = head.length() - 1; i > 3; i--) {
+            char c = head.charAt(i);
+            if (c == '.' || c == '!' || c == '?' || c == '~') {
+                end = i + 1;
+                break;
+            }
+        }
+        return end > 0 ? head.substring(0, end).trim() : head.substring(0, n - 1).trim() + "…";
     }
 
     static String cut(String s, int n) {

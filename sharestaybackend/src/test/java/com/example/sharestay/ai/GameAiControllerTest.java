@@ -36,13 +36,27 @@ class GameAiControllerTest {
     }
 
     @Test
+    void longTextEndsAtSentence() {
+        String t = GameAiController.sentences("첫 문장이에요. 두 번째 문장도 꽤 길게 이어지는데 여기서 넘쳐 버려요 정말로 길어요", 30);
+        assertThat(t).isEqualTo("첫 문장이에요.");
+        assertThat(GameAiController.sentences("짧아요.", 30)).isEqualTo("짧아요.");
+    }
+
+    @Test
+    void emptyBriefingMissionGetsDefault() {
+        var in = GameAiController.clean(new GameAiController.Stats("briefing", 3, 50, 100, 0, 10, 50, 60, 2, "W1", null, false));
+        var b = new GameAiController.Briefing("t", "m", "tip", new GameAiController.Mission("none", 0, 0, "", ""));
+        assertThat(((Map<?, ?>) GameAiController.view(in, b, "ai").get("mission")).get("type")).isEqualTo("kills");
+    }
+
+    @Test
     void gameoverAndBadMissionBecomeNone() {
         var over = GameAiController.clean(new GameAiController.Stats("gameover", 3, 0, 100, 10, 20, 50, 100, 3, "W1", null, false));
         var b = new GameAiController.Briefing("t", "m", "tip", new GameAiController.Mission("kills", 5, 20, "", "x"));
         assertThat(((Map<?, ?>) GameAiController.view(over, b, "ai").get("mission")).get("type")).isEqualTo("none");
         var in = GameAiController.clean(null);
         var bad = new GameAiController.Briefing("t", "m", "tip", new GameAiController.Mission("weapon", 5, 20, "ZZ", "x"));
-        assertThat(((Map<?, ?>) GameAiController.view(in, bad, "ai").get("mission")).get("type")).isEqualTo("none");
+        assertThat(((Map<?, ?>) GameAiController.view(over, bad, "ai").get("mission")).get("type")).isEqualTo("none");
         assertThat(GameAiController.fallback(in).mission().reward()).isLessThanOrEqualTo(GameAiController.MAX_REWARD);
     }
 }
