@@ -117,7 +117,7 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
       {picker(adminModel, setAdminModel)}
       <Typography variant="body2" fontWeight={700} sx={{ mt: 2, mb: 0.25 }}>미니게임 AI 모델</Typography>
       <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
-        먼지 대소동(/game/)의 하우스 매니저 한마디·보너스 미션. 로그인 없이 누구나 쓰므로 비용 없는 Qwen을 권장해요(IP당 10분 30회 제한).
+        좀비 하우스(/game/)의 무전기 관리인 한마디·보너스 미션. 로그인 없이 누구나 쓰므로 비용 없는 Qwen을 권장해요(IP당 10분 30회 제한).
       </Typography>
       {picker(gameModel, setGameModel)}
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }} sx={{ mt: 1 }}>
@@ -168,7 +168,7 @@ const FEATURE: Record<string, string> = {
   general: "AI 비서(범용)",
   "admin-chat": "AI 비서(운영진)",
   "scam-check": "메시지 사기 점검",
-  game: "미니게임 하우스 매니저",
+  game: "미니게임 무전기 관리인",
 };
 const usd = (v: number) => `$${v.toFixed(v < 1 ? 4 : 2)}`;
 const krw = (v: number) => `약 ${Math.round(v * 1400).toLocaleString()}원`;

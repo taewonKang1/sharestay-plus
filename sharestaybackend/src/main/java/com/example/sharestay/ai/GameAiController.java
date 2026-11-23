@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 미니게임 "먼지 대소동"의 AI 기능 (로그인 없이 누구나).
+ * 미니게임 "좀비 하우스 — 내 집 사수"의 AI 무전기 관리인 (로그인 없이 누구나).
  * 게임은 숫자와 정해진 값만 보내고, 서버가 그 숫자로 질문을 만든다 (자유 글을 받지 않아 지시문 주입이 없다).
  * 모델은 관리자 AI 설정의 '게임' 모델(기본 Qwen)을 쓴다. AI 가 실패하면 미리 써 둔 문구를 돌려준다.
  */
@@ -36,13 +36,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class GameAiController {
 
     static final Set<String> KINDS = Set.of("briefing", "gameover");
-    static final Set<String> WEAPONS = Set.of("W1", "W2", "W3", "W4", "W5");
-    static final Set<String> MISSIONS = Set.of("none", "kills", "noDamage", "headshots", "speed", "weapon");
-    static final int MAX_REWARD = 60;
+    static final Set<String> WEAPONS = Set.of("g_pistol", "g_smg", "g_shotgun", "g_assault", "g_sniper", "g_rocket");
+    static final Set<String> MISSIONS = Set.of("none", "kills", "noBreach", "combo", "weapon", "turretKills");
+    static final int MAX_REWARD = 300;
 
     private final AiService ai;
     private final AiSettings settings;
-    /** IP당 10분에 30번 (웨이브 사이마다 한 번 부르는 정도) */
+    /** IP당 10분에 30번 (밤이 끝날 때마다 한 번 부르는 정도) */
     private final IpRateLimiter rate = new IpRateLimiter(600_000, 30, 20_000);
     /** 동시에 AI 를 부르는 게임 요청은 3개까지 (자체 서버를 붙잡지 않게) */
     private final Semaphore inflight = new Semaphore(3);
@@ -55,31 +55,36 @@ public class GameAiController {
     static final int WAIT_SECONDS = 15;
 
     /** 게임이 보내는 값: 모두 숫자나 정해진 단어 */
-    public record Stats(String kind, Integer wave, Integer hp, Integer maxHp, Integer coins, Integer kills,
-                        Integer accuracy, Integer timeSec, Integer combo, String weapon, List<String> weapons, Boolean boss) {}
+    public record Stats(String kind, Integer day, Integer hp, Integer maxHp, Integer houseHp, Integer houseMaxHp,
+                        Integer heartHp, Integer coins, Integer kills, Integer turretKills, Integer accuracy, Integer combo,
+                        Integer turrets, Integer expansion, String weapon, List<String> weapons, Boolean boss) {}
 
     public record Mission(
-            @JsonPropertyDescription("미션 종류: none, kills(처치 수), noDamage(맞지 않기), headshots(연속 명중), speed(빨리 끝내기), weapon(특정 무기로 처치) 중 하나") String type,
-            @JsonPropertyDescription("목표 숫자 (kills 면 마리 수, speed 면 초, 나머지는 1~20)") Integer target,
-            @JsonPropertyDescription("성공 보상 코인 10~60") Integer reward,
-            @JsonPropertyDescription("weapon 미션일 때 무기 ID(W1~W5), 아니면 빈 문자열") String weapon,
+            @JsonPropertyDescription("미션 종류: none, kills(플레이어가 직접 처치 수), noBreach(외벽이 한 군데도 뚫리지 않기), combo(연속 처치 수), weapon(특정 무기로 처치), turretKills(터렛 처치 수) 중 하나") String type,
+            @JsonPropertyDescription("목표 숫자 (kills·weapon·turretKills 면 마리 수, combo 면 연속 수, noBreach 는 1)") Integer target,
+            @JsonPropertyDescription("성공 보상 코인 30~300 (일차가 높을수록 크게)") Integer reward,
+            @JsonPropertyDescription("weapon 미션일 때 가진 무기 ID(g_pistol 등), 아니면 빈 문자열") String weapon,
             @JsonPropertyDescription("화면에 보일 미션 설명, 25자 이내") String label) {}
 
     public record Briefing(
-            @JsonPropertyDescription("하우스 매니저의 한마디 제목, 14자 이내") String title,
+            @JsonPropertyDescription("무전기 관리인 아저씨의 한마디 제목, 14자 이내") String title,
             @JsonPropertyDescription("플레이어 기록을 짚어 주는 밝고 재치 있는 말, 70자 이내, 반말 금지(해요체)") String message,
-            @JsonPropertyDescription("다음 웨이브에 도움 되는 구체적 팁 하나, 45자 이내") String tip,
-            @JsonPropertyDescription("다음 웨이브 보너스 미션 (gameover 면 type none)") Mission mission) {}
+            @JsonPropertyDescription("다음 낮 정비나 밤 전투에 도움 되는 구체적 팁 하나, 45자 이내") String tip,
+            @JsonPropertyDescription("다음 밤 보너스 미션 (gameover 면 type none)") Mission mission) {}
 
     static final String SYSTEM = """
-            너는 웹게임 '먼지 대소동 — 셰어하우스 대청소'의 하우스 매니저 캐릭터다. 셰어하우스에 이사 온 새 입주자(플레이어)가
-            청소 도구로 먼지 몬스터를 물리치는 귀엽고 밝은 게임이다. 폭력·피 표현은 쓰지 않는다(먼지는 '청소된다', '사라진다').
-            무기: W1 물총 블래스터, W2 분무기 샷건, W3 진공 흡입기, W4 스펀지 폭탄 런처, W5 고압 세척 레일건.
-            주어진 기록 숫자만 근거로 말하고, 없는 사실을 지어내지 않는다. 짧고 재치 있게. 이모지는 0~1개.
+            너는 웹게임 '좀비 하우스 — 내 집 사수'의 무전기 속 관리인 아저씨 캐릭터다. 플레이어는 셰어하우스 입주자로,
+            짧은 낮에는 상점에서 총·탄약·터렛을 사고 집을 증축·강화·수리하며, 긴 밤에는 1인칭으로 총을 쏴 집을 공격하는 좀비를 막는다.
+            카툰풍 B급 좀비 코미디다. 피·고어 표현은 쓰지 않는다(좀비는 '쓰러진다', '연기처럼 사라진다').
+            무기 ID: g_pistol 피스타치오 권총, g_smg 버터비 스매셔(기관단총), g_shotgun 팝콘 블라스터(샷건),
+            g_assault 스파게티 런처(돌격소총), g_sniper 레이저 포인터(저격총), g_rocket 바나나 캐논(유탄 발사기).
+            터렛 종류: 미니건, 산탄 포, 빙결, 로켓, 테슬라, 저격, 끈끈이. 집: 외벽(벽·문·창문) 내구도, 가운데 '우리 집 금고'(심장).
+            주어진 기록 숫자만 근거로 말하고, 없는 사실을 지어내지 않는다. 짧고 재치 있게, 무전기 말투 느낌. 이모지는 0~1개.
             말투는 반드시 존댓말 해요체다. 반말(~했네, ~해!, ~자, ~야)은 절대 쓰지 않는다.
-            좋은 예: "웨이브 3까지 깔끔하게 치웠어요! 명중률 63%, 손이 점점 빨라지네요." / 나쁜 예: "잘했네! 계속 가자!"
-            팁에는 가진 무기만 언급하고, 아직 없는 무기는 '상점에서 살 수 있어요'처럼만 말한다.
-            briefing 이면 다음 웨이브를 위한 격려와 미션을, gameover 면 이번 판을 정리하고 다음 판을 응원한다(미션 type 은 none).
+            좋은 예: "3일째 밤도 버텼어요! 외벽이 70% 남았으니 낮에 수리부터 해요." / 나쁜 예: "잘했네! 계속 가자!"
+            팁은 기록에 맞게: 집 내구도가 낮으면 수리·강화, 터렛이 적으면 터렛 구매, 명중률이 낮으면 조준·파츠.
+            weapon 미션에는 가진 무기만 쓴다.
+            briefing 이면 밤을 버틴 것을 정리하고 다음 밤 미션을, gameover 면 이번 판을 정리하고 다음 판을 응원한다(미션 type 은 none).
             미션은 이번 기록으로 달성 가능한 수준으로 정한다(너무 쉽거나 불가능하지 않게).
             """;
 
@@ -128,15 +133,18 @@ public class GameAiController {
 
     /** 받은 값의 범위를 좁힌다 (이상한 값은 기본값) */
     static Stats clean(Stats s) {
-        if (s == null) s = new Stats(null, null, null, null, null, null, null, null, null, null, null, null);
+        if (s == null) {
+            s = new Stats(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        }
         String kind = in(KINDS, s.kind()) ? s.kind() : "briefing";
-        String weapon = in(WEAPONS, s.weapon()) ? s.weapon() : "W1";
-        List<String> weapons = s.weapons() == null ? List.of("W1")
-                : s.weapons().stream().filter(w -> in(WEAPONS, w)).distinct().limit(5).toList();
-        return new Stats(kind, clamp(s.wave(), 1, 999, 1), clamp(s.hp(), 0, 9999, 100), clamp(s.maxHp(), 1, 9999, 100),
-                clamp(s.coins(), 0, 10_000_000, 0), clamp(s.kills(), 0, 1_000_000, 0), clamp(s.accuracy(), 0, 100, 0),
-                clamp(s.timeSec(), 0, 86_400, 0), clamp(s.combo(), 0, 100_000, 0), weapon,
-                weapons.isEmpty() ? List.of("W1") : weapons, Boolean.TRUE.equals(s.boss()));
+        String weapon = in(WEAPONS, s.weapon()) ? s.weapon() : "g_pistol";
+        List<String> weapons = s.weapons() == null ? List.of("g_pistol")
+                : s.weapons().stream().filter(w -> in(WEAPONS, w)).distinct().limit(WEAPONS.size()).toList();
+        return new Stats(kind, clamp(s.day(), 1, 9999, 1), clamp(s.hp(), 0, 9999, 100), clamp(s.maxHp(), 1, 9999, 100),
+                clamp(s.houseHp(), 0, 1_000_000, 0), clamp(s.houseMaxHp(), 1, 1_000_000, 1), clamp(s.heartHp(), 0, 100_000, 100),
+                clamp(s.coins(), 0, 100_000_000, 0), clamp(s.kills(), 0, 1_000_000, 0), clamp(s.turretKills(), 0, 1_000_000, 0),
+                clamp(s.accuracy(), 0, 100, 0), clamp(s.combo(), 0, 100_000, 0), clamp(s.turrets(), 0, 100, 0),
+                clamp(s.expansion(), 0, 10, 0), weapon, weapons.isEmpty() ? List.of("g_pistol") : weapons, Boolean.TRUE.equals(s.boss()));
     }
 
     /** Set.of 은 null 을 넣으면 예외가 나므로 따로 확인한다 */
@@ -150,15 +158,18 @@ public class GameAiController {
     }
 
     static String prompt(Stats s) {
+        int housePct = Math.min(100, s.houseHp() * 100 / s.houseMaxHp());
         return String.join("\n",
                 "요청 종류: " + s.kind(),
-                "방금 끝난 웨이브: " + s.wave() + (s.boss() ? " (보스 웨이브)" : ""),
-                "체력: " + s.hp() + " / " + s.maxHp(),
+                "방금 끝난 밤: " + s.day() + "일째" + (s.boss() ? " (보스 밤)" : ""),
+                "플레이어 체력: " + s.hp() + " / " + s.maxHp(),
+                "집 외벽 내구도: " + s.houseHp() + " / " + s.houseMaxHp() + " (" + housePct + "%)",
+                "우리 집 금고(심장) HP: " + s.heartHp(),
                 "보유 코인: " + s.coins(),
-                "이번 판 처치 수: " + s.kills(),
+                "이번 밤 플레이어 처치: " + s.kills() + ", 터렛 처치: " + s.turretKills(),
                 "명중률: " + s.accuracy() + "%",
-                "플레이 시간: " + s.timeSec() + "초",
                 "최고 연속 처치: " + s.combo(),
+                "설치한 터렛 수: " + s.turrets() + ", 증축 단계: " + s.expansion() + " / 4",
                 "지금 무기: " + s.weapon(),
                 "가진 무기: " + String.join(", ", s.weapons()));
     }
@@ -167,16 +178,17 @@ public class GameAiController {
     static Map<String, Object> view(Stats in, Briefing b, String source) {
         Mission m = b.mission();
         String type = m != null && in(MISSIONS, m.type()) ? m.type() : "none";
+        // 무기 미션은 플레이어가 가진 무기일 때만
+        if ("weapon".equals(type) && !(in(WEAPONS, m.weapon()) && in.weapons().contains(m.weapon()))) type = "none";
         if ("none".equals(type) && "briefing".equals(in.kind())) {
-            // AI 가 미션을 비워 두면 기본 미션을 준다 (웨이브 사이마다 할 거리가 있게)
+            // AI 가 미션을 비우거나 못 쓰는 미션을 주면 기본 미션을 준다 (밤마다 할 거리가 있게)
             m = fallback(in).mission();
             type = m.type();
         }
         if ("gameover".equals(in.kind())) type = "none";
-        int target = m == null ? 0 : clamp(m.target(), 1, "speed".equals(type) ? 300 : 50, 5);
-        int reward = m == null ? 0 : clamp(m.reward(), 10, MAX_REWARD, 20);
-        String weapon = m != null && "weapon".equals(type) && in(WEAPONS, m.weapon()) ? m.weapon() : "";
-        if ("weapon".equals(type) && weapon.isEmpty()) type = "none";
+        int target = m == null ? 0 : "noBreach".equals(type) ? 1 : clamp(m.target(), 1, 200, 10);
+        int reward = m == null ? 0 : clamp(m.reward(), 30, MAX_REWARD, 50);
+        String weapon = "weapon".equals(type) ? m.weapon() : "";
         Map<String, Object> mission = "none".equals(type) ? Map.of("type", "none")
                 : Map.of("type", type, "target", target, "reward", reward, "weapon", weapon,
                         "label", cut(m.label(), 30));
@@ -186,12 +198,13 @@ public class GameAiController {
 
     static Briefing fallback(Stats s) {
         if ("gameover".equals(s.kind())) {
-            return new Briefing("수고했어요!", "웨이브 " + s.wave() + "까지 버텼어요. 먼지 " + s.kills() + "마리를 치웠네요.",
-                    "웨이브 사이 상점에서 무기를 먼저 강화해 보세요.", new Mission("none", 0, 0, "", ""));
+            return new Briefing("수고했어요!", s.day() + "일째 밤까지 집을 지켰어요. 좀비 " + s.kills() + "마리를 막아냈네요.",
+                    "낮마다 수리하고 터렛을 늘려 보세요.", new Mission("none", 0, 0, "", ""));
         }
-        int target = Math.min(50, 4 + s.wave() * 2);
-        return new Briefing("다음 웨이브 준비!", "웨이브 " + s.wave() + " 청소 완료! 이 기세로 계속 가요.",
-                "모퉁이를 등지고 싸우면 덜 맞아요.", new Mission("kills", target, 20, "", "먼지 " + target + "마리 청소하기"));
+        int target = Math.min(200, 10 + s.day() * 4);
+        int reward = Math.min(MAX_REWARD, 40 + s.day() * 15);
+        return new Briefing("오늘 밤도 무사히!", s.day() + "일째 밤을 버텼어요. 날이 밝았으니 정비부터 해요.",
+                "부서진 외벽은 낮에 수리할 수 있어요.", new Mission("kills", target, reward, "", "좀비 " + target + "마리 처치"));
     }
 
     /** 길면 n 글자 안에서 마지막 문장 끝(. ! ? 요)까지만 남긴다. 문장 끝이 없으면 글자 수로 자르고 … */
