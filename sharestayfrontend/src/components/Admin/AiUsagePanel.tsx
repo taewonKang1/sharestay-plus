@@ -25,6 +25,7 @@ type Usage = {
   model: string;
   generalModel: string;
   adminModel: string;
+  gameModel?: string;
   byModel: { model: string; calls: number; inputTokens: number; outputTokens: number; usd: number }[];
   models: { id: string; label: string; note: string; inputUsdPerMTok: number; outputUsdPerMTok: number }[];
   lastChangedBy?: string | null;
@@ -35,19 +36,20 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
   const [model, setModel] = useState(u.model);
   const [generalModel, setGeneralModel] = useState(u.generalModel);
   const [adminModel, setAdminModel] = useState(u.adminModel);
+  const [gameModel, setGameModel] = useState(u.gameModel ?? "qwen3.8-27b");
   const [cap, setCap] = useState(String(u.capUsd));
   const [pinOpen, setPinOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const capNum = Number(cap);
   const capValid = Number.isFinite(capNum) && capNum >= 0.1 && capNum <= 100;
-  const changed = model !== u.model || generalModel !== u.generalModel || adminModel !== u.adminModel || (capValid && Math.abs(capNum - u.capUsd) > 0.001);
+  const changed = model !== u.model || generalModel !== u.generalModel || adminModel !== u.adminModel || gameModel !== (u.gameModel ?? "qwen3.8-27b") || (capValid && Math.abs(capNum - u.capUsd) > 0.001);
 
   const save = async (token: string) => {
     setSaving(true);
     setMsg(null);
     try {
-      const { data } = await api.put<Usage>("/admin/ai/settings", { model, generalModel, adminModel, dailyCapUsd: capNum }, { headers: { "X-Admin-Unlock": token } });
+      const { data } = await api.put<Usage>("/admin/ai/settings", { model, generalModel, adminModel, gameModel, dailyCapUsd: capNum }, { headers: { "X-Admin-Unlock": token } });
       onSaved(data);
       setMsg({ ok: true, text: "저장했어요. 바로 적용됩니다." });
     } catch (err) {
@@ -113,6 +115,11 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
         관리자가 /ai 에서 쓰는 AI 비서. 파일 첨부와 모든 도구·스킬(웹 검색·코드 실행·엑셀·워드 등)을 AI가 알아서 쓰고, 횟수 제한은 없어요(하루 비용 한도만 적용). 복잡한 작업은 Sonnet·Opus가 더 잘해요.
       </Typography>
       {picker(adminModel, setAdminModel)}
+      <Typography variant="body2" fontWeight={700} sx={{ mt: 2, mb: 0.25 }}>미니게임 AI 모델</Typography>
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+        먼지 대소동(/game/)의 하우스 매니저 한마디·보너스 미션. 로그인 없이 누구나 쓰므로 비용 없는 Qwen을 권장해요(IP당 10분 30회 제한).
+      </Typography>
+      {picker(gameModel, setGameModel)}
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }} sx={{ mt: 1 }}>
         <TextField
           size="small"
@@ -131,7 +138,7 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
           {saving ? "저장 중…" : "저장 (관리자 비밀번호 확인)"}
         </Button>
       </Stack>
-      {[[model, u.model], [generalModel, u.generalModel], [adminModel, u.adminModel]].some(([next, cur]) => next !== cur && !CHEAP_MODELS.includes(next)) && (
+      {[[model, u.model], [generalModel, u.generalModel], [adminModel, u.adminModel], [gameModel, u.gameModel ?? "qwen3.8-27b"]].some(([next, cur]) => next !== cur && !CHEAP_MODELS.includes(next)) && (
         <Alert severity="warning" sx={{ mt: 1.5 }}>
           더 비싼 모델은 같은 하루 한도에서 처리할 수 있는 질문 수가 줄어요. 한도를 함께 확인해 주세요.
         </Alert>
@@ -161,6 +168,7 @@ const FEATURE: Record<string, string> = {
   general: "AI 비서(범용)",
   "admin-chat": "AI 비서(운영진)",
   "scam-check": "메시지 사기 점검",
+  game: "미니게임 하우스 매니저",
 };
 const usd = (v: number) => `$${v.toFixed(v < 1 ? 4 : 2)}`;
 const krw = (v: number) => `약 ${Math.round(v * 1400).toLocaleString()}원`;
@@ -215,7 +223,7 @@ export default function AiUsagePanel() {
         <Box sx={{ flex: 1 }}>
           <Typography variant="h6" fontWeight={800}>AI 실시간 사용량</Typography>
           <Typography variant="caption" color="text.secondary">
-            사이트 {modelLabel(u.model)} · AI 비서 {modelLabel(u.generalModel)} · 운영진 {modelLabel(u.adminModel)} · 오늘({u.day}, 한국 시간) · 10초마다 갱신{at ? ` · 마지막 ${at.toLocaleTimeString()}` : ""}
+            사이트 {modelLabel(u.model)} · AI 비서 {modelLabel(u.generalModel)} · 운영진 {modelLabel(u.adminModel)} · 게임 {modelLabel(u.gameModel ?? "qwen3.8-27b")} · 오늘({u.day}, 한국 시간) · 10초마다 갱신{at ? ` · 마지막 ${at.toLocaleTimeString()}` : ""}
           </Typography>
         </Box>
         <Chip label={status.label} color={status.color} sx={{ fontWeight: 700 }} />
@@ -300,7 +308,7 @@ export default function AiUsagePanel() {
         </Box>
       )}
 
-      <AiSettingsCard key={`${u.model}-${u.generalModel}-${u.adminModel}-${u.capUsd}`} u={u} onSaved={setU} />
+      <AiSettingsCard key={`${u.model}-${u.generalModel}-${u.adminModel}-${u.gameModel}-${u.capUsd}`} u={u} onSaved={setU} />
 
       {u.days.length > 0 && (
         <Box sx={{ mt: 2.5 }}>

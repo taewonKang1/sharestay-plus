@@ -202,7 +202,11 @@ public class AiService {
 
     /** 정해진 형식(JSON)으로 받는 호출 */
     public <T> T structured(String feature, String system, List<ContentBlockParam> content, Class<T> type, long maxTokens) {
-        String model = settings.model();
+        return structured(feature, settings.model(), system, content, type, maxTokens);
+    }
+
+    /** 기능마다 정한 모델로 정해진 형식 답변을 받는다 (Qwen 이면 먼저 Qwen, 실패하면 Claude Haiku) */
+    public <T> T structured(String feature, String model, String system, List<ContentBlockParam> content, Class<T> type, long maxTokens) {
         if (useQwen(model) && QwenClient.textOnlyBlocks(content)) {
             try {
                 return qwenStructured(feature, system, content, type, maxTokens);

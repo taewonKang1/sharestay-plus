@@ -20,6 +20,7 @@ public class AiSettings {
     static final String GENERAL_MODEL_KEY = "ai_general_model";
     static final String ADMIN_MODEL_KEY = "ai_admin_model";
     static final String AUTO_ANSWER_KEY = "ai_auto_answer";
+    static final String GAME_MODEL_KEY = "ai_game_model";
     /** 고객 문의 AI 자동 답변: OFF(끔), DRAFT(초안만 자동), SEND(자동 발송) */
     public static final List<String> AUTO_ANSWER_MODES = List.of("OFF", "DRAFT", "SEND");
     public static final String DEFAULT_MODEL = "claude-haiku-5-5";
@@ -46,6 +47,7 @@ public class AiSettings {
     private volatile String generalModel;
     private volatile String adminModel;
     private volatile String autoAnswer;
+    private volatile String gameModel;
 
     public AiSettings(AppSettingRepository settings) {
         this.settings = settings;
@@ -82,6 +84,15 @@ public class AiSettings {
         return adminModel;
     }
 
+    /** 미니게임(먼지 대소동) 안의 AI 기능 모델. 기본은 비용 없는 자체 서버 Qwen */
+    public String gameModel() {
+        if (gameModel == null) {
+            String v = settings.findById(GAME_MODEL_KEY).map(AppSetting::getValue).orElse(null);
+            gameModel = v != null && MODELS.stream().anyMatch(m -> m.id().equals(v)) ? v : QWEN_MODEL;
+        }
+        return gameModel;
+    }
+
     public String autoAnswer() {
         if (autoAnswer == null) {
             String v = settings.findById(AUTO_ANSWER_KEY).map(AppSetting::getValue).orElse("OFF");
@@ -115,6 +126,16 @@ public class AiSettings {
 
     @Transactional
     public void update(String newModel, String newGeneralModel, String newAdminModel, Double capUsd, String by) {
+        update(newModel, newGeneralModel, newAdminModel, null, capUsd, by);
+    }
+
+    @Transactional
+    public void update(String newModel, String newGeneralModel, String newAdminModel, String newGameModel, Double capUsd, String by) {
+        if (newGameModel != null) {
+            if (MODELS.stream().noneMatch(m -> m.id().equals(newGameModel))) throw new IllegalArgumentException("고를 수 없는 모델입니다.");
+            save(GAME_MODEL_KEY, newGameModel, by);
+            gameModel = newGameModel;
+        }
         if (newAdminModel != null) {
             if (MODELS.stream().noneMatch(m -> m.id().equals(newAdminModel))) throw new IllegalArgumentException("고를 수 없는 모델입니다.");
             save(ADMIN_MODEL_KEY, newAdminModel, by);
@@ -149,6 +170,7 @@ public class AiSettings {
         m.put("model", model());
         m.put("generalModel", generalModel());
         m.put("adminModel", adminModel());
+        m.put("gameModel", gameModel());
         m.put("models", MODELS.stream().map(i -> Map.of("id", i.id(), "label", i.label(), "note", i.note(),
                 "inputUsdPerMTok", i.inputMicrosPerMTok() / 1e6, "outputUsdPerMTok", i.outputMicrosPerMTok() / 1e6)).toList());
         m.put("capUsd", dailyCapMicros() / 1e6);
