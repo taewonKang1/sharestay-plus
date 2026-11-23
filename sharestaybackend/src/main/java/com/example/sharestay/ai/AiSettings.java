@@ -27,7 +27,15 @@ public class AiSettings {
     /** 고를 수 있는 모델과 정가 (100만 토큰당, 백만분의 1달러 단위) */
     public record ModelInfo(String id, String label, String note, long inputMicrosPerMTok, long outputMicrosPerMTok) {}
 
+    /** 자체 서버 Qwen (토큰 비용 없음). 글자 대화·방 검색·형식 답변만 하고, 사진·파일·웹 검색·코드는 Claude 가 대신 맡는다 */
+    public static final String QWEN_MODEL = "qwen3.8-27b";
+
+    public static boolean isQwen(String model) {
+        return QWEN_MODEL.equals(model);
+    }
+
     public static final List<ModelInfo> MODELS = List.of(
+            new ModelInfo(QWEN_MODEL, "Qwen3.8 27B (자체 서버)", "비용 없음 · 사진·파일·웹 검색이 필요하면 Claude Haiku로 자동 전환", 0, 0),
             new ModelInfo("claude-haiku-5-5", "Claude Haiku 5.5", "가장 싸고 빠름 · 기본", 100_000, 500_000),
             new ModelInfo("claude-sonnet-5-5", "Claude Sonnet 5.5", "답변 품질↑ · Haiku의 약 20배 비용", 2_000_000, 10_000_000),
             new ModelInfo("claude-opus-5-5", "Claude Opus 5.5", "가장 똑똑함 · Haiku의 약 40배 비용", 4_000_000, 20_000_000));
@@ -44,7 +52,8 @@ public class AiSettings {
     }
 
     public static ModelInfo info(String id) {
-        return MODELS.stream().filter(m -> m.id().equals(id)).findFirst().orElse(MODELS.get(0));
+        return MODELS.stream().filter(m -> m.id().equals(id)).findFirst()
+                .orElse(MODELS.stream().filter(m -> m.id().equals(DEFAULT_MODEL)).findFirst().orElseThrow());
     }
 
     public String model() {

@@ -131,7 +131,7 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
           {saving ? "저장 중…" : "저장 (관리자 비밀번호 확인)"}
         </Button>
       </Stack>
-      {((model !== u.model && model !== "claude-haiku-5-5") || (generalModel !== u.generalModel && generalModel !== "claude-haiku-5-5") || (adminModel !== u.adminModel && adminModel !== "claude-haiku-5-5")) && (
+      {[[model, u.model], [generalModel, u.generalModel], [adminModel, u.adminModel]].some(([next, cur]) => next !== cur && !CHEAP_MODELS.includes(next)) && (
         <Alert severity="warning" sx={{ mt: 1.5 }}>
           더 비싼 모델은 같은 하루 한도에서 처리할 수 있는 질문 수가 줄어요. 한도를 함께 확인해 주세요.
         </Alert>
@@ -164,6 +164,9 @@ const FEATURE: Record<string, string> = {
 };
 const usd = (v: number) => `$${v.toFixed(v < 1 ? 4 : 2)}`;
 const krw = (v: number) => `약 ${Math.round(v * 1400).toLocaleString()}원`;
+
+/** 이 모델로 바꿀 때는 비용 경고를 띄우지 않는다 */
+const CHEAP_MODELS = ["claude-haiku-5-5", "qwen3.8-27b"];
 
 export default function AiUsagePanel() {
   const [u, setU] = useState<Usage | null>(null);

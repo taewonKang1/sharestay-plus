@@ -415,12 +415,28 @@ public class AiChatService {
             }
 
             String system = (admin ? ADMIN_GUIDE : MEMBER_GUIDE) + "\n오늘 날짜(한국 시간): " + LoginRecordService.now().toLocalDate() + "\n";
-            boolean haiku = model.contains("haiku");
             List<Tool> custom = new ArrayList<>();
             if (tools.contains("rooms")) custom.add(roomSearch.definition());
             if (admin && tools.contains("site_stats")) custom.add(siteStatsTool());
             if (admin && tools.contains("admin_data")) custom.add(adminData.definition());
             if (admin && tools.contains("answer_inquiry")) custom.add(answerInquiryTool());
+
+            // Qwen(자체 서버): 글자 대화와 사이트 도구만. 파일·코드가 필요하거나 Qwen 이 실패하면 Claude Haiku 가 이어서 답한다
+            if (AiSettings.isQwen(model)) {
+                if (ai.useQwen(model) && !code && QwenClient.textOnly(convo)) {
+                    try {
+                        progress(answer, "답변 쓰는 중");
+                        AiService.Result r = ai.qwenOnly(feature, system, convo, admin ? 8000L : 4000L, custom,
+                                (name, input) -> runTool(name, input, admin));
+                        finish(answer, AiChatMessage.DONE, r.text(), r.model(), r.inputTokens(), r.outputTokens(), 0, outputs);
+                        return;
+                    } catch (RuntimeException e) {
+                        log.warn("Qwen 실패, Claude 로 대신 답합니다: {}", e.getMessage());
+                    }
+                }
+                model = AiSettings.DEFAULT_MODEL;
+            }
+            boolean haiku = model.contains("haiku");
             String containerId = code ? conv.getContainerId() : null;
 
             int maxRounds = admin ? 40 : 10;

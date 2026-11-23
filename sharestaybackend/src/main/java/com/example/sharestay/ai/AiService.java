@@ -30,12 +30,14 @@ public class AiService {
     private final AnthropicClient client;
     private final AiUsageService usageService;
     private final AiSettings settings;
+    private final QwenClient qwen;
     /** "날짜|키" → 오늘 사용 횟수 */
     private final Map<String, Integer> usage = new ConcurrentHashMap<>();
 
-    public AiService(AiUsageService usageService, AiSettings settings) {
+    public AiService(AiUsageService usageService, AiSettings settings, QwenClient qwen) {
         this.usageService = usageService;
         this.settings = settings;
+        this.qwen = qwen;
         String key = System.getenv("ANTHROPIC_API_KEY");
         String baseUrl = System.getenv("ANTHROPIC_BASE_URL"); // 보통 비워 둔다 (로컬 시험용)
         if (key == null || key.isBlank()) {
@@ -48,13 +50,25 @@ public class AiService {
         log.info("AI 기능 {}", client == null ? "꺼짐 (ANTHROPIC_API_KEY 없음)" : "켜짐");
     }
 
-    /** 키가 있고 오늘 비용 상한 전이면 true */
+    /** 쓸 수 있는 모델이 있고 오늘 비용 상한 전이면 true */
     public boolean enabled() {
-        return client != null && !usageService.overCap();
+        return (client != null || qwen.configured()) && !usageService.overCap();
     }
 
     public boolean keyConfigured() {
-        return client != null;
+        return client != null || qwen.configured();
+    }
+
+    /** 이 모델을 Qwen 으로 보낼지. Qwen 이 설정 안 됐으면 Claude 로 */
+    boolean useQwen(String model) {
+        return AiSettings.isQwen(model) && qwen.configured();
+    }
+
+    /** Qwen 을 고를 수 없거나 실패했을 때 대신 쓸 Claude 모델 */
+    private String claudeFor(String model) {
+        if (!AiSettings.isQwen(model)) return model;
+        if (client == null) throw new IllegalArgumentException("AI가 지금 답하지 못했어요. 잠시 후 다시 시도해 주세요.");
+        return AiSettings.DEFAULT_MODEL;
     }
 
     AnthropicClient client() {
@@ -85,6 +99,14 @@ public class AiService {
     public Result chatResult(String feature, String system, List<MessageParam> messages, long maxTokens,
                              String modelOverride, OutputConfig.Effort effort) {
         String model = modelOverride != null ? modelOverride : settings.model();
+        if (useQwen(model) && QwenClient.textOnly(messages)) {
+            try {
+                return qwenChat(feature, system, messages, maxTokens, List.of(), null);
+            } catch (RuntimeException e) {
+                log.warn("Qwen 실패, Claude 로 대신 답합니다: {}", e.getMessage());
+            }
+        }
+        model = claudeFor(model);
         MessageCreateParams.Builder b = MessageCreateParams.builder()
                 .model(model)
                 .maxTokens(Math.max(maxTokens, 4000L))
@@ -115,6 +137,14 @@ public class AiService {
                                 List<com.anthropic.models.messages.Tool> tools,
                                 java.util.function.BiFunction<String, Map<String, Object>, Object> runTool) {
         String model = modelOverride != null ? modelOverride : settings.model();
+        if (useQwen(model) && QwenClient.textOnly(messages)) {
+            try {
+                return qwenChat(feature, system, messages, maxTokens, tools, runTool);
+            } catch (RuntimeException e) {
+                log.warn("Qwen 실패, Claude 로 대신 답합니다: {}", e.getMessage());
+            }
+        }
+        model = claudeFor(model);
         List<MessageParam> convo = new java.util.ArrayList<>(messages);
         long in = 0, out = 0, cost = 0;
         String actual = model;
@@ -171,6 +201,14 @@ public class AiService {
     /** 정해진 형식(JSON)으로 받는 호출 */
     public <T> T structured(String feature, String system, List<ContentBlockParam> content, Class<T> type, long maxTokens) {
         String model = settings.model();
+        if (useQwen(model) && QwenClient.textOnlyBlocks(content)) {
+            try {
+                return qwenStructured(feature, system, content, type, maxTokens);
+            } catch (RuntimeException e) {
+                log.warn("Qwen 형식 답변 실패, Claude 로 대신 합니다: {}", e.getMessage());
+            }
+        }
+        model = claudeFor(model);
         StructuredMessageCreateParams<T> params = MessageCreateParams.builder()
                 .model(model)
                 .maxTokens(Math.max(maxTokens, 8000L))
@@ -188,6 +226,64 @@ public class AiService {
         }
         return res.content().stream().flatMap(b -> b.text().stream()).map(t -> t.text()).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("AI 답변을 받지 못했어요. 다시 시도해 주세요."));
+    }
+
+    // ---------------- Qwen (자체 서버, OpenAI 호환) ----------------
+
+    /** Qwen 으로만 답한다 (실패하면 예외, 대신 답하기는 부르는 쪽이 정한다) */
+    Result qwenOnly(String feature, String system, List<MessageParam> messages, long maxTokens,
+                    List<com.anthropic.models.messages.Tool> tools,
+                    java.util.function.BiFunction<String, Map<String, Object>, Object> runTool) {
+        return qwenChat(feature, system, messages, maxTokens, tools, runTool);
+    }
+
+    private Result qwenChat(String feature, String system, List<MessageParam> messages, long maxTokens,
+                            List<com.anthropic.models.messages.Tool> tools,
+                            java.util.function.BiFunction<String, Map<String, Object>, Object> runTool) {
+        String model = AiSettings.QWEN_MODEL;
+        var json = qwen.json();
+        var convo = qwen.toMessages(system, messages);
+        var toolDefs = tools == null || tools.isEmpty() || runTool == null ? null : qwen.toTools(tools);
+        long in = 0, out = 0;
+        for (int round = 0; round < 5; round++) {
+            QwenClient.Reply r = qwen.complete(convo, toolDefs, null, Math.max(maxTokens, 2000L));
+            in += r.inputTokens();
+            out += r.outputTokens();
+            usageService.record(feature, model, r.inputTokens(), r.outputTokens());
+            if (!r.wantsTools()) {
+                String text = r.text();
+                if (text.isEmpty()) throw new IllegalStateException("Qwen 빈 답변");
+                if ("length".equals(r.finishReason())) {
+                    text = text + "\n\n(답변이 길어 여기서 끊겼어요. \"계속\"이라고 보내면 이어서 써요.)";
+                }
+                return new Result(text, model, model, in, out, 0, r.finishReason());
+            }
+            // 도구 실행 후 결과를 돌려준다
+            var assistant = convo.addObject().put("role", "assistant");
+            assistant.put("content", r.message().path("content").asText(""));
+            assistant.set("tool_calls", r.message().path("tool_calls"));
+            for (var call : r.message().path("tool_calls")) {
+                String name = call.path("function").path("name").asText();
+                String body;
+                try {
+                    String args = call.path("function").path("arguments").asText("{}");
+                    Map<String, Object> input = args.isBlank() ? Map.of()
+                            : json.readValue(args, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+                    body = json.writeValueAsString(runTool.apply(name, input == null ? Map.of() : input));
+                } catch (Exception e) {
+                    body = "도구 실행 실패: " + e.getMessage();
+                }
+                convo.addObject().put("role", "tool").put("tool_call_id", call.path("id").asText()).put("content", body);
+            }
+        }
+        return new Result("검색을 여러 번 했지만 답을 정리하지 못했어요. 조건을 조금 바꿔 다시 물어봐 주세요.", model, model, in, out, 0, "tool_loop_limit");
+    }
+
+    private <T> T qwenStructured(String feature, String system, List<ContentBlockParam> content, Class<T> type, long maxTokens) {
+        QwenClient.Reply r = qwen.complete(qwen.userMessage(system, content), null, qwen.jsonSchemaFormat(type), Math.max(maxTokens, 4000L));
+        usageService.record(feature, AiSettings.QWEN_MODEL, r.inputTokens(), r.outputTokens());
+        if ("length".equals(r.finishReason())) throw new IllegalStateException("Qwen 형식 답변이 끊김");
+        return qwen.parse(r.text(), type);
     }
 
     <R> R call(java.util.function.Supplier<R> fn) {
