@@ -38,6 +38,8 @@ import ScamWarning from "../components/ScamWarning";
 import { detectScamSignals } from "../lib/scamGuard";
 import {
   apiErrorMessage,
+  cancelMessage,
+  MESSAGE_CANCEL_WINDOW_MS,
   fetchConversation,
   fetchConversations,
   fetchMessages,
@@ -91,7 +93,7 @@ export default function Messages() {
   const flagged = useMemo(() => {
     const map = new Map<number, string[]>();
     for (const m of messages) {
-      if (m.mine || m.fromStaff) continue;
+      if (m.mine || m.fromStaff || m.canceled) continue;
       const s = detectScamSignals(m.content);
       if (m.aiRisk) s.push(`AI 판단 ${m.aiRisk}`);
       if (s.length) map.set(m.id, s);
@@ -181,6 +183,24 @@ export default function Messages() {
       alert(apiErrorMessage(err, "메시지를 보내지 못했습니다."));
     } finally {
       setSending(false);
+    }
+  };
+
+  const [canceling, setCanceling] = useState<number | null>(null);
+  const canCancel = (m: ChatMessage) =>
+    m.mine && !m.canceled && Date.now() - new Date(m.createdAt).getTime() < MESSAGE_CANCEL_WINDOW_MS;
+  const handleCancel = async (m: ChatMessage) => {
+    if (!activeId || canceling) return;
+    if (!window.confirm("이 메시지를 전송 취소할까요?\n상대방 화면에서도 '전송 취소된 메시지입니다'로 바뀝니다.")) return;
+    setCanceling(m.id);
+    try {
+      const updated = await cancelMessage(activeId, m.id);
+      setMessages((prev) => prev.map((x) => (x.id === m.id ? updated : x)));
+      loadList(true);
+    } catch (err) {
+      alert(apiErrorMessage(err, "전송 취소하지 못했습니다."));
+    } finally {
+      setCanceling(null);
     }
   };
 
@@ -408,9 +428,30 @@ export default function Messages() {
                                 boxShadow: m.mine && !m.fromStaff ? "none" : "0 2px 8px rgba(15,40,105,0.08)",
                                 whiteSpace: "pre-wrap",
                                 wordBreak: "break-word",
+                                ...(m.canceled && {
+                                  bgcolor: "#f1f3f7",
+                                  border: "1px dashed #c5cbd6",
+                                  color: "text.secondary",
+                                  boxShadow: "none",
+                                  fontStyle: "italic",
+                                }),
                               }}
                             >
-                              {m.content}
+                              {m.canceled ? (
+                                m.content ? (
+                                  // 관리자에게만 원문이 온다
+                                  <>
+                                    <Typography component="span" variant="caption" sx={{ display: "block", fontWeight: 700, fontStyle: "normal" }}>
+                                      전송 취소됨 · 원문 (관리자만 보임)
+                                    </Typography>
+                                    {m.content}
+                                  </>
+                                ) : (
+                                  "전송 취소된 메시지입니다."
+                                )
+                              ) : (
+                                m.content
+                              )}
                             </Box>
                             {flagged.has(m.id) && (
                               <Typography variant="caption" sx={{ mt: 0.25, px: 0.5, color: "warning.dark", fontWeight: 700 }}>
@@ -419,7 +460,29 @@ export default function Messages() {
                             )}
                             <Typography variant="caption" color="text.secondary" sx={{ mt: 0.25, px: 0.5 }}>
                               {formatDateTime(m.createdAt)}
-                              {m.mine && (m.readAt ? " · 읽음" : "")}
+                              {m.mine && !m.canceled && (m.readAt ? " · 읽음" : "")}
+                              {canCancel(m) && (
+                                <>
+                                  {" · "}
+                                  <Box
+                                    component="button"
+                                    type="button"
+                                    onClick={() => handleCancel(m)}
+                                    disabled={canceling === m.id}
+                                    sx={{
+                                      border: 0,
+                                      p: 0,
+                                      bgcolor: "transparent",
+                                      color: "error.main",
+                                      font: "inherit",
+                                      cursor: "pointer",
+                                      textDecoration: "underline",
+                                    }}
+                                  >
+                                    {canceling === m.id ? "취소 중…" : "전송 취소"}
+                                  </Box>
+                                </>
+                              )}
                             </Typography>
                           </Stack>
                         ))}

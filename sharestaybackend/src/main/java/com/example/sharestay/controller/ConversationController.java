@@ -41,6 +41,12 @@ public class ConversationController {
         return service.messages(id);
     }
 
+    /** 내가 보낸 메시지 전송 취소 */
+    @DeleteMapping("/{id}/messages/{messageId}")
+    public MessageResponse cancel(@PathVariable Long id, @PathVariable Long messageId) {
+        return service.cancel(id, messageId);
+    }
+
     @PostMapping("/{id}/messages")
     public ResponseEntity<MessageResponse> send(@PathVariable Long id, @RequestBody MessageCreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.send(id, request));

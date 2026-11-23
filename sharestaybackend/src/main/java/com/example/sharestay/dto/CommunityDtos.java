@@ -41,7 +41,7 @@ public final class CommunityDtos {
 
     public record MessageResponse(Long id, Long conversationId, Long senderId, String senderNickname,
                                   boolean mine, String content, LocalDateTime createdAt, LocalDateTime readAt,
-                                  boolean fromStaff, String staffCode, String aiRisk) {
+                                  boolean fromStaff, String staffCode, String aiRisk, boolean canceled) {
     }
 
     public record UnreadCountResponse(long count) {

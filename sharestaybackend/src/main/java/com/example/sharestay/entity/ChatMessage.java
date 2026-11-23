@@ -39,6 +39,13 @@ public class ChatMessage {
     @Column(length = 160)
     private String aiRisk;
 
+    /** 보낸 사람이 전송을 취소한 시각 (취소 안 했으면 null). 내용은 운영진 확인용으로 남긴다 */
+    private LocalDateTime canceledAt;
+
+    public boolean isCanceled() {
+        return canceledAt != null;
+    }
+
     @PrePersist
     void onCreate() {
         if (createdAt == null) createdAt = LocalDateTime.now();

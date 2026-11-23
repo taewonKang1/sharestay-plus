@@ -84,11 +84,12 @@ public class ConversationService {
     public List<MessageResponse> messages(Long id) {
         User me = currentUser.require();
         Conversation c = load(id, me, true);
+        boolean admin = currentUser.isAdmin();
         if (isParticipant(c, me)) {
             messageRepository.markRead(c.getId(), me.getId(), LocalDateTime.now());
         }
         return messageRepository.findAllByConversationIdOrderByCreatedAtAsc(c.getId()).stream()
-                .map(m -> toMessage(m, me)).toList();
+                .map(m -> toMessage(m, me, admin)).toList();
     }
 
     @Transactional
@@ -101,7 +102,38 @@ public class ConversationService {
             blockService.assertCanContact(me, c.getGuest().getId().equals(me.getId()) ? c.getHostUser() : c.getGuest());
         }
         String content = CurrentUserService.clean(req == null ? null : req.content(), 1000, "메시지", true);
-        return toMessage(append(c, me, content), me);
+        return toMessage(append(c, me, content), me, false);
+    }
+
+    /** 보낸 뒤 이 시간 안에만 전송을 취소할 수 있다 */
+    static final java.time.Duration CANCEL_WINDOW = java.time.Duration.ofMinutes(5);
+    static final String CANCELED_TEXT = "전송 취소된 메시지입니다.";
+
+    /** 내가 보낸 메시지를 전송 취소한다. 상대 화면에서는 '전송 취소된 메시지'로 바뀐다 */
+    @Transactional
+    public MessageResponse cancel(Long conversationId, Long messageId) {
+        User me = currentUser.require();
+        Conversation c = load(conversationId, me, true);
+        ChatMessage m = messageRepository.findById(messageId)
+                .filter(x -> x.getConversation().getId().equals(c.getId()))
+                .orElseThrow(() -> new EntityNotFoundException("메시지를 찾을 수 없습니다."));
+        if (!m.getSender().getId().equals(me.getId())) {
+            throw new AccessDeniedException("내가 보낸 메시지만 전송 취소할 수 있습니다.");
+        }
+        if (!m.isCanceled()) {
+            if (m.getCreatedAt().plus(CANCEL_WINDOW).isBefore(LocalDateTime.now())) {
+                throw new IllegalArgumentException("보낸 지 " + CANCEL_WINDOW.toMinutes() + "분이 지난 메시지는 전송 취소할 수 없습니다.");
+            }
+            m.setCanceledAt(LocalDateTime.now());
+            messageRepository.saveAndFlush(m);
+            // 대화 목록 미리보기: 마지막 메시지였으면 바로 앞 메시지로, 없으면 취소 문구
+            ChatMessage last = messageRepository
+                    .findFirstByConversationIdAndCanceledAtIsNullOrderByCreatedAtDescIdDesc(c.getId()).orElse(null);
+            if (last == null || last.getCreatedAt().isBefore(m.getCreatedAt())) {
+                c.setLastMessagePreview(CANCELED_TEXT);
+            }
+        }
+        return toMessage(m, me, currentUser.isAdmin());
     }
 
     private ChatMessage append(Conversation c, User sender, String content) {
@@ -201,13 +233,16 @@ public class ConversationService {
                 c.isSupportThread(), participant, post != null ? post.getCode() : null);
     }
 
-    private static MessageResponse toMessage(ChatMessage m, User me) {
+    /** 전송 취소된 메시지는 내용을 비워서 준다. 관리자에게만 원문을 보여 준다 (사기·신고 확인용) */
+    private static MessageResponse toMessage(ChatMessage m, User me, boolean viewerIsAdmin) {
+        boolean canceled = m.isCanceled();
+        String content = canceled && !viewerIsAdmin ? null : m.getContent();
         return new MessageResponse(m.getId(), m.getConversation().getId(), m.getSender().getId(),
                 m.getSender().getNickname(), m.getSender().getId().equals(me.getId()),
-                m.getContent(), m.getCreatedAt(), m.getReadAt(),
+                content, m.getCreatedAt(), m.getReadAt(),
                 "ADMIN".equalsIgnoreCase(m.getSender().getRole()),
                 "ADMIN".equalsIgnoreCase(m.getSender().getRole()) ? maskCode(m.getSender().getMemberCode()) : null,
-                m.getAiRisk());
+                canceled ? null : m.getAiRisk(), canceled);
     }
 
     /** 운영진 회원번호: 앞 네 자리만 보이고 나머지는 * (예: M7K2****) */

@@ -238,7 +238,7 @@ public class AdminUserInsightController {
         long mine = count("select count(c) from Conversation c where c.id = " + conversationId
                 + " and (c.guest.id = :id or c.hostUser.id = :id)", userId);
         if (mine <= 0) throw new EntityNotFoundException("이 회원의 대화방이 아닙니다.");
-        List<?> list = em.createQuery("select m.id, m.sender.id, m.sender.nickname, m.content, m.createdAt, m.readAt "
+        List<?> list = em.createQuery("select m.id, m.sender.id, m.sender.nickname, m.content, m.createdAt, m.readAt, m.canceledAt "
                         + "from ChatMessage m where m.conversation.id = :cid order by m.createdAt asc, m.id asc")
                 .setParameter("cid", conversationId).setMaxResults(5000).getResultList();
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -251,6 +251,7 @@ public class AdminUserInsightController {
             m.put("content", r[3]);
             m.put("createdAt", r[4]);
             m.put("readAt", r[5]);
+            m.put("canceledAt", r[6]);
             rows.add(m);
         }
         return Map.of("conversationId", conversationId, "messages", rows);

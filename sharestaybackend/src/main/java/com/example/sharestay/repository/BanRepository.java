@@ -11,6 +11,8 @@ public interface BanRepository extends JpaRepository<Ban, Long> {
     // 특정 사용자의 모든 정지 기록 조회
     List<Ban> findByIsActiveTrue();
 
+    List<Ban> findByIsActiveTrueAndUserUsernameIgnoreCase(String username);
+
     List<Ban> findByIsActiveTrueAndEndDateBefore(java.time.LocalDateTime now);
 
     /** 아직 활성일 때만 해제한다. 동시에 두 곳에서 해제해도 한 번만 성공(1 반환)한다 */

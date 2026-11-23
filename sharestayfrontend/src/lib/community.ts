@@ -62,7 +62,12 @@ export interface ChatMessage {
   /** 운영진 회원번호 (앞 네 자리만, 나머지 *) */
   staffCode?: string | null;
   aiRisk?: string | null;
+  /** 보낸 사람이 전송 취소한 메시지 (내용은 비어 있음, 관리자에게만 원문) */
+  canceled?: boolean;
 }
+
+/** 보낸 뒤 이 시간 안에만 전송 취소할 수 있다 (서버와 같은 값) */
+export const MESSAGE_CANCEL_WINDOW_MS = 5 * 60 * 1000;
 
 export type InquiryCategory =
   | "GENERAL"
@@ -237,6 +242,9 @@ export const fetchMessages = async (id: number) =>
 
 export const sendMessage = async (id: number, content: string) =>
   (await api.post<ChatMessage>(`/conversations/${id}/messages`, { content })).data;
+
+export const cancelMessage = async (conversationId: number, messageId: number) =>
+  (await api.delete<ChatMessage>(`/conversations/${conversationId}/messages/${messageId}`)).data;
 
 export const fetchUnreadCount = async () =>
   (await api.get<{ count: number }>("/conversations/unread-count")).data.count;

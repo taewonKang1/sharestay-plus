@@ -66,6 +66,7 @@ const ACTION_LABELS: Record<string, { label: string; color: "error" | "success" 
   UNBAN: { label: "해제", color: "success" },
   UPDATE: { label: "수정", color: "warning" },
   AUTO_EXPIRE: { label: "자동 해제", color: "success" },
+  AUTO_OWNER_RELEASE: { label: "최고관리자 자동 해제", color: "success" },
 };
 
 const toLocalInput = (date: Date) =>

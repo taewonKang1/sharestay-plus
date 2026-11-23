@@ -26,7 +26,7 @@ import { AiAnswerText } from "../AiText";
 
 type Row = Record<string, string | number | boolean | null>;
 type Activity = { counts: Record<string, number>; limit: number } & Record<string, Row[]>;
-type Message = { id: number; byUser: boolean; sender: string; content: string; createdAt: string; readAt: string | null };
+type Message = { id: number; byUser: boolean; sender: string; content: string; createdAt: string; readAt: string | null; canceledAt?: string | null };
 
 const TABS: { key: string; label: string }[] = [
   { key: "rooms", label: "등록한 방" },
@@ -446,6 +446,11 @@ export default function UserActivitySection({ userId, token }: { userId: number;
                       fontSize: 14,
                     }}
                   >
+                    {m.canceledAt && (
+                      <Box component="span" sx={{ display: "block", fontSize: 11, fontWeight: 700, opacity: 0.8 }}>
+                        전송 취소됨 · {new Date(m.canceledAt).toLocaleString("ko-KR")}
+                      </Box>
+                    )}
                     {m.content}
                   </Box>
                 </Box>

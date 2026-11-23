@@ -102,6 +102,9 @@ public class BanService {
         String action = "UPDATE";
 
         if (targetActive != null) {
+            if (targetActive && !ban.isActive() && isOwnerBan(ban)) {
+                throw new IllegalArgumentException(ownerPolicy.ownerUsername() + " 계정은 이용 정지할 수 없습니다.");
+            }
             if (targetActive && !ban.isActive()) {
                 ban.activate(request.getReason(), request.getExpireAt(), request.getMemo());
                 action = "REBAN";
@@ -126,7 +129,7 @@ public class BanService {
             throw new EntityNotFoundException("해당 사용자를 찾을 수 없습니다. ID: " + userId);
         }
         return banRepository.findByUserId(userId).stream()
-                .map(this::expireIfNeeded)
+                .map(b -> { releaseIfOwner(b); return expireIfNeeded(b); })
                 .map(BanResponse::from)
                 .collect(Collectors.toList());
     }
@@ -134,7 +137,7 @@ public class BanService {
     @Transactional
     public List<BanResponse> getAllBans() {
         return banRepository.findAll().stream()
-                .map(this::expireIfNeeded)
+                .map(b -> { releaseIfOwner(b); return expireIfNeeded(b); })
                 .map(BanResponse::from)
                 .collect(Collectors.toList());
     }
@@ -167,6 +170,8 @@ public class BanService {
         if (activeBanOpt.isEmpty()) return Optional.empty();
 
         Ban activeBan = activeBanOpt.get();
+        // 최고 관리자에게 걸린 정지는 확인하는 즉시 풀어 준다 (어떤 경로로 들어왔든 운영 계정이 잠기지 않도록)
+        if (releaseIfOwner(activeBan)) return Optional.empty();
         Ban checked = expireIfNeeded(activeBan);
         return checked.isActive() ? Optional.of(checked) : Optional.empty();
     }
@@ -215,7 +220,11 @@ public class BanService {
             expireIfNeeded(ban);
             if (wasActive && !ban.isActive()) released++;
         }
-        if (released > 0) log.info("정지 기간이 지난 {}명을 자동 해제했습니다.", released);
+        // 최고 관리자에게 걸린 정지도 함께 정리한다
+        for (Ban ban : banRepository.findByIsActiveTrueAndUserUsernameIgnoreCase(ownerPolicy.ownerUsername())) {
+            if (releaseIfOwner(ban)) released++;
+        }
+        if (released > 0) log.info("정지 {}건을 자동 해제했습니다.", released);
         return released;
     }
 
@@ -227,6 +236,25 @@ public class BanService {
                 .stream()
                 .map(BanHistoryResponse::from)
                 .collect(Collectors.toList());
+    }
+
+    private boolean isOwnerBan(Ban ban) {
+        return ban.getUser() != null && ownerPolicy.isOwner(ban.getUser().getUsername());
+    }
+
+    /**
+     * 최고 관리자 계정의 활성 정지를 바로 해제한다 (이력은 AUTO_OWNER_RELEASE).
+     * 해제했으면 true.
+     */
+    private boolean releaseIfOwner(Ban ban) {
+        if (!ban.isActive() || !isOwnerBan(ban)) return false;
+        ban.deactivate();
+        if (banRepository.deactivateIfActive(ban.getId()) == 1) {
+            evictBanCache(ban.getUser().getId());
+            logHistory(ban, ban.getUser(), "AUTO_OWNER_RELEASE", ban.getReason(), ban.getEndDate(), ban.getMemo());
+            log.warn("최고 관리자 계정에 걸린 정지(ID {})를 자동 해제했습니다.", ban.getId());
+        }
+        return true;
     }
 
     /**
