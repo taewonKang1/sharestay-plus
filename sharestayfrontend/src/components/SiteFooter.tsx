@@ -19,6 +19,7 @@ const columns: { title: string; links: { to: string; label: string }[] }[] = [
       { to: "/RoomMap", label: "지도로 찾기" },
       { to: "/list-room", label: "방 등록" },
       { to: "/guide", label: "이용방법" },
+      { to: "/game/", label: "미니게임 · 좀비 하우스" },
     ],
   },
   {
@@ -48,10 +49,11 @@ const badges = [
 ];
 
 function FooterLink({ to, children }: { to: string; children: ReactNode }) {
+  // /game/ 은 React 밖의 정적 페이지라 전체 새로 불러오기가 필요하다.
+  const linkProps = to.startsWith("/game/") ? { component: "a" as const, href: to } : { component: RouterLink, to };
   return (
     <Box
-      component={RouterLink}
-      to={to}
+      {...linkProps}
       sx={{
         color: "rgba(255,255,255,0.72)",
         textDecoration: "none",

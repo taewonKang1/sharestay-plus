@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>좀비 하우스 | ShareStay+</title>
+<link rel="icon" href="assets/icon.png">
+<style>
+  :root{
+    --bg:#1b2238; --bg2:#141a2e; --ink:#eef2ff; --dim:#9aa6c8;
+    --green:#7CFF4F; --yellow:#FFD23F; --red:#ff5d5d; --blue:#5aa9ff;
+    --line:#0c1020; --card:#232c48;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;background:#000;color:var(--ink);
+    font-family:"Segoe UI",system-ui,-apple-system,"Malgun Gothic",sans-serif;
+    overflow:hidden;user-select:none;touch-action:none;}
+  #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000;}
+  #game-canvas{width:100%;height:100%;object-fit:contain;background:#000;
+    image-rendering:pixelated;image-rendering:crisp-edges;cursor:crosshair;display:block;}
+
+  /* 공통 패널/버튼/바 */
+  .overlay{position:fixed;inset:0;z-index:20;display:none;
+    align-items:center;justify-content:center;padding:12px;background:rgba(6,9,20,.72);
+    backdrop-filter:blur(2px);}
+  .overlay.show{display:flex;}
+  .panel{background:var(--bg);border:4px solid var(--line);border-radius:18px;
+    box-shadow:0 0 0 3px var(--green),0 18px 40px rgba(0,0,0,.6);
+    width:min(720px,94vw);max-height:86vh;display:flex;flex-direction:column;overflow:hidden;}
+  .panel h2{margin:0;padding:14px 16px;font-size:22px;letter-spacing:.5px;
+    background:var(--bg2);border-bottom:3px solid var(--line);display:flex;align-items:center;gap:10px;}
+  .panel h2 .dot{width:14px;height:14px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);}
+  .body{padding:12px;overflow:auto;flex:1;}
+  .btn{font:inherit;font-weight:800;font-size:16px;color:var(--ink);cursor:pointer;
+    background:var(--card);border:3px solid var(--line);border-radius:14px;padding:12px 16px;
+    box-shadow:0 4px 0 var(--line);transition:transform .05s,box-shadow .05s;}
+  .btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--line);}
+  .btn.green{background:var(--green);color:#0c2a00;border-color:#2f7a12;box-shadow:0 4px 0 #2f7a12;}
+  .btn.yellow{background:var(--yellow);color:#3a2a00;border-color:#8a6a00;box-shadow:0 4px 0 #8a6a00;}
+  .btn.ghost{background:transparent;}
+  .btn:disabled{opacity:.4;cursor:not-allowed;}
+  .bar{position:relative;height:20px;background:#0c1020;border:3px solid var(--line);border-radius:12px;overflow:hidden;}
+  .bar>i{position:absolute;inset:0;width:100%;transform-origin:left;background:var(--green);transition:width .15s;}
+  .bar.hp>i{background:linear-gradient(90deg,#ff5d5d,#ff9a5d);}
+  .bar.house>i{background:linear-gradient(90deg,#5aa9ff,#7CFF4F);}
+  .bar.heart>i{background:linear-gradient(90deg,#ff5d8a,#ff9ad0);}
+  .bar span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    font-size:12px;font-weight:800;color:#0c1020;text-shadow:0 1px 0 rgba(255,255,255,.4);}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px 0;}
+  .tab{font:inherit;font-weight:700;font-size:13px;cursor:pointer;color:var(--dim);
+    background:var(--bg2);border:2px solid var(--line);border-radius:10px;padding:7px 10px;}
+  .tab.on{color:#0c2a00;background:var(--green);border-color:#2f7a12;}
+  .card{display:flex;align-items:center;gap:10px;background:var(--card);
+    border:3px solid var(--line);border-radius:12px;padding:8px;margin:8px 0;}
+  .card .ic{width:44px;height:44px;flex:0 0 44px;border-radius:10px;background:#0c1020;
+    display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid var(--line);}
+  .card .ic img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated;}
+  .card .tx{flex:1;min-width:0;}
+  .card .nm{font-weight:800;font-size:15px;}
+  .card .ds{font-size:12px;color:var(--dim);line-height:1.3;}
+  .card .pr{font-weight:800;color:var(--yellow);font-size:14px;white-space:nowrap;}
+  .card .buy{flex:0 0 auto;}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  .pill{background:var(--bg2);border:2px solid var(--line);border-radius:10px;padding:5px 9px;font-size:12px;font-weight:700;}
+  .pill b{color:var(--green);}
+
+  /* HUD */
+  #hud-container{position:fixed;inset:0;z-index:10;pointer-events:none;display:none;}
+  #hud-container.show{display:block;}
+  .hud-tl{position:absolute;top:10px;left:10px;display:flex;flex-direction:column;gap:6px;width:min(220px,42vw);}
+  .hud-tr{position:absolute;top:10px;right:10px;text-align:right;display:flex;flex-direction:column;gap:6px;align-items:flex-end;}
+  .hud-bl{position:absolute;bottom:12px;left:12px;}
+  .hud-br{position:absolute;bottom:10px;right:10px;display:flex;gap:8px;pointer-events:auto;}
+  .chip{background:rgba(12,16,32,.82);border:3px solid var(--line);border-radius:12px;padding:6px 10px;font-weight:800;}
+  .chip .lbl{font-size:10px;color:var(--dim);display:block;}
+  #time-display{font-size:22px;color:var(--yellow);}
+  #coin-display{font-size:18px;color:var(--yellow);}
+  #combo-display{font-size:16px;color:var(--green);}
+  #phase-display{font-size:14px;color:var(--green);}
+  #mission-display{font-size:12px;color:var(--blue);max-width:220px;}
+  #weapon-display{display:flex;align-items:center;gap:8px;}
+  #weapon-display .wname{font-size:14px;font-weight:800;}
+  #weapon-display .wammo{font-size:20px;color:var(--yellow);font-weight:800;}
+  #crosshair{position:absolute;top:50%;left:50%;width:26px;height:26px;transform:translate(-50%,-50%);}
+  #crosshair:before,#crosshair:after{content:"";position:absolute;background:var(--green);box-shadow:0 0 6px var(--green);}
+  #crosshair:before{left:50%;top:0;width:2px;height:100%;transform:translateX(-50%);}
+  #crosshair:after{top:50%;left:0;height:2px;width:100%;transform:translateY(-50%);}
+
+  /* 토스트 */
+  #toast-container{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:40;
+    display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;}
+  .toast{background:var(--bg);border:3px solid var(--green);border-radius:12px;padding:9px 16px;
+    font-weight:800;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.5);animation:pop .25s ease;}
+  @keyframes pop{from{transform:scale(.8);opacity:0}to{transform:scale(1);opacity:1}}
+
+  /* AI 카드 */
+  #ai-card{position:fixed;right:10px;top:auto;bottom:84px;z-index:15;width:min(280px,70vw);display:none;
+    background:var(--bg);border:3px solid var(--line);border-radius:16px;box-shadow:0 0 0 3px var(--blue),0 12px 30px rgba(0,0,0,.6);
+    padding:12px;pointer-events:auto;}
+  #ai-card.show{display:block;}
+  #ai-card .head{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+  #ai-card .head .rad{width:34px;height:34px;border-radius:50%;background:var(--blue);
+    display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 0 12px var(--blue);}
+  #ai-card .head b{font-size:15px;}
+  #ai-card .msg{font-size:13px;line-height:1.4;}
+  #ai-card .tip{font-size:12px;color:var(--yellow);margin-top:6px;}
+  #ai-card .msn{font-size:12px;color:var(--green);margin-top:6px;}
+  #ai-card .x{position:absolute;top:6px;right:8px;cursor:pointer;font-weight:800;color:var(--dim);}
+  @media (max-width:600px){
+    #ai-card{bottom:140px;width:min(260px,80vw);}
+  }
+
+  /* 메뉴/게임오버/엔딩/일시정지 */
+  .screen{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;
+    flex-direction:column;gap:14px;padding:20px;text-align:center;background:radial-gradient(circle at 50% 30%,#232c48,#0c1020);}
+  .screen.show{display:flex;}
+  .logo{font-size:clamp(30px,8vw,58px);font-weight:900;letter-spacing:1px;
+    color:var(--green);text-shadow:0 4px 0 var(--line),0 0 24px rgba(124,255,79,.5);}
+  .logo small{display:block;font-size:14px;color:var(--dim);letter-spacing:3px;margin-top:6px;}
+  .sub{font-size:15px;color:var(--dim);max-width:420px;line-height:1.5;}
+  .btn-col{display:flex;flex-direction:column;gap:10px;width:min(280px,80vw);}
+  .home{position:absolute;left:12px;bottom:12px;font-size:12px;font-weight:700;color:var(--dim);
+    text-decoration:none;background:rgba(12,16,32,.7);border:2px solid var(--line);border-radius:10px;padding:5px 10px;}
+  .home:hover{color:var(--green);}
+  body.playing .home{display:none;}
+
+  /* 모바일 컨트롤 */
+  #mobile-controls{position:fixed;inset:0;z-index:12;pointer-events:none;display:none;}
+  #mobile-controls.show{display:block;}
+  #joystick{position:absolute;left:20px;bottom:24px;width:120px;height:120px;border-radius:50%;
+    background:rgba(12,16,32,.5);border:3px solid var(--line);pointer-events:auto;}
+  #joystick .knob{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;
+    background:var(--green);transform:translate(-50%,-50%);box-shadow:0 0 12px var(--green);}
+  .m-btn{position:absolute;pointer-events:auto;width:64px;height:64px;border-radius:50%;
+    background:rgba(35,44,72,.85);border:3px solid var(--line);color:var(--ink);font-weight:800;font-size:13px;
+    display:flex;align-items:center;justify-content:center;box-shadow:0 4px 0 var(--line);}
+  #btn-fire{right:24px;bottom:96px;width:92px;height:92px;background:rgba(255,93,93,.85);color:#2a0000;font-size:16px;}
+  #btn-reload{right:120px;bottom:40px;}
+  #btn-weapon{right:40px;bottom:200px;}
+  #btn-use{right:200px;bottom:96px;}
+  #btn-shop{left:150px;bottom:150px;}
+  #btn-house{left:150px;bottom:70px;}
+  @media (pointer:coarse){ #mobile-controls{display:block;} }
+  @media (max-width:360px){
+    .card{padding:6px;} .card .nm{font-size:13px;} .card .ds{font-size:11px;}
+    .btn{font-size:14px;padding:10px 12px;} .panel h2{font-size:18px;}
+  }
+
+  /* ===== 모바일(터치) 가로·낮은 화면 전용 배치 ===== */
+  /* 1) 왼쪽 아래 40%×55% = 조이스틱 전용 */
+  body.touch #joystick{left:24px;bottom:24px;width:110px;height:110px;}
+  body.touch #joystick .knob{width:48px;height:48px;}
+  /* 2) 오른쪽 아래 엄지 버튼 */
+  body.touch #btn-fire{width:84px;height:84px;right:20px;bottom:24px;}
+  body.touch #btn-reload{width:54px;height:54px;right:116px;bottom:30px;}
+  body.touch #btn-weapon{width:54px;height:54px;right:36px;bottom:120px;}
+  body.touch #btn-use{width:54px;height:54px;right:116px;bottom:96px;}
+  /* 3) 상점·집·일시정지: 화면 위 가운데 가로 한 줄 (알약) */
+  body.touch #btn-shop,
+  body.touch #btn-house,
+  body.touch #btn-pause{
+    position:absolute;top:8px;height:44px;width:auto;border-radius:22px;
+    display:flex;align-items:center;justify-content:center;gap:4px;
+    font-size:14px;padding:0 14px;box-shadow:0 3px 0 var(--line);
+  }
+  body.touch #btn-shop{left:calc(50% - 210px);}
+  body.touch #btn-house{left:calc(50% - 108px);}
+  body.touch #btn-pause{left:calc(50% - 4px);width:44px;padding:0;}
+  /* 4) 밤 시작: 같은 줄 오른쪽 끝, 노란색 */
+  body.touch #btn-night{
+    position:absolute;top:8px;left:calc(50% + 44px);
+    height:44px;padding:0 16px;border-radius:22px;font-size:14px;
+    background:var(--yellow);color:#3a2a00;border-color:#8a6a00;box-shadow:0 3px 0 #8a6a00;
+  }
+  /* 5) HUD 막대 축소 */
+  body.touch .hud-tl{width:150px;gap:3px;top:60px;}
+  body.touch .hud-tl .chip{padding:3px 6px;}
+  body.touch .hud-tl .bar{height:8px;border-width:2px;border-radius:6px;}
+  body.touch .hud-tl .bar span{font-size:10px;}
+  body.touch .hud-tl .chip .lbl{font-size:9px;}
+  body.touch .hud-tr{top:60px;}
+  body.touch #time-display{font-size:18px;}
+  body.touch #coin-display{font-size:14px;}
+  body.touch #combo-display{font-size:13px;}
+  body.touch #phase-display{font-size:12px;}
+  body.touch #mission-display{font-size:10px;max-width:150px;}
+  /* 6) 무기 칩: 조이스틱 위로 */
+  body.touch .hud-bl{left:24px;bottom:150px;}
+  body.touch #weapon-display .wname{font-size:12px;}
+  body.touch #weapon-display .wammo{font-size:16px;}
+  /* 모바일에서 AI 카드가 버튼과 겹치지 않게 */
+  body.touch #ai-card{bottom:150px;width:min(240px,60vw);}
+
+  /* 7) 세로 화면 안내 오버레이 */
+  #rotate-overlay{position:fixed;inset:0;z-index:9999;display:none;
+    align-items:center;justify-content:center;flex-direction:column;gap:14px;
+    background:rgba(12,16,32,.85);color:var(--ink);text-align:center;padding:20px;}
+  #rotate-overlay.show{display:flex;}
+  #rotate-overlay .big{font-size:56px;animation:spin 2s ease-in-out infinite;}
+  @keyframes spin{0%,100%{transform:rotate(0)}50%{transform:rotate(90deg)}}
+  #rotate-overlay .txt{font-size:20px;font-weight:800;color:var(--green);}
+</style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game-canvas" width="480" height="270"></canvas>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud-container">
+    <div class="hud-tl">
+      <div class="chip"><span class="lbl">체력</span>
+        <div class="bar hp"><i id="hp-bar"></i><span id="hp-txt"></span></div></div>
+      <div class="chip"><span class="lbl">집 내구도</span>
+        <div class="bar house"><i id="house-hp-bar"></i><span id="house-txt"></span></div></div>
+      <div class="chip"><span class="lbl">우리 집 금고</span>
+        <div class="bar heart"><i id="heart-hp-bar"></i><span id="heart-txt"></span></div></div>
+    </div>
+    <div class="hud-tr">
+      <div class="chip"><span id="phase-display"></span></div>
+      <div class="chip"><span class="lbl">남은 시간</span><span id="time-display"></span></div>
+      <div class="chip"><span class="lbl">코인</span><span id="coin-display"></span></div>
+      <div class="chip"><span class="lbl">콤보</span><span id="combo-display"></span></div>
+      <div class="chip" id="mission-display"></div>
+    </div>
+    <div class="hud-bl">
+      <div class="chip" id="weapon-display">
+        <span class="wname" id="w-name"></span>
+        <span class="wammo" id="w-ammo"></span>
+      </div>
+    </div>
+    <div class="hud-br">
+      <button class="btn yellow" id="btn-night">밤 시작</button>
+    </div>
+    <div id="crosshair"></div>
+  </div>
+
+  <!-- 상점 -->
+  <div class="overlay" id="shop-overlay">
+    <div class="panel">
+      <h2><span class="dot"></span>상점 <span style="margin-left:auto;font-size:14px;color:var(--yellow)" id="shop-coins"></span></h2>
+      <div class="tabs" id="shop-tabs"></div>
+      <div class="body" id="shop-items"></div>
+      <div class="row" style="padding:10px 12px;justify-content:flex-end">
+        <button class="btn ghost" id="shop-close">닫기 (B)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 집 관리 -->
+  <div class="overlay" id="house-overlay">
+    <div class="panel">
+      <h2><span class="dot"></span>집 관리 <span style="margin-left:auto;font-size:14px;color:var(--yellow)" id="house-coins"></span></h2>
+      <div class="tabs" id="house-tabs"></div>
+      <div class="body" id="house-content"></div>
+      <div class="row" style="padding:10px 12px;justify-content:flex-end">
+        <button class="btn ghost" id="house-close">닫기 (Tab)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 설치대 터렛 메뉴 -->
+  <div class="overlay" id="mount-overlay">
+    <div class="panel" style="width:min(420px,92vw)">
+      <h2><span class="dot"></span>터렛 설치대</h2>
+      <div class="body" id="mount-content"></div>
+      <div class="row" style="padding:10px 12px;justify-content:flex-end">
+        <button class="btn ghost" id="mount-close">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI 관리인 카드 -->
+  <div id="ai-card">
+    <span class="x" id="ai-close">✕</span>
+    <div class="head"><span class="rad">📻</span><b id="ai-title"></b></div>
+    <div class="msg" id="ai-msg"></div>
+    <div class="tip" id="ai-tip"></div>
+    <div class="msn" id="ai-mission"></div>
+  </div>
+
+  <!-- 일시정지 -->
+  <div class="screen" id="pause-menu">
+    <div class="logo" style="font-size:40px">일시정지</div>
+    <div class="btn-col">
+      <button class="btn green" id="btn-resume">계속하기 (Esc)</button>
+      <button class="btn" id="btn-save">저장</button>
+      <button class="btn ghost" id="btn-quit">메뉴로</button>
+    </div>
+  </div>
+
+  <!-- 게임 오버 -->
+  <div class="screen" id="gameover-screen">
+    <div class="logo" style="color:var(--red);text-shadow:0 4px 0 var(--line)">게임 오버</div>
+    <div class="sub" id="gameover-info"></div>
+    <div class="btn-col">
+      <button class="btn green" id="btn-retry">이어하기</button>
+      <button class="btn ghost" id="btn-gomenu">메뉴로</button>
+    </div>
+  </div>
+
+  <!-- 엔딩 -->
+  <div class="screen" id="ending-screen">
+    <div class="logo">15일 생존!</div>
+    <div class="sub">우리 집을 지켜냈어요. 이제 무한 모드로 계속해 볼까요?</div>
+    <div class="btn-col">
+      <button class="btn green" id="btn-continue-end">무한 모드 계속</button>
+      <button class="btn ghost" id="btn-endmenu">메뉴로</button>
+    </div>
+  </div>
+
+  <!-- 시작 메뉴 -->
+  <div class="screen show" id="menu-screen">
+    <div class="logo">좀비 하우스<small>MY HOME DEFENSE</small></div>
+    <div class="sub">매일 밤 몰려드는 카툰 좀비 떼로부터 내 집을 사수하세요. 낮에는 증축·터렛·무기 개조, 밤에는 1인칭 사격과 터렛 자동 방어!</div>
+    <div class="btn-col">
+      <button class="btn green" id="btn-start">새 게임</button>
+      <button class="btn yellow" id="btn-continue">이어하기</button>
+    </div>
+    <div class="sub" style="font-size:12px">PC: WASD 이동 · 마우스 조준/사격 · 1-6 무기 · R 장전 · B 상점 · Tab 집 · Esc 메뉴</div>
+    <a class="home" href="/">ShareStay+ →</a>
+  </div>
+
+  <!-- 모바일 컨트롤 -->
+  <div id="mobile-controls">
+    <div id="joystick"><div class="knob"></div></div>
+    <button class="m-btn" id="btn-fire">사격</button>
+    <button class="m-btn" id="btn-reload">장전</button>
+    <button class="m-btn" id="btn-weapon">무기</button>
+    <button class="m-btn" id="btn-use">E</button>
+    <button class="m-btn" id="btn-shop">🛒 상점</button>
+    <button class="m-btn" id="btn-house">🏠 집</button>
+    <button class="m-btn" id="btn-pause">⏸</button>
+  </div>
+
+  <!-- 세로 화면 안내 -->
+  <div id="rotate-overlay">
+    <div class="big">📱↻</div>
+    <div class="txt">가로로 돌려 주세요</div>
+  </div>
+
+  <div id="toast-container"></div>
+
+  <script src="js/core.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/maps.js"></script>
+  <script src="js/assets.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/weapons.js"></script>
+  <script src="js/zombies.js"></script>
+  <script src="js/turrets.js"></script>
+  <script src="js/house.js"></script>
+  <script src="js/economy.js"></script>
+  <script src="js/daynight.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+  <script>
+    (function(){
+      'use strict';
+      function isTouch(){
+        return window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      }
+      function apply(){
+        var b = document.body;
+        var t = isTouch();
+        b.classList.toggle('touch', t);
+        var ro = document.getElementById('rotate-overlay');
+        if (t && window.innerHeight > window.innerWidth){
+          ro.classList.add('show');
+        } else {
+          ro.classList.remove('show');
+        }
+      }
+      window.addEventListener('resize', apply);
+      window.addEventListener('orientationchange', function(){
+        setTimeout(apply, 200);
+      });
+      // 모바일 일시정지 버튼 연결 (DD가 준비되면)
+      function wirePause(){
+        var pb = document.getElementById('btn-pause');
+        if (pb && !pb._wired){
+          pb._wired = true;
+          pb.addEventListener('click', function(){
+            if (window.DD && DD.UI && DD.UI.togglePause){
+              DD.UI.togglePause();
+            }
+          });
+        }
+      }
+      if (document.readyState === 'loading'){
+        document.addEventListener('DOMContentLoaded', function(){ apply(); wirePause(); });
+      } else {
+        apply(); wirePause();
+      }
+    })();
+  </script>
+</body>
+</html>

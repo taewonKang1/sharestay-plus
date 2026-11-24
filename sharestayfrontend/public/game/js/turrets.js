@@ -1,0 +1,479 @@
+(function () {
+    'use strict';
+
+    var TURRETS = {};
+
+    var MOVE_COST = 100;
+    var MAX_LEVEL = 3;
+    var AIM_TOLERANCE = 10 * Math.PI / 180;
+    var HYBRID_SLOW_MUL = 0.5;
+    var HYBRID_SLOW_TIME = 3;
+    var SHOTGUN_PELLETS = 5;
+    var SHOTGUN_SPREAD = 20 * Math.PI / 180;
+    var SNIPER_PIERCE = 3;
+    var TESLA_CHAIN = 2;
+    var ROCKET_SPEED = 10;
+    var ROCKET_RADIUS = 1.5;
+    var ROCKET_SPLASH_DMG = 20;
+    var STICKY_SLOW_MUL = 0.5;
+    var STICKY_SLOW_TIME = 2;
+    var FREEZE_TIME = 1;
+    var IDLE_SWEEP_SPEED = 1.0;
+    var IDLE_SWEEP_RANGE = 0.6;
+
+    function degToRad(deg) {
+        return deg * Math.PI / 180;
+    }
+
+    function getTurretData(tid) {
+        return DD.Data.turrets[tid] || null;
+    }
+
+    function getMountData(mountId) {
+        return DD.Data.mounts[mountId] || null;
+    }
+
+    function getUpgradeCost(tid, level) {
+        var up = DD.Data.turretUpgrades[tid];
+        if (!up) return 0;
+        if (level === 1) return up.lv2Price;
+        if (level === 2) return up.lv3Price;
+        return 0;
+    }
+
+    function getTurretStats(t) {
+        var data = getTurretData(t.tid);
+        if (!data) return null;
+
+        var dmg = data.dmg;
+        var range = data.range;
+        var rof = data.rof;
+        var rotSpeed = data.rotSpeed;
+
+        var levelMul = 1.0;
+        for (var i = 1; i < t.level; i++) {
+            levelMul *= 1.2;
+        }
+        dmg *= levelMul;
+        range *= Math.pow(1.1, t.level - 1);
+        rof *= Math.pow(1.1, t.level - 1);
+
+        var mountData = getMountData(t.mountId);
+        if (mountData && mountData.bonus) {
+            range += (mountData.bonus.range || 0);
+            dmg *= (mountData.bonus.dmgMul || 1.0);
+            rof *= (mountData.bonus.rofMul || 1.0);
+            rotSpeed *= (mountData.bonus.rotMul || 1.0);
+        }
+
+        return {
+            dmg: dmg,
+            range: range,
+            rof: rof,
+            rotSpeed: degToRad(rotSpeed),
+            pellets: data.pellets || 1,
+            pierce: data.pierce || 0,
+            chain: data.chain || 0,
+            splash: data.splash || null,
+            effect: data.effect || null
+        };
+    }
+
+    function findTurretByMount(mountId) {
+        var arr = DD.State.turrets;
+        for (var i = 0; i < arr.length; i++) {
+            if (arr[i].mountId === mountId) {
+                return arr[i];
+            }
+        }
+        return null;
+    }
+
+    function isMountEmpty(mountId) {
+        return !findTurretByMount(mountId);
+    }
+
+    function getMountPosition(mountId) {
+        var stages = DD.Maps.stages;
+        var stage = stages[DD.State.expansion];
+        if (!stage) return null;
+
+        var mounts = stage.mounts;
+        for (var i = 0; i < mounts.length; i++) {
+            if (mounts[i].id === mountId) {
+                return { x: mounts[i].x + 0.5, y: mounts[i].y + 0.5 };
+            }
+        }
+        return null;
+    }
+
+    function isNight() {
+        return DD.State.phase === 'night';
+    }
+
+    function isPlayerDown() {
+        return DD.State.hp <= 0;
+    }
+
+    function canFire(t) {
+        if (!isNight()) return false;
+        if (isPlayerDown()) return false;
+        if (t.cooldown > 0) return false;
+        return true;
+    }
+
+    function rotateTowards(current, target, maxDelta) {
+        var diff = target - current;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+
+        if (Math.abs(diff) <= maxDelta) {
+            return target;
+        }
+        return current + (diff > 0 ? maxDelta : -maxDelta);
+    }
+
+    function hasLineOfSight(x1, y1, x2, y2) {
+        var dist = DD.Utils.dist(x1, y1, x2, y2);
+        if (dist < 0.01) return true;
+
+        var angle = DD.Utils.angleTo(x1, y1, x2, y2);
+        var ray = DD.Map.castRay(x1, y1, angle, dist);
+        return ray.dist >= dist - 0.1;
+    }
+
+    function getTarget(t) {
+        var stats = getTurretStats(t);
+        if (!stats) return null;
+
+        var zombies = DD.State.zombies;
+        var best = null;
+        var bestScore = -Infinity;
+        var data = getTurretData(t.tid);
+        var rule = data.targetRule;
+
+        for (var i = 0; i < zombies.length; i++) {
+            var z = zombies[i];
+            if (z.state === 'dying') continue;
+
+            var dist = DD.Utils.dist(t.x, t.y, z.x, z.y);
+            if (dist > stats.range) continue;
+
+            if (!hasLineOfSight(t.x, t.y, z.x, z.y)) continue;
+
+            var score = 0;
+            if (rule === 'nearest') {
+                score = -dist;
+            } else if (rule === 'strongest') {
+                score = z.hp;
+            } else if (rule === 'slowest') {
+                score = -z.speed;
+            } else if (rule === 'fastest') {
+                score = z.speed;
+            }
+
+            if (score > bestScore) {
+                bestScore = score;
+                best = z;
+            }
+        }
+
+        return best;
+    }
+
+    function applyEffectToZombie(z, effect, stats) {
+        if (!effect) return;
+
+        if (effect.freeze) {
+            DD.Zombies.applyEffect(z.id, 'freeze', effect.freeze.t || FREEZE_TIME);
+        } else if (effect.slow) {
+            DD.Zombies.applyEffect(z.id, 'slow', effect.slow.t || STICKY_SLOW_TIME);
+        }
+    }
+
+    function fire(t, target) {
+        var stats = getTurretStats(t);
+        if (!stats) return;
+
+        var angle = DD.Utils.angleTo(t.x, t.y, target.x, target.y);
+        var tid = t.tid;
+
+        DD.Bus.emit('turret:fired', { tid: tid, targetId: target.id });
+
+        if (tid === 't_minigun') {
+            var hits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0);
+            if (hits.length > 0) {
+                var firstHit = DD.State.zombies[hits[0]];
+                if (firstHit) {
+                    DD.Zombies.damage(firstHit.id, stats.dmg, 'turret');
+                    if (firstHit.hp <= 0) {
+                        t.kills++;
+                    }
+                }
+            }
+            t.cooldown = 1.0 / stats.rof;
+        } else if (tid === 't_sniper') {
+            var pierceHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, SNIPER_PIERCE);
+            for (var i = 0; i < pierceHits.length; i++) {
+                var z = DD.State.zombies[pierceHits[i]];
+                if (z) {
+                    DD.Zombies.damage(z.id, stats.dmg, 'turret');
+                    if (z.hp <= 0) {
+                        t.kills++;
+                    }
+                }
+            }
+            t.cooldown = 1.0 / stats.rof;
+        } else if (tid === 't_shotgun') {
+            for (var p = 0; p < SHOTGUN_PELLETS; p++) {
+                var spreadAngle = angle + (DD.Utils.randFloat(-1, 1) * SHOTGUN_SPREAD);
+                var pelletHits = DD.Weapons.hitScan(t.x, t.y, spreadAngle, stats.range, 0);
+                if (pelletHits.length > 0) {
+                    var pz = DD.State.zombies[pelletHits[0]];
+                    if (pz) {
+                        DD.Zombies.damage(pz.id, stats.dmg, 'turret');
+                        if (pz.hp <= 0) {
+                            t.kills++;
+                        }
+                    }
+                }
+            }
+            t.cooldown = 1.0 / stats.rof;
+        } else if (tid === 't_freeze') {
+            var freezeHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0);
+            if (freezeHits.length > 0) {
+                var fz = DD.State.zombies[freezeHits[0]];
+                if (fz) {
+                    DD.Zombies.damage(fz.id, stats.dmg, 'turret');
+                    applyEffectToZombie(fz, stats.effect, stats);
+                    if (fz.hp <= 0) {
+                        t.kills++;
+                    }
+                }
+            }
+            t.cooldown = 1.0 / stats.rof;
+        } else if (tid === 't_rocket') {
+            var dx = Math.cos(angle);
+            var dy = Math.sin(angle);
+            DD.FX.projectile({
+                id: Date.now() + Math.random(),
+                owner: 'turret',
+                kind: 'rocket',
+                x: t.x,
+                y: t.y,
+                vx: dx * ROCKET_SPEED,
+                vy: dy * ROCKET_SPEED,
+                dmg: stats.dmg,
+                radius: ROCKET_RADIUS,
+                life: stats.range / ROCKET_SPEED,
+                effect: 'none'
+            });
+            t.cooldown = 1.0 / stats.rof;
+        } else if (tid === 't_tesla') {
+            var teslaHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0);
+            if (teslaHits.length > 0) {
+                var mainZ = DD.State.zombies[teslaHits[0]];
+                if (mainZ) {
+                    DD.Zombies.damage(mainZ.id, stats.dmg, 'turret');
+                    if (mainZ.hp <= 0) {
+                        t.kills++;
+                    }
+
+                    var chainCount = 0;
+                    var zombies = DD.State.zombies;
+                    for (var c = 0; c < zombies.length && chainCount < TESLA_CHAIN; c++) {
+                        var cz = zombies[c];
+                        if (cz.id === mainZ.id || cz.state === 'dying') continue;
+                        var cDist = DD.Utils.dist(mainZ.x, mainZ.y, cz.x, cz.y);
+                        if (cDist < 3.0) {
+                            DD.Zombies.damage(cz.id, stats.dmg, 'turret');
+                            if (cz.hp <= 0) {
+                                t.kills++;
+                            }
+                            DD.FX.effect('lightning', mainZ.x, mainZ.y, {
+                                x2: cz.x,
+                                y2: cz.y,
+                                life: 0.2
+                            });
+                            chainCount++;
+                        }
+                    }
+                }
+            }
+            t.cooldown = 1.0 / stats.rof;
+        } else if (tid === 't_sticky') {
+            var stickyHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0);
+            if (stickyHits.length > 0) {
+                var sz = DD.State.zombies[stickyHits[0]];
+                if (sz) {
+                    DD.Zombies.damage(sz.id, stats.dmg, 'turret');
+                    applyEffectToZombie(sz, stats.effect, stats);
+                    if (sz.hp <= 0) {
+                        t.kills++;
+                    }
+                }
+            }
+            t.cooldown = 1.0 / stats.rof;
+        }
+    }
+
+    function updateTurret(t, dt) {
+        if (t.cooldown > 0) {
+            t.cooldown -= dt;
+        }
+
+        if (!isNight()) {
+            t.angle += IDLE_SWEEP_SPEED * dt;
+            if (t.angle > IDLE_SWEEP_RANGE) {
+                t.angle = IDLE_SWEEP_RANGE;
+            } else if (t.angle < -IDLE_SWEEP_RANGE) {
+                t.angle = -IDLE_SWEEP_RANGE;
+            }
+            return;
+        }
+
+        var target = getTarget(t);
+        if (!target) {
+            t.targetId = -1;
+            t.angle += IDLE_SWEEP_SPEED * dt;
+            if (t.angle > IDLE_SWEEP_RANGE) {
+                t.angle = IDLE_SWEEP_RANGE;
+            } else if (t.angle < -IDLE_SWEEP_RANGE) {
+                t.angle = -IDLE_SWEEP_RANGE;
+            }
+            return;
+        }
+
+        t.targetId = target.id;
+        var targetAngle = DD.Utils.angleTo(t.x, t.y, target.x, target.y);
+        var stats = getTurretStats(t);
+        var rotDelta = stats.rotSpeed * dt;
+
+        t.angle = rotateTowards(t.angle, targetAngle, rotDelta);
+
+        var diff = targetAngle - t.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+
+        if (Math.abs(diff) <= AIM_TOLERANCE && canFire(t)) {
+            fire(t, target);
+        }
+    }
+
+    function init() {
+        DD.Bus.on('night:start', function () {
+            var arr = DD.State.turrets;
+            for (var i = 0; i < arr.length; i++) {
+                arr[i].cooldown = 0;
+                arr[i].targetId = -1;
+            }
+        });
+
+        DD.Bus.on('zombie:killed', function (payload) {
+            if (payload.by === 'turret') {
+                DD.State.stats.killsTurret++;
+            }
+        });
+    }
+
+    function update(dt) {
+        var arr = DD.State.turrets;
+        for (var i = 0; i < arr.length; i++) {
+            updateTurret(arr[i], dt);
+        }
+    }
+
+    function place(tid, mountId) {
+        if (isMountEmpty(mountId) === false) {
+            return false;
+        }
+
+        var pos = getMountPosition(mountId);
+        if (!pos) {
+            return false;
+        }
+
+        var data = getTurretData(tid);
+        if (!data) {
+            return false;
+        }
+
+        var turret = {
+            mountId: mountId,
+            tid: tid,
+            level: 1,
+            x: pos.x,
+            y: pos.y,
+            angle: 0,
+            cooldown: 0,
+            targetId: -1,
+            kills: 0
+        };
+
+        DD.State.turrets.push(turret);
+        DD.Bus.emit('turret:placed', { tid: tid, mountId: mountId, level: 1 });
+        return true;
+    }
+
+    function upgrade(mountId) {
+        var t = findTurretByMount(mountId);
+        if (!t) {
+            return false;
+        }
+
+        if (t.level >= MAX_LEVEL) {
+            return false;
+        }
+
+        var cost = getUpgradeCost(t.tid, t.level);
+        if (!DD.Economy.canAfford(cost)) {
+            return false;
+        }
+
+        DD.Economy.spend(cost);
+        t.level++;
+        DD.Bus.emit('turret:upgraded', { tid: t.tid, mountId: mountId, level: t.level });
+        return true;
+    }
+
+    function move(fromMount, toMount) {
+        var fromT = findTurretByMount(fromMount);
+        if (!fromT) {
+            return false;
+        }
+
+        if (!isMountEmpty(toMount)) {
+            return false;
+        }
+
+        if (!DD.Economy.canAfford(MOVE_COST)) {
+            return false;
+        }
+
+        DD.Economy.spend(MOVE_COST);
+
+        var pos = getMountPosition(toMount);
+        if (!pos) {
+            return false;
+        }
+
+        fromT.mountId = toMount;
+        fromT.x = pos.x;
+        fromT.y = pos.y;
+        fromT.cooldown = 0;
+        fromT.targetId = -1;
+
+        return true;
+    }
+
+    TURRETS.init = init;
+    TURRETS.update = update;
+    TURRETS.place = place;
+    TURRETS.upgrade = upgrade;
+    TURRETS.move = move;
+    TURRETS.getTarget = getTarget;
+    TURRETS.fire = fire;
+
+    window.DD = window.DD || {};
+    window.DD.Turrets = TURRETS;
+})();

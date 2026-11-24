@@ -28,3 +28,6 @@
 
 /apple-touch-icon.png
   Cache-Control: public, max-age=86400
+
+/game/*
+  Cache-Control: public, max-age=300

@@ -1,0 +1,210 @@
+(function () {
+    'use strict';
+
+    var DD = window.DD = window.DD || {};
+    var S = DD.State;
+    var MAX_DT = 0.05;
+    var INIT_ORDER = [
+        'Map', 'Input', 'Audio', 'Player', 'Weapons', 'Zombies',
+        'Turrets', 'House', 'Economy', 'DayNight', 'AI', 'Render', 'UI'
+    ];
+    var UPD = {
+        menu:     ['Input', 'Render', 'UI'],
+        day:      ['Input', 'Player', 'Weapons', 'DayNight', 'Turrets', 'House', 'FX', 'Render', 'UI'],
+        night:    ['Input', 'Player', 'Weapons', 'DayNight', 'Zombies', 'Turrets', 'House', 'FX', 'Render', 'UI'],
+        shop:     ['Input', 'DayNight', 'FX', 'Render', 'UI'],
+        house:    ['Input', 'DayNight', 'FX', 'Render', 'UI'],
+        paused:   ['Input', 'Render', 'UI'],
+        gameover: ['Input', 'AI', 'Render', 'UI'],
+        ending:   ['Input', 'Render', 'UI']
+    };
+    var ZH_KEYS = [
+        'state', 'day', 'phase', 'timeLeft', 'coins', 'hp', 'maxHp',
+        'houseHp', 'houseMaxHp', 'heartHp', 'zombies', 'turrets',
+        'expansion', 'weapon', 'ammo', 'reserve', 'px', 'py', 'dir', 'fps', 'mission'
+    ];
+
+    function safeCall(mod, fn) {
+        var args = Array.prototype.slice.call(arguments, 2);
+        var m = DD[mod];
+        if (m && typeof m[fn] === 'function') {
+            return m[fn].apply(m, args);
+        }
+    }
+
+    function logOnce(err) {
+        if (typeof err === 'string') {
+            if (window.__zhErr === err) { return; }
+            window.__zhErr = err;
+        } else {
+            if (window.__zhErrObj === err) { return; }
+            window.__zhErrObj = err;
+        }
+        console.error('[ZombieHouse]', err);
+    }
+
+    function buildZh() {
+        var zh = {};
+        for (var i = 0; i < ZH_KEYS.length; i++) {
+            (function (k) {
+                Object.defineProperty(zh, k, {
+                    enumerable: true,
+                    get: function () {
+                        if (k === 'zombies') { return S.zombies ? S.zombies.length : 0; }
+                        if (k === 'turrets') { return S.turrets ? S.turrets.length : 0; }
+                        return S[k];
+                    }
+                });
+            })(ZH_KEYS[i]);
+        }
+        return zh;
+    }
+
+    function buildTest() {
+        return {
+            giveCoins: function (n) { safeCall('Economy', 'add', n); },
+            setDay: function (n) { S.day = n; },
+            skipPhase: function () {
+                if (S.phase === 'day') { safeCall('DayNight', 'startNight', false); }
+                else { safeCall('DayNight', 'endNight'); }
+            },
+            killAll: function () {
+                var zs = S.zombies || [];
+                for (var i = zs.length - 1; i >= 0; i--) {
+                    safeCall('Zombies', 'damage', zs[i].id, 99999, 'test');
+                }
+            },
+            buy: function (id) { safeCall('Economy', 'buy', id); },
+            placeTurret: function (tid, idx) {
+                var m = DD.Maps && DD.Maps.stages ? DD.Maps.stages[S.expansion] : null;
+                if (m && m.mounts && m.mounts[idx]) {
+                    safeCall('Turrets', 'place', tid, m.mounts[idx].id);
+                }
+            },
+            damageHouse: function (n) {
+                var segs = S.segments || [];
+                for (var i = 0; i < segs.length && n > 0; i++) {
+                    safeCall('House', 'damageSegment', segs[i].id, n);
+                }
+            },
+            give: function (gid) {
+                if (S.inv && S.inv.guns && S.inv.guns.indexOf(gid) === -1) {
+                    S.inv.guns.push(gid);
+                    safeCall('Economy', 'equipWeapon', gid);
+                }
+            }
+        };
+    }
+
+    function initAll() {
+        for (var i = 0; i < INIT_ORDER.length; i++) {
+            safeCall(INIT_ORDER[i], 'init');
+        }
+    }
+
+    function preload() {
+        var bar = document.getElementById('preload-bar');
+        var fill = document.getElementById('preload-fill');
+        var label = document.getElementById('preload-label');
+        function show(p) {
+            if (fill) { fill.style.width = Math.round(p * 100) + '%'; }
+            if (label) { label.textContent = Math.round(p * 100) + '%'; }
+        }
+        show(0);
+        var done = false;
+        function finish() {
+            if (done) { return; }
+            done = true;
+            if (bar) { bar.style.display = 'none'; }
+            S.state = 'menu';
+            DD.Main.start();
+        }
+        if (DD.Assets && typeof DD.Assets.preload === 'function') {
+            var r = DD.Assets.preload(function (p) { show(p); });
+            if (r && typeof r.then === 'function') {
+                r.then(finish).catch(function (e) { logOnce(e); finish(); });
+            } else {
+                finish();
+            }
+        } else {
+            finish();
+        }
+    }
+
+    function loop(ts) {
+        requestAnimationFrame(loop);
+        var now = ts || performance.now();
+        var dt = (now - DD.Main._last) / 1000;
+        DD.Main._last = now;
+        if (dt > MAX_DT) { dt = MAX_DT; }
+        if (dt < 0) { dt = 0; }
+        DD.Main._acc += dt;
+        DD.Main._frames++;
+        if (DD.Main._acc >= 1) {
+            S.fps = Math.round(DD.Main._frames / DD.Main._acc);
+            DD.Main._frames = 0;
+            DD.Main._acc = 0;
+        }
+        var list = UPD[S.state] || UPD.menu;
+        for (var i = 0; i < list.length; i++) {
+            var mod = list[i];
+            try {
+                safeCall(mod, 'update', dt);
+            } catch (e) {
+                var msg = mod + ': ' + (e && e.message ? e.message : String(e));
+                if (e && e.stack) {
+                    var lines = e.stack.split('\n');
+                    msg += ' @ ' + (lines[1] ? lines[1].trim() : lines[0].trim());
+                }
+                logOnce(msg);
+            }
+        }
+        try {
+            safeCall('Render', 'draw');
+        } catch (e) {
+            var msg = 'Render.draw: ' + (e && e.message ? e.message : String(e));
+            if (e && e.stack) {
+                var lines = e.stack.split('\n');
+                msg += ' @ ' + (lines[1] ? lines[1].trim() : lines[0].trim());
+            }
+            logOnce(msg);
+        }
+    }
+
+    function onVis() {
+        if (document.hidden) {
+            if (S.state === 'day' || S.state === 'night') {
+                if (S.state !== 'paused') {
+                    safeCall('UI', 'togglePause');
+                }
+            }
+        }
+    }
+
+    DD.Main = {
+        _last: 0,
+        _acc: 0,
+        _frames: 0,
+        init: function () {
+            initAll();
+            document.addEventListener('visibilitychange', onVis);
+            preload();
+        },
+        start: function () {
+            if (DD.Main._running) { return; }
+            DD.Main._running = true;
+            DD.Main._last = performance.now();
+            requestAnimationFrame(loop);
+        },
+        loop: loop
+    };
+
+    window.__zh = buildZh();
+    if (/[?&]test=1/.test(location.search)) {
+        window.__zh.test = buildTest();
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        DD.Main.init();
+    });
+})();
