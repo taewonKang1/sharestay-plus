@@ -607,8 +607,14 @@
     return Math.atan2(best.y - DD.State.py, best.x - DD.State.px);
   }
 
+  var invulnUntil = 0; // 부활 직후 잠깐 무적(ms, performance.now 기준)
+  function nowMs() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+
   function takeDamage(dmg, src) {
     if (dead || DD.State.hp <= 0) {
+      return;
+    }
+    if (nowMs() < invulnUntil) {
       return;
     }
     if (!(dmg > 0)) {
@@ -651,6 +657,49 @@
     DD.Bus.emit('player:down', {});
   }
 
+  // 살아 있는 좀비까지의 가장 짧은 거리(보스는 3칸 더 가깝게 친다)
+  function nearestZombieDist(x, y) {
+    var zs = DD.State.zombies || [], best = Infinity;
+    for (var i = 0; i < zs.length; i++) {
+      var z = zs[i];
+      if (!z || z.state === 'dying' || z.state === 'dead' || !(z.hp > 0)) continue;
+      var d = dist(x, y, z.x, z.y);
+      if (z.boss || (z.type && String(z.type).indexOf('boss') !== -1)) d -= 3;
+      if (d < best) best = d;
+    }
+    return best;
+  }
+  function safeReviveSpot(stage) {
+    var start = stage.playerStart;
+    var sx = start[0] + 0.5, sy = start[1] + 0.5;
+    if (nearestZombieDist(sx, sy) >= 7) return null; // 원래 자리가 안전하면 그대로
+    var grid = stage.grid, cands = [];
+    for (var y = 0; y < grid.length; y++) {
+      for (var x = 0; x < grid[y].length; x++) {
+        var ch = grid[y][x];
+        if (ch === 'i' || ch === 'P') cands.push({ x: x + 0.5, y: y + 0.5 });
+      }
+    }
+    var segs = stage.segments || [];
+    for (var i = 0; i < segs.length; i++) {
+      if (segs[i].type !== 'door') continue;
+      var cs = segs[i].cells || [];
+      for (var j = 0; j < cs.length; j++) {
+        var o = null;
+        try { o = findDoorOutside(cs[j][0] + 0.5, cs[j][1] + 0.5); } catch (e) { o = null; }
+        if (o) cands.push({ x: o.x, y: o.y });
+      }
+    }
+    var best = null, bestD = -1;
+    for (var k = 0; k < cands.length; k++) {
+      var c = cands[k];
+      if (blockedAt(c.x, c.y)) continue;
+      var d = nearestZombieDist(c.x, c.y);
+      if (d > bestD) { bestD = d; best = c; }
+    }
+    return best;
+  }
+
   // 쓰러졌을 때만 부활(알림·소리). 쓰러지지 않았으면 체력만 채움.
   function revive() {
     var wasDead = dead || DD.State.hp <= 0;
@@ -666,6 +715,12 @@
     DD.State.px = start[0] + 0.5;
     DD.State.py = start[1] + 0.5;
     DD.State.dir = start[2];
+    // 밤: 좀비(특히 보스)가 부활 지점 근처에 있으면 집 안·문 앞 중 좀비에서 가장 먼 곳에서 일어난다
+    if (DD.State.phase === 'night') {
+      var safe = safeReviveSpot(stage);
+      if (safe) { DD.State.px = safe.x; DD.State.py = safe.y; }
+      invulnUntil = nowMs() + 2500;
+    }
     unstick();
     // 밤에 부활하면 집 안(안전)에서 가장 가까운 문을 바라보게
     if (DD.State.phase === 'night') {

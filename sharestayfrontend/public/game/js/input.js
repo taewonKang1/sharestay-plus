@@ -641,7 +641,7 @@
             }
             return;
         }
-        if (isDay()) {
+        if (isDay() || isHouse()) { // 집 관리에서 B → 바로 상점으로
             if (DD.UI && typeof DD.UI.openShop === 'function') {
                 DD.UI.openShop();
             }
@@ -655,7 +655,7 @@
             }
             return;
         }
-        if (isDay()) {
+        if (isDay() || isShop()) { // 상점에서 Tab → 바로 집 관리로
             if (DD.UI && typeof DD.UI.openHouse === 'function') {
                 DD.UI.openHouse();
             }

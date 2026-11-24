@@ -302,14 +302,14 @@
       icon: 'icon_mount'
     },
     m_window: {
-      name: '창가 (좌/우)', slots: 2,
+      name: '창가', slots: 2,
       bonus: { range: 0, dmgMul: 0, rofMul: 0, rotMul: 0.20 },
       price: 300,
       desc: '회전 속도 +20%, 300코인',
       icon: 'icon_mount'
     },
     m_yard: {
-      name: '마당 (전면)', slots: 2,
+      name: '앞마당', slots: 2,
       bonus: { range: 1, dmgMul: 0, rofMul: 0.10, rotMul: 0 },
       price: 400,
       desc: '사거리 +1, 연사력 +10%, 400코인',
@@ -333,13 +333,13 @@
 
   var expansions = {
     x0: {
-      name: '시작', slots: 2, segments: 8, heartHp: 1500, price: 0,
-      desc: '기본 1층. 슬롯 2, 구간 8, 금고 1500',
+      name: '시작', slots: 3, segments: 8, heartHp: 1500, price: 0,
+      desc: '기본 1층. 슬롯 3, 구간 8, 금고 1500',
       icon: 'icon_expand'
     },
     x1: {
-      name: '1층 확장', slots: 4, segments: 12, heartHp: 1800, price: 800,
-      desc: '마당 확장, 창가 2개 추가. 800코인',
+      name: '1층 확장', slots: 5, segments: 12, heartHp: 1800, price: 800,
+      desc: '서쪽 창가·앞마당 설치대 2곳 추가. 800코인',
       icon: 'icon_expand'
     },
     x2: {
@@ -465,7 +465,7 @@
     },
     mix: function (day) {
       if (day <= 1) { return { z_slow: 1 }; }
-      if (day <= 2) { return { z_slow: 0.85, z_runner: 0.15 }; }
+      if (day <= 2) { return { z_slow: 0.75, z_runner: 0.25 }; }
       if (day <= 4) { return { z_slow: 0.7, z_runner: 0.2, z_splatter: 0.1 }; }
       if (day <= 6) { return { z_slow: 0.55, z_runner: 0.2, z_splatter: 0.1, z_tank: 0.08, z_remote: 0.07 }; }
       if (day <= 9) { return { z_slow: 0.45, z_runner: 0.2, z_splatter: 0.1, z_tank: 0.1, z_remote: 0.1, z_sparkle: 0.05 }; }
@@ -513,11 +513,11 @@
     1: ['g_pistol', 'a_pistol', 't_minigun'],
     2: ['g_smg', 'a_rifle'],
     3: ['g_shotgun', 'a_shotgun', 't_shotgun'],
-    4: ['g_assault', 'm_ext_mag', 't_sticky'],
+    4: ['g_assault', 'm_ext_mag', 't_sticky', 'x1'],
     5: ['g_sniper', 'a_sniper', 't_freeze'],
     6: ['g_rocket', 'a_rocket', 't_rocket'],
     7: ['t_tesla', 't_sniper'],
-    8: ['x1', 'tr_sticky', 'tr_electric', 'tr_popcorn'],
+    8: ['tr_sticky', 'tr_electric', 'tr_popcorn'],
     10: ['x2', 'a_sticky', 'a_freeze', 'a_piercing'],
     12: ['x3', 'm_adv_mag'],
     15: ['x4', 'r_titanium']

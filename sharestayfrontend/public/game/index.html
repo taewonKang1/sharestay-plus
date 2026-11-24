@@ -34,7 +34,7 @@
   .btn.yellow{background:var(--yellow);color:#3a2a00;border-color:#8a6a00;box-shadow:0 4px 0 #8a6a00;}
   .btn.red{background:var(--red);color:#2a0000;border-color:#8a1a1a;box-shadow:0 4px 0 #8a1a1a;}
   .btn.ghost{background:rgba(20,26,46,.7);}
-  .btn:disabled{cursor:not-allowed;filter:grayscale(.6) brightness(.75);}
+  .btn:disabled,.btn.dis{cursor:not-allowed;filter:grayscale(.6) brightness(.75);}
   .bar{position:relative;height:18px;background:#0c1020;border:2px solid var(--line);border-radius:9px;overflow:hidden;}
   .bar>i{position:absolute;left:0;top:0;bottom:0;width:100%;background:var(--green);transition:width .2s;}
   .bar.hp>i{background:linear-gradient(90deg,#ff4d4d,#ff9a5d);}
@@ -298,6 +298,8 @@
   body.touch #coach{padding:7px 34px 7px 11px;}
   body.touch #ai-card{padding:7px 34px 7px 10px;} body.touch #ai-card .msg{font-size:12px;}
   body.touch #toast-container{bottom:auto;top:calc(56% + 0px);max-width:52vw;}
+  /* 휴대폰에서 아침 보고 카드가 떠 있으면 토스트는 카드 아래(총 정보 위)로 — 미션 줄을 가리지 않게 */
+  body.touch.ai-on #toast-container{top:auto;bottom:calc(60px + var(--safe-b, 0px));}
   body.touch .toast{font-size:12.5px;padding:5px 11px;}
   body.touch .home{left:auto;right:12px;top:10px;bottom:auto;}
   body.touch .edge .ar{width:46px;height:46px;margin:-23px 0 0 -23px;}

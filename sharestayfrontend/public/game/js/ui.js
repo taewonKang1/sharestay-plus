@@ -235,7 +235,7 @@
       var rec = recommendItem();
       var how = touch ? '위의 🛒 상점' : '🛒 상점(B)';
       var sub = rec
-        ? how + ' → 터렛 탭에서 「' + rec.name + '」(' + fmt(rec.price) + '코인)를 사면 집에 자동 설치돼요. 준비가 끝나면 「🌙 밤 시작」!'
+        ? how + ' → 터렛 탭에서 「' + rec.name + '」(' + fmt(rec.price) + '코인)' + DD.josa(rec.name, '을/를').slice(rec.name.length) + ' 사면 집에 자동 설치돼요. 준비가 끝나면 「🌙 밤 시작」!'
         : how + '에서 터렛·무기를 사고, ' + (touch ? '🏠 집' : '🏠 집 관리(Tab)') + '에서 벽을 강화하세요. 준비가 끝나면 「🌙 밤 시작」!';
       if (touch) sub += ' 왼쪽 아래 원으로 이동, 오른쪽 화면을 끌어 둘러봐요.';
       coach('day1', '☀ 낮은 준비 시간 (' + Math.round(State.timeLeft || 90) + '초)', sub, 14000);
@@ -269,12 +269,14 @@
     var m = card.mission;
     $('ai-mission').textContent = (m && m.label && m.type !== 'none') ? '🎯 오늘 밤 미션: ' + m.label + (m.reward ? ' (+' + fmt(m.reward) + '코인)' : '') : '';
     c.classList.add('on');
+    document.body.classList.add('ai-on');
     clearTimeout(aiTimer);
     aiTimer = setTimeout(hideAI, 12000);
   }
   function hideAI() {
     var c = $('ai-card');
     if (c) c.classList.remove('on');
+    document.body.classList.remove('ai-on');
     clearTimeout(aiTimer);
   }
 
@@ -805,6 +807,11 @@
     var act = mk('div', 'act');
     if (it.owned && !it.consumable) act.appendChild(actBtn('✔ 보유', 'ghost', 'none', it.id, null, true));
     else if (it.locked) act.appendChild(actBtn('🔒 잠김', 'ghost', 'none', it.id, null, true));
+    else if (it.tab === 'turrets' && it.full) {
+      var fb = actBtn('설치대 가득', 'ghost dis', 'full', it.id, null, false);
+      fb.setAttribute('aria-disabled', 'true');
+      act.appendChild(fb);
+    }
     else act.appendChild(actBtn(it.tab === 'turrets' ? '사서 설치' : '구매', it.canBuy ? 'green' : 'ghost', 'buy', it.id, null, !it.canBuy));
     card.appendChild(act);
     return card;
@@ -829,6 +836,7 @@
     }
   }
   function openShop() {
+    if (State.state === 'house' && openPanel) { closeAllPanels(true); State.state = 'day'; }
     if (State.state !== 'day') {
       if (State.state === 'night') showToast('🌙 상점은 낮에만 열려요', 1800, 'bad');
       return;
@@ -1031,7 +1039,9 @@
     var td = here ? ((D().turrets || {})[here.tid] || {}) : null;
     card.appendChild(iconBox(here ? (td.icon || 'turret_' + here.tid) : 'icon_mount', here ? here.tid : 't_'));
     var tx = mk('div', 'tx');
-    tx.appendChild(mk('div', 'nm', (md.name || '설치대') + (here ? ' — ' + (td.name || here.tid) + ' Lv.' + here.level : ' — 비어 있음')));
+    var mdir = '';
+    try { mdir = DD.Economy && DD.Economy.mountDir ? DD.Economy.mountDir(mount) : ''; } catch (e) { mdir = ''; }
+    tx.appendChild(mk('div', 'nm', mdir + (md.name || '설치대') + (here ? ' — ' + (td.name || here.tid) + ' Lv.' + here.level : ' — 비어 있음')));
     var b = md.bonus || {}, bs = [];
     if (b.range) bs.push('사거리 +' + b.range);
     if (b.dmgMul) bs.push('피해 +' + Math.round(b.dmgMul * 100) + '%');
@@ -1042,11 +1052,30 @@
     if (here) {
       var up = (D().turretUpgrades || {})[here.tid] || {};
       var cost = here.level === 1 ? up.lv2Price : here.level === 2 ? up.lv3Price : 0;
+      var night = State.phase === 'night';
       if (here.level >= 3 || !cost) a.appendChild(actBtn('최대 레벨', 'ghost', 'none', mount.id, null, true));
       else {
         tx.appendChild(mk('div', 'pr', 'Lv.' + (here.level + 1) + ' 업그레이드 🪙 ' + fmt(cost)));
-        a.appendChild(actBtn('업그레이드', State.coins >= cost && State.state !== 'night' ? 'green' : 'ghost', 'upgrade', mount.id, null, State.coins < cost || State.phase === 'night'));
+        a.appendChild(actBtn('업그레이드', State.coins >= cost && !night ? 'green' : 'ghost', 'upgrade', mount.id, null, State.coins < cost || night));
       }
+      var refund = 0;
+      try { refund = DD.Economy && DD.Economy.refundOf ? DD.Economy.refundOf(mount.id) : 0; } catch (e) { refund = 0; }
+      var sb = actBtn('팔기 +' + fmt(refund), 'ghost sell', 'sell', mount.id, null, night);
+      sb.title = '산 값·업그레이드 값의 50%를 돌려받아요';
+      a.appendChild(sb);
+      // 다른 터렛으로 교체 (기존 터렛 50% 환불, 차액만 낸다)
+      var TT = D().turrets || {}, rrow = mk('div', 'tbtns'), rany = false;
+      var rids = Object.keys(TT).sort(function (x, y) { return TT[x].price - TT[y].price; });
+      for (var r = 0; r < rids.length; r++) {
+        var rt = TT[rids[r]];
+        if (rids[r] === here.tid || (rt.unlockDay || 1) > State.day) continue;
+        var net = (rt.price || 0) - refund;
+        var rok = !night && (net <= 0 || State.coins >= net);
+        if (!rany) rrow.appendChild(mk('div', 'why', '↔ 교체 (지금 터렛은 50% 환불, 차액만):'));
+        rany = true;
+        rrow.appendChild(actBtn(rt.name + ' ' + (net >= 0 ? '🪙' + fmt(net) : '+' + fmt(-net)), rok ? 'yellow' : 'ghost', 'replace', rids[r], mount.id, !rok));
+      }
+      if (rany) tx.appendChild(rrow);
       card.appendChild(tx); card.appendChild(a);
       return card;
     }
@@ -1084,6 +1113,15 @@
         ok = r.ok; msg = r.ok ? '✅ ' + r.msg : '⚠ ' + r.reason;
         invVer++;
         if (ok) id = arg;
+      } else if (act === 'sell') {
+        var rs = E.sellTurret ? E.sellTurret(id) : { ok: false, reason: '팔 수 없어요' };
+        ok = rs.ok; msg = rs.ok ? '💸 ' + rs.msg : '⚠ ' + rs.reason;
+        invVer++;
+      } else if (act === 'replace') {
+        var rr = E.replaceTurret ? E.replaceTurret(arg, id) : { ok: false, reason: '바꿀 수 없어요' };
+        ok = rr.ok; msg = rr.ok ? '✅ ' + rr.msg : '⚠ ' + rr.reason;
+        invVer++;
+        if (ok) id = arg;
       } else if (act === 'buyHouse') {
         var r2 = E.buy ? E.buy(id) : { ok: false };
         ok = r2 && r2.ok;
@@ -1099,6 +1137,7 @@
     if (openPanel === 'mount') { renderMount(); flashCard($('mount-content'), id); }
   }
   function openHouse() {
+    if (State.state === 'shop' && openPanel) { closeAllPanels(true); State.state = 'day'; }
     if (State.state !== 'day') {
       if (State.state === 'night') showToast('🌙 집 관리는 낮에만 돼요', 1800, 'bad');
       return;
@@ -1259,10 +1298,17 @@
       closeOverlay();
     }
   }
+  // 포인터 잠금이 0.5초 넘게 유지되다가 풀렸을 때만(사용자가 Esc 등으로 푼 것) 일시정지.
+  // 잠금이 거부되거나 곧바로 풀리면(브라우저·환경 문제) 멈추지 않고 '드래그로 보기'로 계속한다.
+  var lockedAt = 0;
   function onPointerLockChange() {
     if (isTouch()) return;
     var locked = !!document.pointerLockElement;
-    if (!locked && (State.state === 'day' || State.state === 'night') && !overlayOpen()) {
+    if (locked) { lockedAt = now(); return; }
+    var held = lockedAt ? now() - lockedAt : 0;
+    lockedAt = 0;
+    if (held < 500) return;
+    if ((State.state === 'day' || State.state === 'night') && !overlayOpen()) {
       togglePause();
       autoPausedAt = now();
     }
@@ -1277,7 +1323,7 @@
     var s = State.stats || {};
     var acc = s.shots > 0 ? Math.round(s.hits / s.shots * 100) + '%' : '-';
     box.appendChild(statBox('버틴 날', Math.min(State.day, extra ? 15 : State.day) + '일차'));
-    box.appendChild(statBox(State.totalKills ? '이번 판 처치' : '오늘 밤 처치', fmt(State.totalKills || State.kills || 0)));
+    box.appendChild(statBox('이번 판 처치', fmt(Math.max(State.totalKills || 0, State.kills || 0))));
     box.appendChild(statBox('최고 콤보', fmt(Math.max(s.bestCombo || 0, s.bestComboAll || 0))));
     box.appendChild(statBox('명중률', acc));
     if (Array.isArray(extra)) box.appendChild(statBox(extra[0], extra[1]));
@@ -1402,7 +1448,15 @@
 
     buildTabs('shop-tabs', SHOP_TABS, shopTab, pickShopTab);
     buildTabs('house-tabs', HOUSE_TABS, houseTab, pickHouseTab);
-    delegate($('shop-items'), function (b, act, id) { if (act === 'buy') doBuy(id); });
+    delegate($('shop-items'), function (b, act, id) {
+      if (act === 'buy') doBuy(id);
+      else if (act === 'full') {
+        var fm = '설치대가 가득 찼어요 — 🏠 집 관리 › 🎯 터렛 배치에서 교체·판매(50% 환불)할 수 있어요';
+        setFoot('⚠ ' + fm, 'bad');
+        showToast('🎯 ' + fm, 2600, 'bad');
+        try { if (DD.Audio && DD.Audio.play) DD.Audio.play('deny'); } catch (e) { }
+      }
+    });
     delegate($('house-content'), houseAction);
     delegate($('mount-content'), houseAction);
 
@@ -1470,7 +1524,10 @@
       v.classList.add('on');
       setTimeout(function () { v.classList.remove('on'); }, 160);
     });
-    Bus.on('player:down', function () { showBanner('💀 쓰러졌어요! 아침까지 터렛이 지켜요', 'danger', 3000); });
+    Bus.on('player:down', function () {
+      var nt = (State.turrets || []).length;
+      showBanner('💀 쓰러졌어요! 8초 뒤 안전한 곳에서 다시 일어나요' + (nt ? ' · 그동안 터렛 ' + nt + '대가 지켜요' : ''), 'danger', 3000);
+    });
     Bus.on('player:revive', function () {
       if (State.state === 'day' || State.state === 'night') showToast('💚 다시 일어났어요', 2000);
     });
@@ -1488,6 +1545,7 @@
     Bus.on('inventory:changed', function () { invVer++; });
     Bus.on('expansion:done', function () { invVer++; mmBaseKey = ''; });
     Bus.on('turret:placed', function () { invVer++; });
+    Bus.on('turret:removed', function () { invVer++; });
     Bus.on('turret:upgraded', function () { invVer++; });
     Bus.on('coins:changed', function (p) {
       if (!p || !(p.amount > 0) || State.state !== 'night') return;

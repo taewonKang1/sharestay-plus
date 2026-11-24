@@ -161,6 +161,28 @@
   // ---------------------------------------------------------------------------
   // 3. 유틸리티 (DD.Utils)
   // ---------------------------------------------------------------------------
+  // 한국어 조사: 마지막 글자 받침에 따라 고른다. josa('권총', '으로/로') → '권총으로'
+  // pair: '을/를', '이/가', '은/는', '과/와', '으로/로' (받침 있을 때/없을 때). ㄹ받침 + 으로/로 → 로
+  function josa(word, pair) {
+    word = String(word == null ? '' : word);
+    var p = String(pair || '을/를').split('/'), withB = p[0], noB = p[1] || p[0];
+    var t = word.replace(/[\s)」』"'\]]+$/, '');
+    var code = t.length ? t.charCodeAt(t.length - 1) : 0;
+    var hasB, rieul = false;
+    if (code >= 0xAC00 && code <= 0xD7A3) {
+      var jong = (code - 0xAC00) % 28;
+      hasB = jong !== 0; rieul = jong === 8;
+    } else if (/[0-9]$/.test(t)) {
+      hasB = '013678'.indexOf(t.charAt(t.length - 1)) !== -1; rieul = /[178]$/.test(t);
+    } else {
+      hasB = /[lmnLMN]$/.test(t); rieul = /[lL]$/.test(t);
+    }
+    var pick = hasB ? withB : noB;
+    if (withB === '으로' && rieul) pick = '로';
+    return word + pick;
+  }
+  DD.josa = josa;
+
   DD.Utils = {
     clamp: function (val, min, max) {
       if (val < min) return min;
@@ -267,7 +289,8 @@
       decor: s.decor.map(function (d) {
         return { id: d.id, did: d.did, x: d.x, y: d.y };
       }),
-      mission: s.mission
+      mission: s.mission,
+      totalKills: s.totalKills || 0
     };
   }
 
@@ -300,6 +323,7 @@
     if (Array.isArray(p.traps)) s.traps = p.traps.slice(0);
     if (Array.isArray(p.decor)) s.decor = p.decor.slice(0);
     if (p.mission) s.mission = p.mission;
+    if (typeof p.totalKills === 'number') s.totalKills = p.totalKills;
   }
 
   DD.Save = {

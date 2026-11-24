@@ -117,6 +117,36 @@
         return { w: w2, h: h2, d: o };
     }
 
+    // 가까이서 크게 확대될 때 쓰는 쌍선형 샘플(굵은 픽셀 모자이크 방지). wrapX: 가로 반복 텍스처
+    function bilerp(d, w, h, fu, fv, wrapX) {
+        var x0, x1;
+        if (wrapX) { fu = fu % w; if (fu < 0) fu += w; x0 = fu | 0; x1 = (x0 + 1) % w; }
+        else { if (fu < 0) fu = 0; else if (fu > w - 1) fu = w - 1; x0 = fu | 0; x1 = x0 + 1 < w ? x0 + 1 : x0; }
+        if (fv < 0) fv = 0; else if (fv > h - 1) fv = h - 1;
+        var y0 = fv | 0, y1 = y0 + 1 < h ? y0 + 1 : y0;
+        var ax = fu - x0, ay = fv - y0, bx = 1 - ax, by = 1 - ay;
+        var c00 = d[y0 * w + x0], c10 = d[y0 * w + x1], c01 = d[y1 * w + x0], c11 = d[y1 * w + x1];
+        var w00 = bx * by, w10 = ax * by, w01 = bx * ay, w11 = ax * ay;
+        // 알파 가중(투명 텍셀의 검은 색이 번지지 않게)
+        var a00 = (c00 >>> 24) * w00, a10 = (c10 >>> 24) * w10, a01 = (c01 >>> 24) * w01, a11 = (c11 >>> 24) * w11;
+        var sa = a00 + a10 + a01 + a11;
+        if (sa < 0.5) return 0;
+        var r = ((c00 & 255) * a00 + (c10 & 255) * a10 + (c01 & 255) * a01 + (c11 & 255) * a11) / sa;
+        var g = (((c00 >>> 8) & 255) * a00 + ((c10 >>> 8) & 255) * a10 + ((c01 >>> 8) & 255) * a01 + ((c11 >>> 8) & 255) * a11) / sa;
+        var b = (((c00 >>> 16) & 255) * a00 + ((c10 >>> 16) & 255) * a10 + ((c01 >>> 16) & 255) * a01 + ((c11 >>> 16) & 255) * a11) / sa;
+        return ((((sa + 0.5) | 0) << 24) | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0)) >>> 0;
+    }
+
+    // 불투명 텍스처용(벽·지붕) 빠른 쌍선형: 가로 좌표는 열마다 한 번만 계산해 넘긴다
+    function bilerpO(d, rowA, rowB, x0, x1, ax, ay) {
+        var c00 = d[rowA + x0], c10 = d[rowA + x1], c01 = d[rowB + x0], c11 = d[rowB + x1];
+        var bx = 1 - ax, by = 1 - ay;
+        var r = ((c00 & 255) * bx + (c10 & 255) * ax) * by + ((c01 & 255) * bx + (c11 & 255) * ax) * ay;
+        var g = (((c00 >>> 8) & 255) * bx + ((c10 >>> 8) & 255) * ax) * by + (((c01 >>> 8) & 255) * bx + ((c11 >>> 8) & 255) * ax) * ay;
+        var b = (((c00 >>> 16) & 255) * bx + ((c10 >>> 16) & 255) * ax) * by + (((c01 >>> 16) & 255) * bx + ((c11 >>> 16) & 255) * ax) * ay;
+        return (0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0)) >>> 0;
+    }
+
     function buildMips(d, w, h, minSize) {
         var lv = [{ w: w, h: h, d: d }];
         minSize = minSize || 8;
@@ -214,8 +244,9 @@
     // 절차 텍스처 (울타리, 창문, 지붕 띠, 바리케이드, 금, 천장, 잔해)
     // ------------------------------------------------------------------
     function texFence() {
-        return procTex('fence', 128, 128, function (g, w, h) {
+        return procTex('fence', 256, 256, function (g, w, h) {
             g.clearRect(0, 0, w, h);
+            g.scale(w / 128, h / 128); w = 128; h = 128;
             // 가로대 2개
             function rail(y) {
                 g.fillStyle = '#2b2f36'; g.fillRect(0, y - 1, w, 10);
@@ -239,8 +270,9 @@
     }
 
     function texWindow() {
-        return procTex('window', 128, 128, function (g, w, h) {
+        return procTex('window', 256, 256, function (g, w, h) {
             g.clearRect(0, 0, w, h);
+            g.scale(w / 128, h / 128); w = 128; h = 128;
             var wood = DD.Assets.get('tex_wood');
             // 액자틀
             g.save();
@@ -315,7 +347,7 @@
             var n = lvl === 1 ? 3 : (lvl === 2 ? 4 : 6);
             for (var k = 0; k < n; k++) {
                 var x = 20 + rnd() * 88, y = 10 + rnd() * 100;
-                g.lineWidth = lvl === 3 ? 2.2 : 1.4;
+                g.lineWidth = lvl === 3 ? 1.6 : 1.1;
                 g.beginPath(); g.moveTo(x, y);
                 var a = rnd() * TAU;
                 for (var s = 0; s < 7; s++) {
@@ -1053,6 +1085,13 @@
             var tx = Math.min(tw - 1, (u * tw) | 0);
             var R = roof.lv[Math.min(lvl, roof.lv.length - 1)], rd = R.d, rw = R.w, rh = R.h;
             var rtx = Math.min(rw - 1, (u * rw * 2) | 0) & (rw - 1);
+            var smooth = lvl === 0 && tpp < 0.6;           // 텍셀 하나가 화면 1.7픽셀 이상 → 쌍선형
+            var smR = smooth && rh / sc < 0.6;
+            var fuT = u * tw - 0.5, fuR = u * rw * 2 - 0.5;
+            if (fuT < 0) fuT = 0; else if (fuT > tw - 1) fuT = tw - 1;
+            var bx0 = fuT | 0, bx1 = bx0 + 1 < tw ? bx0 + 1 : bx0, bax = fuT - bx0;
+            fuR = fuR % rw; if (fuR < 0) fuR += rw;
+            var rx0 = fuR | 0, rx1 = (rx0 + 1) % rw, rax = fuR - rx0;
 
             var di = Math.min(LUTN - 1, (perp * 16) | 0) * 6;
             var Lt = indoorFace ? LI : LO;
@@ -1079,19 +1118,27 @@
                 var v;
                 if (z > 1.0) {
                     var vb = (hgt - z) / (hgt - 1);
-                    c = rd[(Math.min(rh - 1, (vb * rh) | 0)) * rw + rtx];
+                    if (smR) {
+                        var fvr = vb * rh - 0.5; if (fvr < 0) fvr = 0; else if (fvr > rh - 1) fvr = rh - 1;
+                        var ry0 = fvr | 0, ry1 = ry0 + 1 < rh ? ry0 + 1 : ry0;
+                        c = bilerpO(rd, ry0 * rw, ry1 * rw, rx0, rx1, rax, fvr - ry0);
+                    } else c = rd[(Math.min(rh - 1, (vb * rh) | 0)) * rw + rtx];
                 } else {
                     v = 1 - z;
                     if (v < 0) v = 0;
-                    var ty = Math.min(th - 1, (v * th) | 0);
-                    c = td[ty * tw + tx];
+                    if (smooth) {
+                        var fvt = v * th - 0.5; if (fvt < 0) fvt = 0; else if (fvt > th - 1) fvt = th - 1;
+                        var ty0 = fvt | 0, ty1 = ty0 + 1 < th ? ty0 + 1 : ty0;
+                        c = bilerpO(td, ty0 * tw, ty1 * tw, bx0, bx1, bax, fvt - ty0);
+                    }
+                    else c = td[Math.min(th - 1, (v * th) | 0) * tw + tx];
                     if (B) {
                         var bc = B.d[Math.min(B.h - 1, (v * B.h) | 0) * B.w + Math.min(B.w - 1, (u * B.w) | 0)];
                         if ((bc >>> 24) > 120) c = bc;
                     }
                     if (cm) {
                         var ca = cm[((((v * 128) | 0) + cvo) & 127) << 7 | cu];
-                        if (ca) { var kf = 1 - ca / 255 * 0.7; c = (((c & 255) * kf) | 0) | ((((c >>> 8) & 255) * kf) << 8) | ((((c >>> 16) & 255) * kf) << 16); }
+                        if (ca) { var kf = 1 - ca / 255 * 0.45; c = (((c & 255) * kf) | 0) | ((((c >>> 8) & 255) * kf) << 8) | ((((c >>> 16) & 255) * kf) << 16); }
                     }
                     if (z < 0.14) ao = 0.62 + z * 2.7;
                     else if (indoorFace && z > 0.92) ao = 0.85 + (1 - z) * 1.8;
@@ -1254,6 +1301,8 @@
                 var tx = Math.min(tw - 1, (u * tw) | 0);
                 var R = roof.lv[Math.min(lvl, roof.lv.length - 1)];
                 var rtx = Math.min(R.w - 1, (u * R.w * 2) | 0) & (R.w - 1);
+                var smooth = lvl === 0 && tpp < 0.6, smR = smooth && R.h / sc < 0.6;
+                var fuT = u * tw - 0.5, fuR = u * R.w * 2 - 0.5;
                 var di = Math.min(LUTN - 1, (perp * 16) | 0) * 6;
                 var Lt = indoorFace ? LI : LO;
                 var sh = laySide[i] === 1 ? 0.86 : 1;
@@ -1277,10 +1326,10 @@
                     var c, a;
                     if (z > 1.0) {
                         var vb = (hgt - z) / (hgt - 1);
-                        c = R.d[Math.min(R.h - 1, (vb * R.h) | 0) * R.w + rtx]; a = 255;
+                        c = smR ? bilerp(R.d, R.w, R.h, fuR, vb * R.h - 0.5, true) : R.d[Math.min(R.h - 1, (vb * R.h) | 0) * R.w + rtx]; a = 255;
                     } else {
                         var v = 1 - z; if (v < 0) v = 0;
-                        c = td[Math.min(th - 1, (v * th) | 0) * tw + tx];
+                        c = smooth ? bilerp(td, tw, th, fuT, v * th - 0.5, false) : td[Math.min(th - 1, (v * th) | 0) * tw + tx];
                         a = c >>> 24;
                         if (B) {
                             var bc = B.d[Math.min(B.h - 1, (v * B.h) | 0) * B.w + Math.min(B.w - 1, (u * B.w) | 0)];
@@ -1290,7 +1339,7 @@
                             var ca = cm[((((v * 128) | 0) + cvo) & 127) << 7 | cu];
                             if (ca) {
                                 if (a < 200) { c = 0xffe8eef4; a = Math.max(a, ca); } // 유리 금 = 흰 선
-                                else { var kf = 1 - ca / 255 * 0.85; c = (((c & 255) * kf) | 0) | ((((c >>> 8) & 255) * kf) << 8) | ((((c >>> 16) & 255) * kf) << 16); }
+                                else { var kf = 1 - ca / 255 * 0.5; c = (((c & 255) * kf) | 0) | ((((c >>> 8) & 255) * kf) << 8) | ((((c >>> 16) & 255) * kf) << 16); }
                             }
                         }
                     }
@@ -1506,7 +1555,9 @@
                 case 'heart':
                     var hh = heartXY();
                     var hf = heartFlash > 0 ? heartFlash / 0.15 : 0;
-                    drawWorldSprite(getSpr('icon_heart'), hh[0], hh[1], 0, 0.5, { flash: hf * 0.7, fr: 255, fg: 80, fb: 80, minL: 0.4 });
+                    var hr = drawWorldSprite(getSpr('icon_heart'), hh[0], hh[1], 0, 0.5, { flash: hf * 0.7, fr: 255, fg: 80, fb: 80, minL: 0.4 });
+                    // 금고 위치를 찾기 쉽게: 은은하게 맥박치는 금빛
+                    if (hr) glow(hr.cx, hr.top + hr.h * 0.45, Math.max(8, hr.h * 1.1), 255, 205, 70, pj.ty, 0.22 + 0.12 * Math.sin(time * 3));
                     break;
                 case 'rubble':
                     drawWorldSprite(sprRubble(), s.o[0] + 0.5, s.o[1] + 0.5, 0, 0.3, {});
@@ -1650,10 +1701,14 @@
         if (left > W || left + wScr < 0 || foot < 0 || top > H) return null;
         // 밉 단계
         var lvl = 0, tpp = bh / (worldH * sc);
-        while (tpp > 1.5 && lvl < info.lv.length - 1) { tpp *= 0.5; lvl++; }
+        while (tpp > 1.25 && lvl < info.lv.length - 1) { tpp *= 0.5; lvl++; }
         var L = info.lv[lvl], ld = L.d, lw = L.w, lh = L.h, rim = info.rim[lvl];
         var scale = 1 / (1 << lvl);
         var bx0 = info.bx0 * scale, by0 = info.by0 * scale, sbw = bw * scale, sbh = bh * scale;
+        // 텍셀 좌표는 이 그림의 불투명 상자 안으로만(옆 픽셀·다른 그림 읽기 방지)
+        var txMin = Math.max(0, Math.floor(bx0)), txMax = Math.min(lw - 1, Math.ceil(bx0 + sbw) - 1);
+        var tyMin = Math.max(0, Math.floor(by0)), tyMax = Math.min(lh - 1, Math.ceil(by0 + sbh) - 1);
+        var smooth = lvl === 0 && tpp < 0.6; // 아주 가까이서 크게 확대 → 쌍선형(굵은 픽셀 덩어리 방지)
 
         // 조명
         var cxI = Math.floor(wx), cyI = Math.floor(wy);
@@ -1680,7 +1735,8 @@
         for (var y = y0; y < y1; y++) {
             var vv = (y + 0.5 - top) * invH;
             var ty = (by0 + vv) | 0;
-            if (ty < 0 || ty >= lh) continue;
+            if (ty < tyMin || ty > tyMax) continue;
+            var fv = by0 + vv - 0.5;
             var rowOff = ty * lw;
             var hf = 1 - (y + 0.5 - top) / hScr; // 0 발 .. 1 머리
             var shx = shear ? shear * hf * hf * wScr * 0.9 : 0;
@@ -1691,9 +1747,10 @@
                 var p = base + x;
                 if (zpix[p] <= tY) continue;
                 var uu = (x + 0.5 - lx) * invW;
-                var tx = flip ? (bx0 + sbw - uu) | 0 : (bx0 + uu) | 0;
-                if (tx < 0 || tx >= lw) continue;
-                var c = ld[rowOff + tx];
+                var fu = flip ? bx0 + sbw - uu : bx0 + uu;
+                var tx = fu | 0;
+                if (tx < txMin || tx > txMax) continue;
+                var c = smooth ? bilerp(ld, lw, lh, fu - 0.5, fv, false) : ld[rowOff + tx];
                 var a = c >>> 24;
                 if (a < 20) continue;
                 if (alphaMul < 1) a = a * alphaMul;
@@ -1701,7 +1758,7 @@
                 if (rimA && rim[rowOff + tx]) { r += rimR; g += rimG; b += rimB; }
                 if (flash) { r += (flr - r) * flash; g += (flg - g) * flash; b += (flb - b) * flash; }
                 var o4 = p << 2;
-                if (a >= 235) { buf8[o4] = r; buf8[o4 + 1] = g; buf8[o4 + 2] = b; }
+                if (a >= 235) { buf8[o4] = r; buf8[o4 + 1] = g; buf8[o4 + 2] = b; zpix[p] = tY; }
                 else {
                     var af = a / 255;
                     buf8[o4] = buf8[o4] * (1 - af) + r * af;

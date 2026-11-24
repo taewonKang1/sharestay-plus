@@ -155,7 +155,29 @@
     var seg = findSegment(id);
     if (!seg || seg.broken) return 1;
     var hp = (seg.hp || 0) + (seg.barricade || 0);
-    return 3 + Math.ceil(hp / 40);
+    var c = 3 + Math.ceil(hp / 40);
+    // 1~2일차: 앞쪽(남쪽, 밤에 플레이어가 서는 앞마당) 벽으로만 오게 — 옆·뒤 벽과 약한 문은 피한다.
+    // 앞마당은 플레이어 정면이고 첫 터렛(앞마당 설치대) 사거리 안이라 처음 하는 사람도 막을 수 있다
+    if ((DD.State.day || 1) <= 2) {
+      if (seg.type === 'door') c += 10;
+      if (y < frontRowY()) c += 14; // 이 칸이 앞줄(남쪽 벽 줄)이 아니면 비싸게
+    }
+    return c;
+  }
+  function segMaxY(seg) {
+    if (seg._maxY != null) return seg._maxY;
+    var m = -1, cs = seg.cells || [];
+    for (var i = 0; i < cs.length; i++) if (cs[i][1] > m) m = cs[i][1];
+    seg._maxY = m;
+    return m;
+  }
+  var frontRowCache = { si: -1, y: 0 };
+  function frontRowY() {
+    if (frontRowCache.si === stageIndex && frontRowCache.n === (DD.State.segments || []).length) return frontRowCache.y;
+    var segs = DD.State.segments || [], m = -1;
+    for (var i = 0; i < segs.length; i++) { var y = segMaxY(segs[i]); if (y > m) m = y; }
+    frontRowCache = { si: stageIndex, n: segs.length, y: m };
+    return m;
   }
 
   function cellCost(x, y) {
@@ -542,6 +564,10 @@
       refreshFlow();
     });
     DD.Bus.on('turret:placed', function () {
+      flowDirty = true;
+      refreshFlow();
+    });
+    DD.Bus.on('turret:removed', function () {
       flowDirty = true;
       refreshFlow();
     });

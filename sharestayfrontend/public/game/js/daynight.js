@@ -180,6 +180,15 @@
     var el = DayNight._elapsed;
     var warn = getSpawnData().warnTime || 3;
     var waves = DayNight._waves;
+    // 빈 시간 줄이기: 첫 무리가 나온 뒤 마당이 비면(살아 있는 좀비 0, 대기열 0) 다음 무리를 곧바로 당겨 온다
+    if (waves.length && waves[0].done && DayNight._spawnQueue.length === 0 && DD.Zombies.getAliveCount() === 0) {
+      for (var j = 0; j < waves.length; j++) {
+        if (!waves[j].warned) {
+          if (waves[j].t > el + warn + 1) { waves[j].t = el + warn + 1; }
+          break;
+        }
+      }
+    }
     for (var i = 0; i < waves.length; i++) {
       var w = waves[i];
       if (!w.warned && el >= w.t - warn) {

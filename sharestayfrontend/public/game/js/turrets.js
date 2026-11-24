@@ -482,6 +482,31 @@
         return true;
     }
 
+    // 설치대에서 터렛을 뗀다 (판매·교체용). 뗀 터렛 객체를 돌려준다.
+    function remove(mountId) {
+        var arr = DD.State.turrets;
+        for (var i = 0; i < arr.length; i++) {
+            if (arr[i].mountId === mountId) {
+                var t = arr.splice(i, 1)[0];
+                DD.Bus.emit('turret:removed', { tid: t.tid, mountId: mountId, level: t.level });
+                return t;
+            }
+        }
+        return null;
+    }
+
+    // 판매 시 돌려받는 코인: 산 값 + 업그레이드에 쓴 값의 50%
+    function refundValue(t) {
+        if (!t) return 0;
+        var data = getTurretData(t.tid);
+        var spent = data ? (data.price || 0) : 0;
+        for (var l = 1; l < (t.level || 1); l++) spent += getUpgradeCost(t.tid, l) || 0;
+        return Math.floor(spent * 0.5);
+    }
+
+    TURRETS.remove = remove;
+    TURRETS.refundValue = refundValue;
+    TURRETS.findByMount = findTurretByMount;
     TURRETS.init = init;
     TURRETS.update = update;
     TURRETS.place = place;

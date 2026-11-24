@@ -76,7 +76,7 @@
     if (m.type === 'noBreach') return '벽이 한 곳도 안 뚫리게';
     if (m.type === 'combo') return m.target + '연속 처치';
     if (m.type === 'turretKills') return '터렛으로 ' + m.target + '마리';
-    if (m.type === 'weapon') return ((guns[m.weapon] && guns[m.weapon].name) || '그 무기') + '로 ' + m.target + '마리';
+    if (m.type === 'weapon') return DD.josa((guns[m.weapon] && guns[m.weapon].name) || '그 무기', '으로/로') + ' ' + m.target + '마리';
     return '';
   }
 
@@ -297,12 +297,12 @@
       for (var si = 0; si < segs.length; si++) if (segs[si].broken || segs[si].hp < segs[si].maxHp * 0.5) weak++;
       if (weak > 0) tipTxt = '벽·문·창문 ' + weak + '곳이 약해요. 🏠 집 관리 → 🧱 수리에서 고치세요 (좀비는 약한 곳으로 들어와요).';
       else if (p.houseHp < p.houseMaxHp * 0.5) tipTxt = '벽이 많이 상했어요. 🏠 집 관리에서 수리부터 해요.';
-      else if (p.turrets < 2 && cheap) tipTxt = (p.turrets >= 1 ? '터렛을 하나 더! 「' : '터렛 「') + turrets[cheap].name + '」(' + fmt(turrets[cheap].price) + '코인)' + (p.turrets >= 1 ? '을 빈 설치대에 두면 두 방향을 지켜요.' : '을 설치하면 밤이 편해져요.');
+      else if (p.turrets < 2 && cheap) tipTxt = (p.turrets >= 1 ? '터렛을 하나 더! 「' : '터렛 「') + turrets[cheap].name + '」(' + fmt(turrets[cheap].price) + '코인)' + DD.josa(turrets[cheap].name, '을/를').slice(turrets[cheap].name.length) + ' ' + (p.turrets >= 1 ? '빈 설치대에 두면 두 방향을 지켜요.' : '설치하면 밤이 편해져요.');
       else if (p.accuracy > 0 && p.accuracy < 40) tipTxt = '좀비 머리 쪽을 조준하고, 가까이 올 때 쏘면 잘 맞아요.';
       else {
         var newGun = null;
         for (var g in guns) if (guns.hasOwnProperty(g) && guns[g].unlockDay === nextDay) newGun = g;
-        tipTxt = newGun ? '오늘 「' + guns[newGun].name + '」(' + fmt(guns[newGun].price) + '코인)이 열렸어요.' : '콤보를 이어 가면 보너스 코인이 쌓여요.';
+        tipTxt = newGun ? '오늘 「' + guns[newGun].name + '」(' + fmt(guns[newGun].price) + '코인)' + DD.josa(guns[newGun].name, '이/가').slice(guns[newGun].name.length) + ' 열렸어요.' : '콤보를 이어 가면 보너스 코인이 쌓여요.';
       }
       return { title: title, message: msg, tip: tipTxt, mission: this._fallbackMission(p.day + 1) };
     }

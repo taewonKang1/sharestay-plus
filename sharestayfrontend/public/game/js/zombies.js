@@ -345,7 +345,7 @@
           if (solid(sx, sy)) { sx = z.x; sy = z.y; }
           if (S().zombies.length < MAX_ZOMBIES) { spawnAt(d.summon.type, sx, sy); }
         }
-        if (DD.Bus) { DD.Bus.emit('toast', { text: '⚠️ ' + d.name + '이(가) 부하를 불렀다!', duration: 2000 }); }
+        if (DD.Bus) { DD.Bus.emit('toast', { text: '⚠️ ' + DD.josa(d.name, '이/가') + ' 부하를 불렀다!', duration: 2000 }); }
       }
     }
     if (z.type === 'z_boss_hybrid') {

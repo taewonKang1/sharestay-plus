@@ -421,7 +421,7 @@
       if (mountTaken(mountId)) return { ok: false, reason: '이미 터렛이 있어요' };
     } else {
       m = bestEmptyMount();
-      if (!m) return { ok: false, reason: '빈 설치대가 없어요 (증축하면 늘어나요)' };
+      if (!m) return { ok: false, reason: '설치대가 가득 찼어요 — 집 관리 › 터렛 배치에서 교체·판매할 수 있어요' };
     }
     var price = d.price || 0;
     if (!canAfford(price)) return { ok: false, reason: '코인이 부족해요' };
@@ -436,6 +436,63 @@
     var msg = d.name + ' → ' + mountDir(m) + mountName(m) + '에 설치!';
     toast(msg);
     return { ok: true, msg: msg, mountId: m.id };
+  }
+
+  function findMount(mountId) {
+    var ms = stageMounts();
+    for (var i = 0; i < ms.length; i++) if (ms[i].id === mountId) return ms[i];
+    return null;
+  }
+  function turretAt(mountId) {
+    var arr = DD().State.turrets || [];
+    for (var i = 0; i < arr.length; i++) if (arr[i].mountId === mountId) return arr[i];
+    return null;
+  }
+  function refundOf(mountId) {
+    var T = DD().Turrets, t = turretAt(mountId);
+    return t && T && T.refundValue ? T.refundValue(t) : 0;
+  }
+
+  // 터렛 판매: 산 값+업그레이드 값의 50% 환불, 설치대가 빈다
+  function sellTurret(mountId) {
+    var S = DD().State;
+    if (S.phase === 'night') return { ok: false, reason: '밤에는 팔 수 없어요' };
+    var T = DD().Turrets, t = turretAt(mountId), m = findMount(mountId);
+    if (!t || !T || !T.remove) return { ok: false, reason: '팔 터렛이 없어요' };
+    var refund = T.refundValue(t);
+    var d = DD().Data.turrets[t.tid] || {};
+    T.remove(mountId);
+    add(refund);
+    emitInv();
+    var msg = (d.name || '터렛') + ' 판매 +' + fmt(refund) + '코인 · ' + (m ? mountDir(m) + mountName(m) : '설치대') + ' 비었어요';
+    toast(msg);
+    return { ok: true, msg: msg, refund: refund };
+  }
+
+  // 터렛 교체: 기존 터렛을 50% 환불하고 그 자리에 새 터렛 설치 (차액만 낸다)
+  function replaceTurret(mountId, newId) {
+    var S = DD().State;
+    if (S.phase === 'night') return { ok: false, reason: '밤에는 바꿀 수 없어요' };
+    var d = DD().Data.turrets && DD().Data.turrets[newId];
+    if (!d) return { ok: false, reason: '없는 터렛이에요' };
+    if ((d.unlockDay || 1) > S.day) return { ok: false, reason: (d.unlockDay || 1) + '일차에 열려요' };
+    var T = DD().Turrets, t = turretAt(mountId), m = findMount(mountId);
+    if (!t || !m || !T || !T.remove) return { ok: false, reason: '바꿀 터렛이 없어요' };
+    if (t.tid === newId) return { ok: false, reason: '같은 터렛이에요' };
+    var refund = T.refundValue(t), price = d.price || 0, net = price - refund;
+    if (net > 0 && !canAfford(net)) return { ok: false, reason: '코인이 부족해요' };
+    var old = T.remove(mountId);
+    var placed = false;
+    try { placed = !!T.place(newId, mountId); } catch (e) { placed = false; }
+    if (!placed) { if (old) S.turrets.push(old); return { ok: false, reason: '설치하지 못했어요' }; }
+    if (net > 0) spend(net); else if (net < 0) add(-net);
+    addTurretOwned(newId);
+    emitInv();
+    try { DD().Bus.emit('purchase', { id: newId, type: 'turret', price: Math.max(0, net) }); } catch (e) {}
+    var od = DD().Data.turrets[old.tid] || {};
+    var msg = (od.name || '터렛') + ' → ' + d.name + ' 교체! (' + mountDir(m) + mountName(m) + ', ' + (net >= 0 ? fmt(net) + '코인' : '+' + fmt(-net) + '코인') + ')';
+    toast(msg);
+    return { ok: true, msg: msg, mountId: mountId };
   }
 
   function buyTurret(id) {
@@ -677,10 +734,12 @@
       var canBuy = !locked && canAfford(price);
       var reason = locked ? unlockDay + '일차에 열려요' : (canAfford(price) ? '' : '코인이 부족해요');
       var free = emptyMountCount();
-      if (!locked && free <= 0) { canBuy = false; reason = '빈 설치대 없음 (증축하면 늘어나요)'; }
+      var full = !locked && free <= 0;
+      if (full) { canBuy = false; reason = '설치대 가득 — 집 관리(Tab) › 터렛 배치에서 교체'; }
       var it2 = makeItem(id, 'turrets', price, locked, owned, canBuy, reason, d.name,
         '사거리 ' + d.range + ' · 피해 ' + d.dmg + ' · 사면 빈 설치대에 자동 설치', unlockDay);
       it2.consumable = true;
+      it2.full = full;
       out.push(it2);
     }
     return out;
@@ -909,6 +968,10 @@
     add: add,
     getShopItems: getShopItems,
     placeTurret: placeTurret,
+    sellTurret: sellTurret,
+    replaceTurret: replaceTurret,
+    refundOf: refundOf,
+    mountDir: mountDir,
     bestEmptyMount: bestEmptyMount,
     emptyMountCount: emptyMountCount,
     mountName: mountName,

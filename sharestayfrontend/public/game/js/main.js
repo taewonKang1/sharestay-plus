@@ -171,14 +171,17 @@
         }
     }
 
+    // 탭이 정말로 숨겨졌을 때만 일시정지(클릭·창 전환 순간 잠깐 hidden 이 됐다가 바로 돌아오는 경우는 무시)
+    var visTimer = 0;
     function onVis() {
-        if (document.hidden) {
-            if (S.state === 'day' || S.state === 'night') {
-                if (S.state !== 'paused') {
-                    safeCall('UI', 'togglePause');
-                }
+        if (visTimer) { clearTimeout(visTimer); visTimer = 0; }
+        if (!document.hidden) { return; }
+        visTimer = setTimeout(function () {
+            visTimer = 0;
+            if (document.hidden && (S.state === 'day' || S.state === 'night')) {
+                safeCall('UI', 'togglePause');
             }
-        }
+        }, 400);
     }
 
     DD.Main = {
