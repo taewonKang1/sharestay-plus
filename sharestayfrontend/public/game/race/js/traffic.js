@@ -54,6 +54,42 @@
   var lastDistance = 0;
   var scoreAccum = 0;
 
+  var cfgTrafficDensity = 1;
+  var cfgTrafficMax = 22;
+  var cfgTrafficSpeed = 1;
+  var cfgLaneChangeRate = 1;
+  var cfgRampMinutes = 6;
+  var cfgCloseGap = 2.1;
+  var cfgSuperGap = 0.9;
+  var cfgComboTime = 4;
+  var cfgScoreMult = 1;
+  var cfgCoinMult = 1;
+  var cfgNitroGain = 1;
+
+  function cfg(key, def) {
+    if (DD.Cfg && typeof DD.Cfg.get === 'function') {
+      var v = DD.Cfg.get(key);
+      if (typeof v === 'number') {
+        return v;
+      }
+    }
+    return def;
+  }
+
+  function readCfg() {
+    cfgTrafficDensity = cfg('trafficDensity', 1);
+    cfgTrafficMax = cfg('trafficMax', 22);
+    cfgTrafficSpeed = cfg('trafficSpeed', 1);
+    cfgLaneChangeRate = cfg('laneChangeRate', 1);
+    cfgRampMinutes = cfg('rampMinutes', 6);
+    cfgCloseGap = cfg('closeGap', 2.1);
+    cfgSuperGap = cfg('superGap', 0.9);
+    cfgComboTime = cfg('comboTime', 4);
+    cfgScoreMult = cfg('scoreMult', 1);
+    cfgCoinMult = cfg('coinMult', 1);
+    cfgNitroGain = cfg('nitroGain', 1);
+  }
+
   function safe(fn) {
     try {
       return fn();
@@ -181,7 +217,7 @@
     var maxSpeed = DD.State.maxSpeed || 200;
     var typeDef = pickWeighted(CAR_TYPES);
     var speedRatio = rand(typeDef.speedMin, typeDef.speedMax);
-    var speed = maxSpeed * speedRatio;
+    var speed = maxSpeed * speedRatio * cfgTrafficSpeed;
     if (speed < 20) {
       speed = 20;
     }
@@ -284,6 +320,9 @@
     if (car.spin > 0) {
       return;
     }
+    if (cfgLaneChangeRate <= 0) {
+      return;
+    }
     if (car.laneChangeCooldown > 0) {
       car.laneChangeCooldown -= dt;
       return;
@@ -308,7 +347,7 @@
       return;
     }
 
-    if (Math.random() < car.laneChange * dt) {
+    if (Math.random() < car.laneChange * cfgLaneChangeRate * dt) {
       var currentLane = Math.round(car.x + (laneCount - 1) / 2);
       var dir = Math.random() < 0.5 ? -1 : 1;
       var newLane = currentLane + dir;
@@ -371,18 +410,18 @@
       var gap = dx * LANE_W - (car.width * LANE_W + 1.8) / 2;
       car.lastPassGap = gap;
 
-      if (gap < PASS_SUPER_GAP) {
+      if (gap < cfgSuperGap) {
         DD.State.combo++;
         if (DD.State.combo > DD.State.maxCombo) {
           DD.State.maxCombo = DD.State.combo;
         }
-        DD.State.comboTimer = COMBO_WINDOW;
+        DD.State.comboTimer = cfgComboTime;
         var mult = comboMultiplier();
-        var score = Math.round(250 * mult);
+        var score = Math.round(250 * mult * cfgScoreMult);
         scoreAccum += score;
         DD.State.score = Math.round(scoreAccum);
-        DD.State.coins += Math.round(2 * mult);
-        DD.State.nitro = clamp(DD.State.nitro + 10, 0, 100);
+        DD.State.coins += Math.round(2 * mult * cfgCoinMult);
+        DD.State.nitro = clamp(DD.State.nitro + 10 * cfgNitroGain, 0, 100);
         DD.State.closePasses++;
         DD.Bus.emit('pass:close', {
           level: 'super',
@@ -390,18 +429,18 @@
           score: score,
           gap: gap
         });
-      } else if (gap < PASS_CLOSE_GAP) {
+      } else if (gap < cfgCloseGap) {
         DD.State.combo++;
         if (DD.State.combo > DD.State.maxCombo) {
           DD.State.maxCombo = DD.State.combo;
         }
-        DD.State.comboTimer = COMBO_WINDOW;
+        DD.State.comboTimer = cfgComboTime;
         var mult2 = comboMultiplier();
-        var score2 = Math.round(100 * mult2);
+        var score2 = Math.round(100 * mult2 * cfgScoreMult);
         scoreAccum += score2;
         DD.State.score = Math.round(scoreAccum);
-        DD.State.coins += Math.round(2 * mult2);
-        DD.State.nitro = clamp(DD.State.nitro + 5, 0, 100);
+        DD.State.coins += Math.round(2 * mult2 * cfgCoinMult);
+        DD.State.nitro = clamp(DD.State.nitro + 5 * cfgNitroGain, 0, 100);
         DD.State.closePasses++;
         DD.Bus.emit('pass:close', {
           level: 'close',
@@ -455,7 +494,7 @@
       item.collected = true;
       item.active = false;
       if (item.type === 'coin') {
-        var coins = randInt(10, 50);
+        var coins = Math.round(randInt(10, 50) * cfgCoinMult);
         DD.State.coins += coins;
         DD.State.nitro = clamp(DD.State.nitro + 1, 0, 100);
         DD.Bus.emit('item', { kind: 'coin' });
@@ -479,18 +518,20 @@
 
   function computeDensity() {
     var time = DD.State.time || 0;
+    var rampSec = cfgRampMinutes * 60;
     var density;
-    if (time <= 60) {
+    if (time <= rampSec / 3) {
       density = 12;
-    } else if (time <= 180) {
-      var t = (time - 60) / 120;
+    } else if (time <= rampSec) {
+      var t = (time - rampSec / 3) / (rampSec * 2 / 3);
       density = 12 + t * (30 - 12);
-    } else if (time <= 360) {
-      var t2 = (time - 180) / 180;
+    } else if (time <= rampSec * 2) {
+      var t2 = (time - rampSec) / rampSec;
       density = 30 + t2 * (55 - 30);
     } else {
       density = 55;
     }
+    density *= cfgTrafficDensity;
     DD.State.trafficDensity = density;
     return density;
   }
@@ -504,7 +545,7 @@
     }
 
     var activeCount = countActiveCars();
-    if (activeCount >= MAX_CARS) {
+    if (activeCount >= cfgTrafficMax) {
       return;
     }
 
@@ -515,7 +556,7 @@
 
     while (spawnAccum >= 1) {
       spawnAccum -= 1;
-      if (countActiveCars() >= MAX_CARS) {
+      if (countActiveCars() >= cfgTrafficMax) {
         break;
       }
       var lane = randInt(0, laneCount - 1);
@@ -577,14 +618,14 @@
 
     if (moved > 0) {
       var nitroBonus = DD.State.nitroActive ? 1.5 : 1.0;
-      scoreAccum += moved * 0.5 * nitroBonus;
+      scoreAccum += moved * 0.5 * nitroBonus * cfgScoreMult;
       DD.State.score = Math.round(scoreAccum);
     }
 
     var km = Math.floor(dist / 1000);
     var prevKm = Math.floor(lastDistance / 1000);
     if (km > prevKm) {
-      DD.State.coins += 10 * (km - prevKm);
+      DD.State.coins += Math.round(10 * (km - prevKm) * cfgCoinMult);
     }
   }
 
@@ -701,6 +742,7 @@
       initPool();
       initItems();
       DD.Bus.on('race:start', function () {
+        readCfg();
         reset();
         spawnInitialCars();
       });

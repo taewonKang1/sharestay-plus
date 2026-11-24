@@ -74,24 +74,42 @@
   var curveOffset = 0;
   var laneWarned = false;
 
+  var cfgLanes4At = 60;
+  var cfgLanes5At = 150;
+  var cfgRegionInterval = 60;
+  var cfgItemRate = 1;
+
+  function cfg(key, def) {
+    if (DD.Cfg && typeof DD.Cfg.get === 'function') {
+      var v = DD.Cfg.get(key);
+      if (typeof v === 'number') return v;
+    }
+    return def;
+  }
+
+  function readCfg() {
+    cfgLanes4At = cfg('lanes4At', 60);
+    cfgLanes5At = cfg('lanes5At', 150);
+    cfgRegionInterval = cfg('regionInterval', 60);
+    cfgItemRate = cfg('itemRate', 1);
+  }
+
   function getPhysics() {
     return DD.Data.PHYSICS;
   }
 
   function getLaneCountForTime(t) {
-    if (DD.Data && DD.Data.CURVES && typeof DD.Data.CURVES.lanes === 'function') {
-      return DD.Data.CURVES.lanes(t);
-    }
-    if (t < 60) return 3;
-    if (t < 150) return 4;
+    if (t < cfgLanes4At) return 3;
+    if (t < cfgLanes5At) return 4;
     return 5;
   }
 
   function getRegionInterval() {
-    if (DD.Data && DD.Data.CURVES && typeof DD.Data.CURVES.regionInterval === 'number') {
-      return DD.Data.CURVES.regionInterval;
-    }
-    return 60;
+    return cfgRegionInterval;
+  }
+
+  function getItemRate() {
+    return cfgItemRate;
   }
 
   function pickWeighted(items) {
@@ -143,7 +161,12 @@
 
   function placeItems(seg) {
     seg.items = [];
-    if (Math.random() < 0.15) {
+    var base = 0.15;
+    var rate = getItemRate();
+    var p = base * rate;
+    if (p > 0.9) p = 0.9;
+    if (p < 0) p = 0;
+    if (Math.random() < p) {
       var item = pickWeighted(ITEM_TABLE);
       var xLane = (Math.random() - 0.5) * (currentLaneCount - 1);
       seg.items.push({
@@ -184,6 +207,8 @@
   }
 
   function init() {
+    readCfg();
+
     regionIndex = 0;
     moodIndex = 0;
     regionTimer = 0;
@@ -215,6 +240,7 @@
 
     if (DD.Bus) {
       DD.Bus.on('race:start', function () {
+        readCfg();
         regionTimer = 0;
         moodTimer = 0;
         currentLaneCount = 3;

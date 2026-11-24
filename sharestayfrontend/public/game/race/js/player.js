@@ -42,6 +42,16 @@
   var _crashFrame = -1;
   var _steerVel = 0;
 
+  var _cfg = {
+    playerMaxSpeed: 1,
+    playerAccel: 1,
+    steering: 1,
+    durability: 1,
+    crashDamage: 1,
+    grazeDamage: 1,
+    maxCrashes: 3
+  };
+
   function _logOnce(key, msg) {
     if (_log[key]) return;
     _log[key] = true;
@@ -52,6 +62,24 @@
     var f = window.DD.State.frame;
     if (typeof f === 'number' && f >= 0) return f;
     return Math.floor(performance.now() / 16);
+  }
+
+  function _cfgGet(key, def) {
+    if (window.DD.Cfg && typeof window.DD.Cfg.get === 'function') {
+      var v = window.DD.Cfg.get(key);
+      if (typeof v === 'number') return v;
+    }
+    return def;
+  }
+
+  function _readCfg() {
+    _cfg.playerMaxSpeed = _cfgGet('playerMaxSpeed', 1);
+    _cfg.playerAccel = _cfgGet('playerAccel', 1);
+    _cfg.steering = _cfgGet('steering', 1);
+    _cfg.durability = _cfgGet('durability', 1);
+    _cfg.crashDamage = _cfgGet('crashDamage', 1);
+    _cfg.grazeDamage = _cfgGet('grazeDamage', 1);
+    _cfg.maxCrashes = Math.max(1, Math.floor(_cfgGet('maxCrashes', 3)));
   }
 
   function _baseStats() {
@@ -93,10 +121,10 @@
   function _computeStats() {
     var base = _baseStats();
     var b = _upgradeBonus();
-    var maxSpeed = base.maxSpeed * (1 + b.maxSpeed / 100);
-    var accel = base.accel * (1 + b.accel / 100);
-    var handling = base.handling * (1 + b.handling / 100);
-    var durability = base.durability + b.durability;
+    var maxSpeed = base.maxSpeed * (1 + b.maxSpeed / 100) * _cfg.playerMaxSpeed;
+    var accel = base.accel * (1 + b.accel / 100) * _cfg.playerAccel;
+    var handling = base.handling * (1 + b.handling / 100) * _cfg.steering;
+    var durability = (base.durability + b.durability) * _cfg.durability;
     var nitroEff = base.nitroEff * (1 + b.nitroEff / 100);
     return {
       maxSpeed: maxSpeed,
@@ -180,14 +208,14 @@
     var kind = (payload && payload.kind) ? payload.kind : 'graze';
 
     if (kind === 'major') {
-      s.durability = Math.max(0, s.durability - MAJOR_DURABILITY);
+      s.durability = Math.max(0, s.durability - MAJOR_DURABILITY * _cfg.crashDamage);
       s.speed = s.speed * MAJOR_SPEED_MULT;
       s.invincible = MAJOR_INVINCIBLE;
       s.crashes += 1;
       s.combo = 0;
       _reaccelTimer = MAJOR_INVINCIBLE;
     } else {
-      s.durability = Math.max(0, s.durability - GRAZE_DURABILITY);
+      s.durability = Math.max(0, s.durability - GRAZE_DURABILITY * _cfg.grazeDamage);
       s.speed = s.speed * GRAZE_SPEED_MULT;
       s.invincible = GRAZE_INVINCIBLE;
       s.combo = 0;
@@ -373,7 +401,7 @@
 
   function _checkGameOver() {
     var s = window.DD.State;
-    if (s.durability <= 0 || s.crashes >= MAX_CRASHES) {
+    if (s.durability <= 0 || s.crashes >= _cfg.maxCrashes) {
       _ended = true;
       _emitRaceEnd();
     }
@@ -381,6 +409,7 @@
 
   function init() {
     _carId = 'car_01';
+    _readCfg();
     _stats = _computeStats();
     _nitroTimer = 0;
     _nitroInvincible = 0;
@@ -399,6 +428,7 @@
     s.speed = 0;
     s.nitro = 0;
     s.durability = _stats.durability;
+    s.maxDurability = _stats.durability;
     s.invincible = 0;
     s.crashes = 0;
     s.distance = 0;
@@ -458,6 +488,8 @@
   }
 
   function reset() {
+    _readCfg();
+    _stats = _computeStats();
     _nitroTimer = 0;
     _nitroInvincible = 0;
     _reaccelTimer = 0;
@@ -468,6 +500,14 @@
     _log = {};
     _crashFrame = -1;
     _steerVel = 0;
+
+    var s = window.DD.State;
+    s.durability = _stats.durability;
+    s.maxDurability = _stats.durability;
+    s.crashes = 0;
+    s.speed = 0;
+    s.playerX = 0;
+    s.nitro = 0;
   }
 
   window.DD.Player = {

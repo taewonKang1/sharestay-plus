@@ -57,7 +57,6 @@
     S.combo = 0;
     S.maxCombo = 0;
     S.nitro = 0;
-    S.durability = 100;
     S.crashes = 0;
     S.invincible = 0;
     S.playerX = 0;
@@ -67,6 +66,11 @@
     S.mood = 'day';
     S.closePasses = 0;
     S.trafficCount = 0;
+
+    call('Player', 'reset', []);
+    call('Traffic', 'reset', []);
+    call('Road', 'reset', []);
+    call('FX', 'reset', []);
   }
 
   function setState(state) {
@@ -78,7 +82,6 @@
         resetRun();
       }
       call('UI', 'showScreen', ['hud']);
-      call('Bus', 'emit', ['race:start', null]);
     } else if (state === 'menu') {
       call('UI', 'showScreen', ['menu']);
     } else if (state === 'garage') {
