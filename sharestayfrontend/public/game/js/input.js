@@ -547,6 +547,9 @@
         bindButton('btn-use', function () {
             interactQueued = true;
         }, null);
+        bindButton('btn-stairs', function () {
+            if (isGameplay() && DD.Player && DD.Player.useStair) DD.Player.useStair();
+        }, null);
     }
 
     function cacheDom() {

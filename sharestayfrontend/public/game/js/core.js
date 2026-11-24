@@ -28,6 +28,8 @@
       px: 0,
       py: 0,
       dir: 0,
+      pitch: 0,
+      floor: 0,          // 플레이어가 있는 층 (0 = 1층, 1 = 2층, 2 = 3층)
       fps: 60,
       mission: null,
       guideTarget: null,
@@ -53,7 +55,9 @@
         shots: 0,
         hits: 0,
         bestCombo: 0,
-        breaches: 0
+        breaches: 0,
+        headshots: 0,
+        headshotsAll: 0
       },
       projectiles: [],
       effects: []
@@ -83,6 +87,8 @@
       s.px = 0;
       s.py = 0;
       s.dir = 0;
+      s.pitch = 0;
+      s.floor = 0;
       s.mission = null;
       s.combo = 0;
       s.kills = 0;
@@ -104,6 +110,8 @@
       s.stats.bestCombo = 0;
       s.stats.breaches = 0;
       s.stats.bestComboAll = 0;
+      s.stats.headshots = 0;
+      s.stats.headshotsAll = 0;
       s.projectiles = [];
       s.effects = [];
     }
@@ -403,6 +411,7 @@
     p.radius = 0;
     p.life = 0;
     p.effect = 'none';
+    p.fl = 0;
     return p;
   }
 
@@ -423,34 +432,38 @@
     return e;
   }
 
-  function isSolidAt(x, y) {
+  function isSolidAt(x, y, fl) {
     var Map = DD.Map;
     if (!Map || typeof Map.isSolid !== 'function') return false;
     var cx = Math.floor(x);
     var cy = Math.floor(y);
     try {
-      return !!Map.isSolid(cx, cy, 'projectile');
+      return !!Map.isSolid(cx, cy, 'projectile', fl | 0);
     } catch (e) {
       return false;
     }
   }
 
-  function damageZombiesAt(x, y, radius, dmg, source) {
+  function damageZombiesAt(x, y, radius, dmg, source, fl) {
     var Z = DD.Zombies;
     if (!Z || typeof Z.damageArea !== 'function') return;
     try {
-      Z.damageArea(x, y, radius, dmg, source);
+      Z.damageArea(x, y, radius, dmg, source, fl | 0);
     } catch (e) {
       // ignore
     }
   }
 
-  function spawnExplosion(x, y, radius) {
+  function spawnExplosion(x, y, radius, fl) {
     var count = 14;
+    // 위층에서 쏜 로켓이 창밖 마당에서 터지면 땅 높이에서 터진 것으로 그림
+    var efl = fl | 0;
+    if (efl && DD.Map && DD.Map.inFoot && !DD.Map.inFoot(x, y)) efl = 0;
     for (var i = 0; i < count; i++) {
       var ang = (i / count) * Math.PI * 2;
       var spd = DD.Utils.randFloat(1.0, 3.0);
       FX.effect('explosion', x, y, {
+        fl: efl,
         z: 0.2,
         life: DD.Utils.randFloat(0.3, 0.6),
         vx: Math.cos(ang) * spd,
@@ -459,7 +472,7 @@
       });
     }
     // 중심 밝은 점
-    FX.effect('spark', x, y, { z: 0.3, life: 0.2, color: '#FFFF00' });
+    FX.effect('spark', x, y, { fl: efl, z: 0.3, life: 0.2, color: '#FFFF00' });
   }
 
   var FX = {
@@ -479,6 +492,7 @@
         if (obj.radius != null) p.radius = obj.radius;
         if (obj.life != null) p.life = obj.life;
         if (obj.effect) p.effect = obj.effect;
+        if (obj.fl) p.fl = obj.fl | 0;
       }
       arr.push(p);
       return p;
@@ -496,7 +510,9 @@
       e.vx = 0;
       e.vy = 0;
       e.color = '#7CFC00';
+      e.fl = 0;
       if (opts) {
+        if (opts.fl) e.fl = opts.fl | 0;
         if (opts.z != null) e.z = opts.z;
         if (opts.life != null) e.life = opts.life;
         if (opts.vx != null) e.vx = opts.vx;
@@ -518,8 +534,8 @@
         if (p.life <= 0) {
           // 수명 종료: 폭발 또는 제거
           if (p.radius > 0) {
-            damageZombiesAt(p.x, p.y, p.radius, p.dmg, p.owner);
-            spawnExplosion(p.x, p.y, p.radius);
+            damageZombiesAt(p.x, p.y, p.radius, p.dmg, p.owner, p.fl);
+            spawnExplosion(p.x, p.y, p.radius, p.fl);
           }
           projPool.push(p);
           projs.splice(i, 1);
@@ -530,10 +546,10 @@
         p.y += p.vy * dt;
 
         // 벽 충돌
-        if (isSolidAt(p.x, p.y)) {
+        if (isSolidAt(p.x, p.y, p.fl)) {
           if (p.radius > 0) {
-            damageZombiesAt(p.x, p.y, p.radius, p.dmg, p.owner);
-            spawnExplosion(p.x, p.y, p.radius);
+            damageZombiesAt(p.x, p.y, p.radius, p.dmg, p.owner, p.fl);
+            spawnExplosion(p.x, p.y, p.radius, p.fl);
           } else {
             FX.effect('spark', p.x, p.y, { z: 0.3, life: 0.15, color: '#FFFFFF' });
           }
@@ -548,6 +564,7 @@
         for (var j = 0; j < zombies.length; j++) {
           var z = zombies[j];
           if (!z || z.state === 'dying') continue;
+          if (DD.Map && DD.Map.zVisible && !DD.Map.zVisible(p.fl, z)) continue;
           var dx = z.x - p.x;
           var dy = z.y - p.y;
           var d2 = dx * dx + dy * dy;
@@ -558,8 +575,8 @@
         }
         if (hit) {
           if (p.radius > 0) {
-            damageZombiesAt(p.x, p.y, p.radius, p.dmg, p.owner);
-            spawnExplosion(p.x, p.y, p.radius);
+            damageZombiesAt(p.x, p.y, p.radius, p.dmg, p.owner, p.fl);
+            spawnExplosion(p.x, p.y, p.radius, p.fl);
           } else {
             // 단일 피해: 가장 가까운 좀비
             var best = null;
@@ -567,6 +584,7 @@
             for (var k = 0; k < zombies.length; k++) {
               var zz = zombies[k];
               if (!zz || zz.state === 'dying') continue;
+              if (DD.Map && DD.Map.zVisible && !DD.Map.zVisible(p.fl, zz)) continue;
               var ddx = zz.x - p.x;
               var ddy = zz.y - p.y;
               var dd2 = ddx * ddx + ddy * ddy;
@@ -653,6 +671,7 @@
     get px() { return DD.State.px; },
     get py() { return DD.State.py; },
     get dir() { return DD.State.dir; },
+    get pitch() { return DD.State.pitch || 0; },
     get fps() { return DD.State.fps; },
     get mission() { return DD.State.mission; }
   };

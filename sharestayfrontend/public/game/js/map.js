@@ -15,6 +15,13 @@
   var spawns = [];
   var playerStart = [16, 16, 0];
   var flow = new Int16Array(W * H);
+  // 층: 0 = 1층(grid), 1 = 2층, 2 = 3층 (floors). 위층은 부서지지 않는 벽(W)·창(O)·계단(U/L)·금고(H, 3층)
+  var NFL = 3;
+  var fgrid = [null, [], []];          // 위층 격자(문자열 행)
+  var flows = [flow, new Int16Array(W * H), new Int16Array(W * H)];
+  var heartFl = 2;
+  var stairs = [];                     // {fl,x,y,to,land:[x,y]}
+  var foot = [0, 0, -1, -1];           // 집 바닥 영역 x0,y0,x1,y1 (바깥벽 포함)
   var flowTimer = 0;
   var flowDirty = true;
   var stageIndex = 0;
@@ -28,8 +35,14 @@
     return x >= 0 && y >= 0 && x < W && y < H;
   }
 
-  function cell(x, y) {
+  function cell(x, y, fl) {
     if (!inBounds(x, y)) return '#';
+    if (fl > 0) {
+      var ur = fgrid[fl] && fgrid[fl][y];
+      if (!ur) return ' ';
+      var uc = ur.charAt(x);
+      return uc === '' ? ' ' : uc;
+    }
     var row = grid[y];
     if (!row) return '#';
     var c = row.charAt(x);
@@ -38,6 +51,10 @@
 
   function isFloorChar(c) {
     return c === ',' || c === '.' || c === 'i' || c === 'S' || c === 'P';
+  }
+
+  function inFoot(x, y) {
+    return x >= foot[0] && x <= foot[2] && y >= foot[1] && y <= foot[3];
   }
 
   function isWallChar(c) {
@@ -67,16 +84,27 @@
     var arr = DD.State.turrets || [];
     for (var i = 0; i < arr.length; i++) {
       var t = arr[i];
+      if (t.fl) continue;
       if (Math.floor(t.x) === x && Math.floor(t.y) === y) return t;
     }
     return null;
   }
 
-  function isSolid(x, y, who) {
+  function isSolid(x, y, who, fl) {
     var cx = Math.floor(x);
     var cy = Math.floor(y);
     if (!inBounds(cx, cy)) return true;
-    var c = cell(cx, cy);
+    fl = fl | 0;
+    var c = cell(cx, cy, fl);
+    if (fl > 0) {
+      // 위층: 바깥 허공·창문은 총알·시야만 통과, 계단 U 는 누구나 들어감(들어가면 층 이동), L 은 플레이어만
+      if (c === 'i') return false;
+      if (c === ' ' || c === 'O') return who === 'player' || who === 'zombie';
+      if (c === 'U') return who !== 'player' && who !== 'zombie';
+      if (c === 'L') return who !== 'player';
+      return true;
+    }
+    if (c === 'U') return who !== 'player' && who !== 'zombie';
     if (isFloorChar(c)) {
       if (who === 'player' || who === 'zombie') {
         if (turretAt(cx, cy)) return true;
@@ -139,11 +167,11 @@
     DD.Bus.emit('segment:repaired', { id: id, hp: hp });
   }
 
-  function flowAt(x, y) {
+  function flowAt(x, y, fl) {
     var cx = Math.floor(x);
     var cy = Math.floor(y);
     if (!inBounds(cx, cy)) return FLOW_INF;
-    return flow[idx(cx, cy)];
+    return flows[fl | 0][idx(cx, cy)];
   }
 
   // 가중치 흐름장(다익스트라): 금고(H)에서 바깥으로 퍼진다.
@@ -180,9 +208,11 @@
     return m;
   }
 
-  function cellCost(x, y) {
+  function cellCost(x, y, fl) {
     if (!inBounds(x, y)) return -1;
-    var c = cell(x, y);
+    var c = cell(x, y, fl);
+    if (fl > 0) return (c === 'i' || c === 'U') ? 1 : -1;
+    if (c === 'U') return 1;
     if (isFloorChar(c)) {
       if (turretAt(x, y)) return -1;
       return 1;
@@ -225,51 +255,76 @@
     return topK;
   }
 
-  function refreshFlow() {
-    flow.fill(FLOW_INF);
+  function stairUp(fl) {
+    for (var i = 0; i < stairs.length; i++) if (stairs[i].fl === fl && stairs[i].to === fl + 1) return stairs[i];
+    return null;
+  }
+
+  // 한 층의 흐름장. seeds: [[k, d], ...]
+  function flowFloor(fl, seeds) {
+    var F = flows[fl];
+    F.fill(FLOW_INF);
     heapK.length = 0;
     heapD.length = 0;
     var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    var hx = heart[0];
-    var hy = heart[1];
-    for (var d0 = 0; d0 < 4; d0++) {
-      var sx = hx + dirs[d0][0];
-      var sy = hy + dirs[d0][1];
-      var c0 = cellCost(sx, sy);
-      if (c0 < 0) continue;
-      var k0 = idx(sx, sy);
-      if (c0 < flow[k0]) {
-        flow[k0] = c0;
-        heapPush(k0, c0);
-      }
+    for (var s0 = 0; s0 < seeds.length; s0++) {
+      var k0 = seeds[s0][0], c0 = seeds[s0][1];
+      if (c0 < F[k0]) { F[k0] = c0; heapPush(k0, c0); }
     }
     var guard = 0;
     while (heapK.length && guard++ < 20000) {
       var kd = heapD[0];
       var k = heapPop();
-      if (kd > flow[k]) continue;
+      if (kd > F[k]) continue;
       var cx = k % W;
       var cy = (k / W) | 0;
       for (var d3 = 0; d3 < 4; d3++) {
         var nx = cx + dirs[d3][0];
         var ny = cy + dirs[d3][1];
-        var cc = cellCost(nx, ny);
+        var cc = cellCost(nx, ny, fl);
         if (cc < 0) continue;
         var nk = idx(nx, ny);
         var nd = kd + cc;
         if (nd > 30000) nd = 30000;
-        if (nd < flow[nk]) {
-          flow[nk] = nd;
+        if (nd < F[nk]) {
+          F[nk] = nd;
           heapPush(nk, nd);
         }
       }
+    }
+  }
+
+  // 3층 금고에서 시작해 계단을 거슬러 1층 바깥까지 퍼진다.
+  // 1층: 바닥 1, 멀쩡한 벽·문·창문 칸은 남은 HP 에 비례한 비용 → 좀비는 약한 곳으로 몰려 들어와 계단(U)으로 간다.
+  function refreshFlow() {
+    var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    var hx = heart[0];
+    var hy = heart[1];
+    var top = heartFl;
+    var seeds = [];
+    for (var d0 = 0; d0 < 4; d0++) {
+      var sx = hx + dirs[d0][0];
+      var sy = hy + dirs[d0][1];
+      var c0 = cellCost(sx, sy, top);
+      if (c0 >= 0) seeds.push([idx(sx, sy), c0]);
+    }
+    flowFloor(top, seeds);
+    for (var fl = top - 1; fl >= 0; fl--) {
+      var st = stairUp(fl);
+      var F = flows[fl];
+      if (!st) { F.fill(FLOW_INF); continue; }
+      var above = flows[fl + 1][idx(st.land[0], st.land[1])];
+      if (above >= FLOW_INF) above = 20000;
+      flowFloor(fl, [[idx(st.x, st.y), Math.min(29000, above + 2)]]);
     }
     flowDirty = false;
   }
 
   // 다음 칸. 멀쩡한 구간 칸이면 seg 에 id 를 담아 준다(그 칸을 공격해야 함).
   // bias(0~3): 같은 비용이면 좀비마다 다른 칸을 골라 한 줄로 뭉치지 않게 한다.
-  function nextStep(x, y, bias) {
+  function nextStep(x, y, bias, fl) {
+    fl = fl | 0;
+    var flow = flows[fl];
     var cx = Math.floor(x);
     var cy = Math.floor(y);
     var best = FLOW_INF;
@@ -293,8 +348,9 @@
       }
     }
     if (!found) return null;
-    var res = { x: bx + 0.5, y: by + 0.5, seg: null, heart: false };
-    var id = segMap[idx(bx, by)];
+    var res = { x: bx + 0.5, y: by + 0.5, seg: null, heart: false, stair: null };
+    if (cell(bx, by, fl) === 'U') res.stair = stairAt(bx, by, fl);
+    var id = fl === 0 ? segMap[idx(bx, by)] : null;
     if (id) {
       var seg = findSegment(id);
       if (seg && !seg.broken) res.seg = id;
@@ -302,12 +358,13 @@
     var here = flow[idx(cx, cy)];
     if (here < FLOW_INF && here <= best && !res.seg) {
       // 이미 금고 옆
-      if (Math.abs(cx - heart[0]) + Math.abs(cy - heart[1]) === 1) res.heart = true;
+      if (fl === heartFl && Math.abs(cx - heart[0]) + Math.abs(cy - heart[1]) === 1) res.heart = true;
     }
     return res;
   }
 
-  function targetNear(x, y) {
+  function targetNear(x, y, fl) {
+    fl = fl | 0;
     var cx = Math.floor(x);
     var cy = Math.floor(y);
     var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -315,8 +372,9 @@
       var nx = cx + dirs[i][0];
       var ny = cy + dirs[i][1];
       if (!inBounds(nx, ny)) continue;
-      var c = cell(nx, ny);
-      if (c === 'H') return { kind: 'heart', id: 'heart', x: nx, y: ny };
+      var c = cell(nx, ny, fl);
+      if (c === 'H' && fl === heartFl) return { kind: 'heart', id: 'heart', x: nx, y: ny };
+      if (fl > 0) continue;
       var id = segMap[idx(nx, ny)];
       if (id) {
         var seg = findSegment(id);
@@ -327,9 +385,44 @@
   }
 
   // 집 안(실내 i 칸)인지
-  function isInside(x, y) {
-    var c = cell(Math.floor(x), Math.floor(y));
-    return c === 'i' || c === 'P' || c === 'H' || c === 'I';
+  function isInside(x, y, fl) {
+    var cx = Math.floor(x), cy = Math.floor(y);
+    if (fl > 0) return inFoot(cx, cy);
+    var c = cell(cx, cy);
+    return c === 'i' || c === 'P' || c === 'H' || c === 'I' || c === 'U';
+  }
+
+  // 계단 칸이면 계단 정보
+  function stairAt(x, y, fl) {
+    var cx = Math.floor(x), cy = Math.floor(y);
+    fl = fl | 0;
+    for (var i = 0; i < stairs.length; i++) {
+      var s = stairs[i];
+      if (s.fl === fl && s.x === cx && s.y === cy) return s;
+    }
+    return null;
+  }
+
+  // 가장 가까운 계단(같은 층) — r 칸 안
+  function stairNear(x, y, fl, r) {
+    var best = null, bd = r == null ? 1.6 : r;
+    for (var i = 0; i < stairs.length; i++) {
+      var s = stairs[i];
+      if (s.fl !== (fl | 0)) continue;
+      var dx = s.x + 0.5 - x, dy = s.y + 0.5 - y, d = Math.sqrt(dx * dx + dy * dy);
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+
+  // viewFl 층에서 좀비 z 가 보이는가(쏘거나 겨눌 수 있는가):
+  // 같은 층이거나, 위층에서 창 밖 땅(집 바깥)의 좀비를 내려다볼 때
+  function zVisible(viewFl, z) {
+    var zf = (z && z.fl) | 0;
+    viewFl = viewFl | 0;
+    if (zf === viewFl) return true;
+    if (viewFl > 0 && zf === 0) return !inFoot(Math.floor(z.x), Math.floor(z.y));
+    return false;
   }
 
   // 스폰 지점의 방향 이름(북/남/동/서)
@@ -344,8 +437,9 @@
     return dy > 0 ? 's' : 'n';
   }
 
-  function castRay(x, y, angle, maxDist) {
+  function castRay(x, y, angle, maxDist, fl) {
     if (maxDist == null) maxDist = 64;
+    fl = fl | 0;
     var dirX = Math.cos(angle);
     var dirY = Math.sin(angle);
     var mapX = Math.floor(x);
@@ -374,8 +468,8 @@
     var dist = maxDist;
     var cellX = mapX;
     var cellY = mapY;
-    var ch = cell(mapX, mapY);
-    var segId = segMap[idx(mapX, mapY)] || null;
+    var ch = cell(mapX, mapY, fl);
+    var segId = fl ? null : (segMap[idx(mapX, mapY)] || null);
     var texU = 0;
     var guard = 0;
     while (guard++ < 256) {
@@ -389,8 +483,8 @@
         side = 1;
       }
       if (!inBounds(mapX, mapY)) break;
-      var c = cell(mapX, mapY);
-      if (isSolid(mapX, mapY, 'ray')) {
+      var c = cell(mapX, mapY, fl);
+      if (isSolid(mapX, mapY, 'ray', fl)) {
         if (side === 0) {
           dist = sideDistX - deltaX;
           texU = y + dist * dirY;
@@ -402,7 +496,7 @@
         cellX = mapX;
         cellY = mapY;
         ch = c;
-        segId = segMap[idx(mapX, mapY)] || null;
+        segId = fl ? null : (segMap[idx(mapX, mapY)] || null);
         break;
       }
       if (sideDistX > maxDist && sideDistY > maxDist) break;
@@ -492,10 +586,16 @@
     var mts = stage.mounts || [];
     for (i = 0; i < mts.length; i++) {
       var m = mts[i];
-      mounts.push({ id: m.id, type: m.type, x: m.x, y: m.y });
+      mounts.push({ id: m.id, type: m.type, x: m.x, y: m.y, fl: m.fl || 0, side: m.side || null });
     }
 
     heart = stage.heart || [16, 16];
+    heartFl = stage.heartFloor == null ? 0 : stage.heartFloor;
+    fgrid = [null, [], []];
+    var fls = stage.floors || [];
+    for (i = 0; i < fls.length && i < NFL - 1; i++) fgrid[i + 1] = fls[i].slice(0);
+    stairs = (stage.stairs || []).map(function (q) { return { fl: q.fl, x: q.x, y: q.y, to: q.to, land: q.land.slice(0) }; });
+    foot = stage.footprint ? stage.footprint.slice(0) : [0, 0, -1, -1];
     spawns = stage.spawns || [];
     playerStart = stage.playerStart || [16, 16, 0];
     stageIndex = si;
@@ -503,25 +603,7 @@
     flowDirty = true;
     refreshFlow();
 
-    var newTurrets = [];
-    for (i = 0; i < mounts.length; i++) {
-      var mount = mounts[i];
-      var pt = prevTurretMap[mount.id];
-      if (pt) {
-        newTurrets.push({
-          mountId: mount.id,
-          tid: pt.tid,
-          level: pt.level,
-          x: mount.x + 0.5,
-          y: mount.y + 0.5,
-          angle: pt.angle || 0,
-          cooldown: 0,
-          targetId: -1,
-          kills: pt.kills || 0
-        });
-      }
-    }
-    DD.State.turrets = newTurrets;
+    DD.State.turrets = syncTurrets(prevTurrets);
 
     var px = playerStart[0] + 0.5;
     var py = playerStart[1] + 0.5;
@@ -529,9 +611,83 @@
       DD.State.px = px;
       DD.State.py = py;
       DD.State.dir = playerStart[2] || 0;
+      DD.State.floor = 0;
     }
 
     DD.Bus.emit('map:loaded', { stage: si });
+  }
+
+  // 터렛을 현재 단계 설치대 위치에 다시 고정한다.
+  // 설치대 배치가 바뀐(옛 세이브) 경우: 같은 id 설치대로 옮기고, id 가 없거나 겹치면
+  // 옛 위치에서 가장 가까운 빈 설치대로, 빈 곳이 없으면 산 값 전액을 돌려준다.
+  function syncTurrets(list) {
+    list = list || [];
+    var byId = {};
+    var out = [];
+    var orphans = [];
+    var i, j;
+    for (i = 0; i < mounts.length; i++) byId[mounts[i].id] = mounts[i];
+    var byIdAll = {};
+    for (i = 0; i < mounts.length; i++) byIdAll[mounts[i].id] = mounts[i];
+    var taken = {};
+    function mk(m, pt) {
+      taken[m.id] = true;
+      return {
+        mountId: m.id,
+        tid: pt.tid,
+        level: pt.level || 1,
+        fl: m.fl || 0,
+        x: m.x + 0.5,
+        y: m.y + 0.5,
+        angle: pt.angle || 0,
+        cooldown: 0,
+        targetId: -1,
+        kills: pt.kills || 0
+      };
+    }
+    for (i = 0; i < list.length; i++) {
+      var pt = list[i];
+      if (!pt || !pt.tid) continue;
+      var m = byId[pt.mountId];
+      if (m && !taken[m.id]) out.push(mk(m, pt));
+      else orphans.push(pt);
+    }
+    var refund = 0;
+    for (i = 0; i < orphans.length; i++) {
+      var o = orphans[i], best = null, bd = 1e9;
+      var ofl = 0;
+      if (byIdAll[o.mountId]) ofl = byIdAll[o.mountId].fl || 0;
+      var ox = typeof o.x === 'number' ? o.x : heart[0] + 0.5, oy = typeof o.y === 'number' ? o.y : heart[1] + 0.5;
+      for (j = 0; j < mounts.length; j++) {
+        if (taken[mounts[j].id]) continue;
+        if ((mounts[j].fl || 0) !== ofl) continue; // 바깥 터렛은 바깥 설치대로만
+        var dx = mounts[j].x + 0.5 - ox, dy = mounts[j].y + 0.5 - oy, d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = mounts[j]; }
+      }
+      if (best) out.push(mk(best, o));
+      else if (DD.Turrets && DD.Turrets.refundValue) refund += DD.Turrets.refundValue(o) * 2;
+    }
+    if (refund > 0) {
+      DD.State.coins = (DD.State.coins || 0) + refund;
+      setTimeout(function () {
+        if (DD.Bus) DD.Bus.emit('toast', { text: '설치대 자리가 바뀌어 터렛 값 ' + refund + '코인을 돌려받았어요', duration: 3000 });
+      }, 600);
+    }
+    return out;
+  }
+
+  // 세이브를 불러온 뒤 등: 터렛 좌표를 설치대에 다시 맞춘다
+  function resyncTurrets() {
+    if (!loaded) return;
+    var before = JSON.stringify((DD.State.turrets || []).map(function (t) { return [t.mountId, t.x, t.y, t.fl || 0]; }));
+    var prev = DD.State.turrets || [];
+    var next = syncTurrets(prev);
+    // 위치·설치대가 같으면 기존 객체(쿨다운 등)를 유지
+    var after = JSON.stringify(next.map(function (t) { return [t.mountId, t.x, t.y, t.fl || 0]; }));
+    if (before === after) return;
+    DD.State.turrets = next;
+    flowDirty = true;
+    refreshFlow();
   }
 
   function computeMaxHp(type) {
@@ -540,9 +696,10 @@
     if (!data) {
       data = DD.Data.reinforce.r_wood || { wallHp: 50, doorHp: 30, windowHp: 20 };
     }
-    if (type === 'door') return data.doorHp;
-    if (type === 'window') return data.windowHp;
-    return data.wallHp;
+    var mul = DD.Cfg ? DD.Cfg.get('houseHp') : 1;
+    if (type === 'door') return Math.round(data.doorHp * mul);
+    if (type === 'window') return Math.round(data.windowHp * mul);
+    return Math.round(data.wallHp * mul);
   }
 
   function update(dt) {
@@ -579,6 +736,8 @@
       var current = DD.State.expansion || 0;
       if (current !== stageIndex) {
         load(current);
+      } else {
+        resyncTurrets();
       }
     });
     load(DD.State.expansion || 0);
@@ -586,6 +745,7 @@
 
   Map.init = init;
   Map.load = load;
+  Map.resyncTurrets = resyncTurrets;
   Map.cell = cell;
   Map.isSolid = isSolid;
   Map.segmentAt = segmentAt;
@@ -601,6 +761,14 @@
   Map.getHeart = function () {
     return heart;
   };
+  Map.getHeartFloor = function () { return heartFl; };
+  Map.getStairs = function () { return stairs; };
+  Map.stairAt = stairAt;
+  Map.stairNear = stairNear;
+  Map.zVisible = zVisible;
+  Map.inFoot = function (x, y) { return inFoot(Math.floor(x), Math.floor(y)); };
+  Map.footprint = function () { return foot; };
+  Map.floors = function () { return NFL; };
   Map.getMounts = function () {
     return mounts;
   };

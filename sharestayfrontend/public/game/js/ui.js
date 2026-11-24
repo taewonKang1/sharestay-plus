@@ -268,6 +268,18 @@
     $('ai-tip').style.display = card.tip ? '' : 'none';
     var m = card.mission;
     $('ai-mission').textContent = (m && m.label && m.type !== 'none') ? '🎯 오늘 밤 미션: ' + m.label + (m.reward ? ' (+' + fmt(m.reward) + '코인)' : '') : '';
+    var sEl = $('ai-stats');
+    if (sEl) {
+      var ns = card.kind === 'briefing' ? card.stats : null;
+      sEl.innerHTML = '';
+      if (ns) {
+        var parts = [['처치', fmt(ns.kills || 0)], ['헤드샷', fmt(ns.headshots || 0)], ['터렛 처치', fmt(ns.turretKills || 0)], ['명중률', (ns.shots > 0 ? ns.accuracy + '%' : '-')]];
+        for (var pi = 0; pi < parts.length; pi++) {
+          var it = mk('span', pi === 1 ? 'hs' : null, parts[pi][0] + ' '); it.appendChild(mk('b', null, parts[pi][1])); sEl.appendChild(it);
+        }
+      }
+      sEl.style.display = ns ? '' : 'none';
+    }
     c.classList.add('on');
     document.body.classList.add('ai-on');
     clearTimeout(aiTimer);
@@ -409,6 +421,24 @@
       var near = !!nearMount();
       if (hudCache.near !== near) { hudCache.near = near; ub.classList.toggle('near', near); }
     }
+    // 층 표시 + 계단 안내(PC: E 안내 글, 터치: 계단 버튼)
+    var fl = State.floor | 0;
+    if (hudCache.fl !== fl) {
+      hudCache.fl = fl;
+      var fc = $('floor-chip');
+      if (fc) { fc.textContent = (fl + 1) + '층'; fc.classList.toggle('up', fl > 0); }
+    }
+    var sn = null;
+    if ((st === 'day' || st === 'night') && DD.Player && DD.Player.stairNearby && !(State.hp <= 0)) { try { sn = DD.Player.stairNearby(); } catch (e) { sn = null; } }
+    var skey = sn ? sn.fl + '>' + sn.to : '';
+    if (hudCache.stair !== skey) {
+      hudCache.stair = skey;
+      var arrow = sn ? (sn.to > sn.fl ? '⬆' : '⬇') : '';
+      var sh = $('stair-hint');
+      if (sh) { sh.classList.toggle('on', !!sn); sh.innerHTML = sn ? '<b>E</b> 또는 계단으로 걸어가기 — ' + arrow + ' ' + (sn.to + 1) + '층' : ''; }
+      var sb = $('btn-stairs');
+      if (sb) { sb.classList.toggle('show', !!sn); sb.innerHTML = sn ? arrow + '<br><small>' + (sn.to + 1) + '층</small>' : ''; }
+    }
   }
 
   function stageMounts() {
@@ -418,6 +448,7 @@
   function nearMount() {
     var ms = stageMounts();
     for (var i = 0; i < ms.length; i++) {
+      if ((ms[i].fl | 0) !== (State.floor | 0)) continue;
       var dx = ms[i].x + 0.5 - State.px, dy = ms[i].y + 0.5 - State.py;
       if (dx * dx + dy * dy <= 1.44) return ms[i];
     }
@@ -428,7 +459,7 @@
   var mmCtx = null, mmBase = null, mmBaseKey = '', mmTimer = 0;
   var MAPN = 32;
   function mapBaseKey() {
-    var segs = State.segments || [], k = (State.expansion || 0) + ':';
+    var segs = State.segments || [], k = (State.expansion || 0) + ':' + (State.floor | 0) + ':';
     for (var i = 0; i < segs.length; i++) k += segs[i].broken ? 'b' : (segs[i].hp < segs[i].maxHp * 0.5 ? 'h' : 'o');
     return k;
   }
@@ -443,13 +474,29 @@
       var sg = segs[i];
       for (var j = 0; j < (sg.cells || []).length; j++) segAt[sg.cells[j][0] + ',' + sg.cells[j][1]] = sg;
     }
+    var vfl = State.floor | 0;
     for (var cy = 0; cy < MAPN; cy++) {
       for (var cx = 0; cx < MAPN; cx++) {
         var ch = DD.Map.cell(cx, cy), col = null;
+        if (vfl > 0) {
+          // 위층: 집 밖은 마당을 어둡게, 집 안은 위층 칸
+          var uc = DD.Map.cell(cx, cy, vfl);
+          if (uc !== ' ') {
+            col = uc === 'W' ? '#e8d9b8' : uc === 'O' ? '#7cc6ff' : uc === 'H' ? '#ffd23f' : (uc === 'U' || uc === 'L') ? '#ffffff' : '#6b4a2b';
+            x.fillStyle = col; x.fillRect(cx, cy, 1, 1);
+            continue;
+          }
+          if (ch === 'F' || ch === 'T') col = '#3d424a';
+          else if (ch === 'S') col = '#3a1520';
+          else if (ch === '.' || ch === ',') col = ch === '.' ? '#1d3a17' : '#182214';
+          if (col) { x.fillStyle = col; x.fillRect(cx, cy, 1, 1); }
+          continue;
+        }
         var sgg = segAt[cx + ',' + cy];
         if (sgg) col = sgg.broken ? '#ff3b3b' : (sgg.hp < sgg.maxHp * 0.5 ? '#ffb02e' : (sgg.type === 'wall' ? '#e8d9b8' : '#c9a36b'));
         else if (ch === 'F' || ch === 'T') col = '#6d7480';
         else if (ch === 'i' || ch === 'P' || ch === 'I') col = '#6b4a2b';
+        else if (ch === 'U') col = '#ffffff';
         else if (ch === 'W' || ch === 'N') col = '#e8d9b8';
         else if (ch === 'H') col = '#ffd23f';
         else if (ch === 'S') col = '#5a1f2a';
@@ -474,15 +521,26 @@
     x.imageSmoothingEnabled = false;
     if (mmBase) x.drawImage(mmBase, 0, 0, W, W);
     var ts = State.turrets || [];
-    x.fillStyle = '#5aa9ff';
-    for (var i = 0; i < ts.length; i++) x.fillRect(ts[i].x * sc - 3, ts[i].y * sc - 3, 6, 6);
+    var vf = State.floor | 0;
+    for (var i = 0; i < ts.length; i++) {
+      x.fillStyle = (ts[i].fl | 0) === vf ? '#5aa9ff' : 'rgba(90,169,255,0.45)';
+      x.fillRect(ts[i].x * sc - 3, ts[i].y * sc - 3, 6, 6);
+    }
     var zs = State.zombies || [];
+    var MP = DD.Map;
     for (var j = 0; j < zs.length; j++) {
       var z = zs[j];
       if (z.state === 'dying') continue;
       var boss = z.boss || z.isBoss || /boss/.test(z.type || '');
-      x.fillStyle = boss ? '#ff00ff' : '#ff3030';
-      x.beginPath(); x.arc(z.x * sc, z.y * sc, boss ? 4.5 : 2.6, 0, Math.PI * 2); x.fill();
+      // 지금 층에서 보이는 좀비는 진하게, 다른 층(위·아래) 좀비는 흐린 테두리로
+      var vis = !MP || !MP.zVisible || MP.zVisible(vf, z);
+      if (vis) {
+        x.fillStyle = boss ? '#ff00ff' : '#ff3030';
+        x.beginPath(); x.arc(z.x * sc, z.y * sc, boss ? 4.5 : 2.6, 0, Math.PI * 2); x.fill();
+      } else {
+        x.strokeStyle = boss ? 'rgba(255,0,255,0.8)' : 'rgba(255,90,90,0.8)'; x.lineWidth = 1.2;
+        x.beginPath(); x.arc(z.x * sc, z.y * sc, boss ? 4 : 2.4, 0, Math.PI * 2); x.stroke();
+      }
     }
     if (State.state === 'night' && now() - heartHitAt < 1600) {
       var hpp = heartPos();
@@ -636,8 +694,16 @@
     if (State.state !== 'night') return;
     var hp = heartPos();
     heartHitAt = now();
-    var inside = DD.Map && DD.Map.isInside ? DD.Map.isInside(State.px, State.py) : false;
+    var inside = DD.Map && DD.Map.isInside ? DD.Map.isInside(State.px, State.py, State.floor | 0) : false;
     var tgt = null, label = '💰 금고 공격!';
+    var hfl = DD.Map && DD.Map.getHeartFloor ? DD.Map.getHeartFloor() : 0;
+    var pfl = State.floor | 0;
+    if (inside && pfl < hfl && DD.Map.getStairs) {
+      // 금고는 위층: 이 층의 올라가는 계단을 가리킨다
+      var sts = DD.Map.getStairs();
+      for (var si = 0; si < sts.length; si++) if (sts[si].fl === pfl && sts[si].to === pfl + 1) tgt = { x: sts[si].x + 0.5, y: sts[si].y + 0.5 };
+      if (tgt) label = '💰 ' + (hfl + 1) + '층 금고 공격! 계단으로';
+    }
     if (!inside && DD.Player && DD.Player.findDoorOutside) {
       // 밖에 있으면 금고(벽 너머)가 아니라 들어갈 문을 가리킨다
       var od = null;
@@ -655,8 +721,9 @@
     vaultTimer = setTimeout(function () { document.body.classList.remove('vault-alarm'); }, 1400);
     if (now() - heartWarnAt > 8000) {
       heartWarnAt = now();
-      if (!coach('heart1', '💰 금고가 공격받고 있어요!', inside ? '금고 옆 좀비부터 잡으세요! (빨간 화살표)' : '좀비가 창문으로 들어왔어요. 빨간 화살표를 따라 문으로 들어가 금고 옆 좀비를 잡으세요.', 6000)) {
-        showBanner(inside ? '💰 금고가 공격받아요! 금고 옆 좀비를 잡으세요' : '💰 금고가 공격받아요! 집 안으로!', 'danger', 2800);
+      var up = inside && pfl < hfl;
+      if (!coach('heart1', '💰 ' + (hfl + 1) + '층 금고가 공격받고 있어요!', up ? '좀비가 계단으로 올라갔어요. 빨간 화살표를 따라 계단으로 올라가 금고 옆 좀비를 잡으세요.' : inside ? '금고 옆 좀비부터 잡으세요! (빨간 화살표)' : '좀비가 집 안 계단으로 3층 금고까지 올라갔어요. 문으로 들어가 계단을 오르세요.', 6000)) {
+        showBanner(up ? '💰 금고가 공격받아요! 계단으로 올라가세요' : inside ? '💰 금고가 공격받아요! 금고 옆 좀비를 잡으세요' : '💰 금고가 공격받아요! 집 안으로!', 'danger', 2800);
       }
     }
   }
@@ -931,7 +998,11 @@
     } else if (houseTab === 'mounts') {
       var ms = stageMounts();
       if (!ms.length) { box.appendChild(mk('div', 'empty-msg', '설치대가 없어요')); return; }
-      for (var m = 0; m < ms.length; m++) grid.appendChild(mountCard(ms[m], false));
+      var nIn = 0;
+      for (var mi = 0; mi < ms.length; mi++) if (ms[mi].fl) nIn++;
+      box.appendChild(mountMap(ms));
+      box.appendChild(mk('div', 'sec', '설치대 ' + ms.length + '곳 — 바깥 ' + (ms.length - nIn) + ' · 2층 실내 벽 ' + nIn + ' (실내 터렛은 창밖 마당과 계단으로 올라온 좀비를 함께 쏴요)'));
+      for (var m = 0; m < ms.length; m++) grid.appendChild(mountCard(ms[m], false, m + 1));
     } else if (houseTab === 'reinforce') {
       var R = D().reinforce || {};
       var ord = ['r_wood', 'r_brick', 'r_steel', 'r_titanium'];
@@ -1031,7 +1102,64 @@
     var r = (D().reinforce || {})[State.reinforce];
     return (r && r.price) ? Math.round(r.price / 4) : 50; // house.js addBarricade 와 같은 계산
   }
-  function mountCard(mount, compact) {
+  // 터렛 배치 지도: 1층 마당(바깥 설치대 ●)과 2층 벽(실내 설치대 ◆). 번호는 아래 카드 번호와 같다
+  function mountMap(ms) {
+    var wrap = mk('div', 'mmap');
+    wrap.style.cssText = 'display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:2px 0 8px;';
+    var st = DD.Maps && DD.Maps.stages && DD.Maps.stages[State.expansion || 0];
+    if (!st || !DD.Map || !DD.Map.cell) return wrap;
+    var fp = st.footprint || [10, 10, 21, 21];
+    var pad = 3, x0 = fp[0] - pad, y0 = fp[1] - pad, w = fp[2] - fp[0] + 1 + pad * 2, h = fp[3] - fp[1] + 1 + pad * 2;
+    var turretOn = {};
+    var ts = State.turrets || [];
+    for (var t = 0; t < ts.length; t++) turretOn[ts[t].mountId] = ts[t];
+    var CS = 13;
+    [0, 1].forEach(function (fl) {
+      var box = mk('div', '');
+      box.style.cssText = 'text-align:center;font-weight:900;font-size:12px;color:var(--dim);';
+      var cv = document.createElement('canvas');
+      cv.width = w * CS; cv.height = h * CS;
+      cv.className = 'mount-map';
+      cv.setAttribute('data-floor', String(fl));
+      cv.style.cssText = 'width:' + (w * CS) + 'px;max-width:44vw;height:auto;border-radius:10px;border:2px solid rgba(0,0,0,.6);background:#1b2a16;display:block;';
+      var g = cv.getContext('2d');
+      for (var yy = 0; yy < h; yy++) {
+        for (var xx = 0; xx < w; xx++) {
+          var cx = x0 + xx, cy = y0 + yy, col = null;
+          var ch = fl ? DD.Map.cell(cx, cy, fl) : DD.Map.cell(cx, cy);
+          if (fl && ch === ' ') { var gc = DD.Map.cell(cx, cy); col = gc === 'F' ? '#3d424a' : gc === ',' ? '#182214' : '#1d3a17'; }
+          else if (ch === 'W' || ch === 'D') col = ch === 'D' ? '#c9a36b' : '#e8d9b8';
+          else if (ch === 'N' || ch === 'O') col = '#7cc6ff';
+          else if (ch === 'i' || ch === 'P' || ch === 'I') col = '#6b4a2b';
+          else if (ch === 'U' || ch === 'L') col = '#ffffff';
+          else if (ch === 'H') col = '#ffd23f';
+          else if (ch === 'F') col = '#6d7480';
+          else if (ch === '.') col = '#2d5a22';
+          else if (ch === ',') col = '#24331f';
+          if (col) { g.fillStyle = col; g.fillRect(xx * CS, yy * CS, CS, CS); }
+        }
+      }
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 10px sans-serif';
+      for (var i = 0; i < ms.length; i++) {
+        var m = ms[i];
+        if ((m.fl | 0) !== fl) continue;
+        var px = (m.x - x0 + 0.5) * CS, py = (m.y - y0 + 0.5) * CS, on = !!turretOn[m.id];
+        g.fillStyle = on ? '#7cff4f' : (fl ? '#2f8fe0' : '#e0304a');
+        g.strokeStyle = '#000'; g.lineWidth = 2;
+        g.beginPath();
+        if (fl) { g.moveTo(px, py - 8); g.lineTo(px + 8, py); g.lineTo(px, py + 8); g.lineTo(px - 8, py); g.closePath(); }
+        else g.arc(px, py, 7, 0, Math.PI * 2);
+        g.fill(); g.stroke();
+        g.fillStyle = on ? '#103000' : '#fff';
+        g.fillText(String(i + 1), px, py + 0.5);
+      }
+      box.appendChild(cv);
+      box.appendChild(mk('div', '', fl ? '2층 (◆ 실내 벽 설치대)' : '1층 마당 (● 바깥 설치대)'));
+      wrap.appendChild(box);
+    });
+    return wrap;
+  }
+  function mountCard(mount, compact, num) {
     var md = (D().mounts || {})[mount.type] || {};
     var card = mk('div', 'card'); card.setAttribute('data-card', mount.id);
     var here = null, ts = State.turrets || [];
@@ -1041,7 +1169,7 @@
     var tx = mk('div', 'tx');
     var mdir = '';
     try { mdir = DD.Economy && DD.Economy.mountDir ? DD.Economy.mountDir(mount) : ''; } catch (e) { mdir = ''; }
-    tx.appendChild(mk('div', 'nm', mdir + (md.name || '설치대') + (here ? ' — ' + (td.name || here.tid) + ' Lv.' + here.level : ' — 비어 있음')));
+    tx.appendChild(mk('div', 'nm', (num ? num + '. ' : '') + mdir + (md.name || '설치대') + (here ? ' — ' + (td.name || here.tid) + ' Lv.' + here.level : ' — 비어 있음')));
     var b = md.bonus || {}, bs = [];
     if (b.range) bs.push('사거리 +' + b.range);
     if (b.dmgMul) bs.push('피해 +' + Math.round(b.dmgMul * 100) + '%');
@@ -1326,6 +1454,7 @@
     box.appendChild(statBox('이번 판 처치', fmt(Math.max(State.totalKills || 0, State.kills || 0))));
     box.appendChild(statBox('최고 콤보', fmt(Math.max(s.bestCombo || 0, s.bestComboAll || 0))));
     box.appendChild(statBox('명중률', acc));
+    box.appendChild(statBox('헤드샷', fmt(s.headshotsAll || 0)));
     if (Array.isArray(extra)) box.appendChild(statBox(extra[0], extra[1]));
   }
   function showGameOver(p) {

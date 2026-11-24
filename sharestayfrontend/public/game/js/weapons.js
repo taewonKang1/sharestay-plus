@@ -13,6 +13,12 @@
   }
 
   var PLANE = Math.tan(0.66 / 2); // render.js FOV 와 같게
+  var PITCH_MAX = 0.62;          // 위아래 시점 한계 (render.js·player.js 와 같게)
+  var EYE_Z = 0.5;               // 눈높이 (render.js POSZ)
+  // 헤드샷: 그림(불투명 상자) 위쪽 이 비율이 머리. 보스는 그림마다 다름.
+  var HEAD_FRAC = { z_boss_grant: 0.27, z_boss_demon: 0.34, z_boss_hybrid: 0.3 };
+  var HEAD_FRAC_DEFAULT = 0.3;
+  var HEAD_MUL = 2.0, HEAD_MUL_BOSS = 1.5, HEAD_MUL_PELLET = 1.5;
   var SWITCH_DUR = 0.32;
   var MUZZLE_DUR = 0.06;
 
@@ -52,6 +58,7 @@
     rockets: [],
     hitT: 0,
     killT: 0,
+    headT: 0,
     dmgNums: [],
     hurts: [],
     time: 0,
@@ -229,9 +236,14 @@
   // ---------------------------------------------------------------------------
   // 총알 레이 (벽까지 거리). 문·창문·부서진 구간은 통과.
   // ---------------------------------------------------------------------------
-  function bulletPassable(cx, cy) {
+  function bulletPassable(cx, cy, fl) {
     var Map = DD.Map;
     if (!Map || typeof Map.cell !== 'function') return true;
+    if (fl > 0) {
+      // 위층: 바닥·창문·바깥 허공(창밖 마당으로)은 통과, 벽·계단·금고는 막힘
+      var u = Map.cell(cx, cy, fl);
+      return u === 'i' || u === 'O' || u === ' ';
+    }
     var c = Map.cell(cx, cy);
     if (c === ',' || c === '.' || c === 'i' || c === 'S' || c === 'P') return true;
     if (c === 'D' || c === 'N') return true;
@@ -247,7 +259,8 @@
     return false;
   }
 
-  function bulletWallDist(x, y, angle, maxDist) {
+  function bulletWallDist(x, y, angle, maxDist, fl) {
+    fl = fl | 0;
     var dirX = Math.cos(angle);
     var dirY = Math.sin(angle);
     var mapX = Math.floor(x);
@@ -263,7 +276,7 @@
       else { d = sideY; sideY += deltaY; mapY += stepY; }
       if (d > maxDist) return maxDist;
       if (mapX < 0 || mapY < 0 || mapX >= 32 || mapY >= 32) return d;
-      if (!bulletPassable(mapX, mapY)) return d;
+      if (!bulletPassable(mapX, mapY, fl)) return d;
     }
     return maxDist;
   }
@@ -284,9 +297,27 @@
 
   // 플레이어 사격용: 화면에 보이는 스프라이트 폭으로 판정.
   // 반환: 가까운 순 [{z, d}]
+  function aimTan() {
+    var p = +DD.State.pitch || 0;
+    var pmin = (DD.State.floor | 0) > 0 ? -0.85 : -PITCH_MAX; // 위층은 창밖 아래를 더 내려다봄 (player.js 와 같게)
+    if (p > PITCH_MAX) p = PITCH_MAX; else if (p < pmin) p = pmin;
+    return Math.tan(p);
+  }
+  function cfgv(k) { return DD.Cfg ? DD.Cfg.get(k) : (k === 'headshotMult' ? 2 : 1); }
+  // 헤드샷 배수: 관리자 설정 headshotMult(기본 2). 보스는 1+(m-1)/2, 산탄 알갱이는 보스와 같게
+  function headMul(z, pellet) {
+    var m = cfgv('headshotMult');
+    if (!(m > 0)) m = HEAD_MUL;
+    if (z.boss || pellet) return 1 + (m - 1) / 2;
+    return m;
+  }
+
   function traceShot(x, y, angle, maxRange, extraR) {
     var out = [];
-    var wallD = bulletWallDist(x, y, angle, maxRange);
+    var tanP = aimTan();
+    var vfl = DD.State.floor | 0;
+    var Mp = DD.Map;
+    var wallD = bulletWallDist(x, y, angle, maxRange, vfl);
     var zs = DD.State.zombies || [];
     var cs = Math.cos(angle);
     var sn = Math.sin(angle);
@@ -298,6 +329,7 @@
       var z = zs[i];
       // 땅에서 올라오는 중(무적)인 좀비는 총알이 지나감 → 뒤의 좀비가 맞음
       if (!z || z.state === 'dying' || z.state === 'spawn' || z.hp <= 0) continue;
+      if (Mp && Mp.zVisible && !Mp.zVisible(vfl, z)) continue; // 다른 층(창밖 마당 제외)은 못 맞힘
       var dx = z.x - x;
       var dy = z.y - y;
       var depth = dx * cs + dy * sn;
@@ -309,26 +341,40 @@
       } else {
         half = PLANE * dims.h * zombieSize(z) / dims.w * 0.7;
       }
+      var bodyHalf = half;
       half += (extraR || 0);                         // 산탄 알갱이 크기
       var minHalf = 6 * pxToWorldAt1 * depth;        // 멀어도 조준선(±6px) 안이면 맞음
       if (half < minHalf) half = minHalf;
       if (depth < 1.0 && half < 0.38) half = 0.38;   // 코앞
-      if (lat <= half) out.push({ z: z, d: depth });
+      if (lat > half) continue;
+      // 세로: 조준선(화면 가운데)이 이 깊이에서 가리키는 높이 — 위아래 시점(pitch) 반영
+      var zh = (R && typeof R.zombieHeight === 'function') ? R.zombieHeight(z) : 0.84 * zombieSize(z);
+      var aimZ = EYE_Z + (vfl - (z.fl | 0)) + tanP * depth; // 좀비 발 기준 조준 높이(위층이면 그만큼 높음)
+      var tolV = Math.max(4 * pxToWorldAt1 * depth, extraR || 0);
+      if (depth < 1.0 && tolV < 0.12) tolV = 0.12;
+      if (aimZ < -tolV || aimZ > zh + tolV) continue; // 머리 위로 지나가거나 발밑 땅에 박힘
+      var hf = HEAD_FRAC[z.type] || HEAD_FRAC_DEFAULT;
+      var headHalf = Math.max(bodyHalf * 0.8, 3 * pxToWorldAt1 * depth) + (extraR || 0) * 0.5;
+      var head = aimZ >= zh * (1 - hf) && lat <= headHalf;
+      out.push({ z: z, d: depth, head: head });
     }
     out.sort(function (a, b) { return a.d - b.d; });
     return out;
   }
 
   // 공개 API(터렛 등): 예전과 같은 반환(좀비 id 배열, 가까운 순)
-  function hitScan(x, y, angle, range, pierce) {
+  function hitScan(x, y, angle, range, pierce, fl) {
     var hits = [];
-    var wallD = bulletWallDist(x, y, angle, range);
+    fl = fl | 0;
+    var Mp = DD.Map;
+    var wallD = bulletWallDist(x, y, angle, range, fl);
     var zs = DD.State.zombies || [];
     var cs = Math.cos(angle);
     var sn = Math.sin(angle);
     for (var i = 0; i < zs.length; i++) {
       var z = zs[i];
       if (!z || z.state === 'dying') continue;
+      if (Mp && Mp.zVisible && !Mp.zVisible(fl, z)) continue;
       var dx = z.x - x;
       var dy = z.y - y;
       var proj = dx * cs + dy * sn;
@@ -444,7 +490,8 @@
       y: py + Math.sin(dir) * 0.3,
       vx: Math.cos(dir) * speed,
       vy: Math.sin(dir) * speed,
-      dmg: st.dmg,
+      dmg: st.dmg * cfgv('playerDamage'),
+      fl: DD.State.floor | 0,
       radius: Math.max(splash.r, 1.6),
       life: (st.range * 1.5) / speed,
       effect: 'none'
@@ -503,13 +550,14 @@
     return null;
   }
 
-  function addDmgNum(z, dmg, kill) {
+  function addDmgNum(z, dmg, kill, head) {
     W.dmgNums.push({
       x: z.x + rand(-0.15, 0.15),
       y: z.y + rand(-0.15, 0.15),
-      h: (DD.Render && typeof DD.Render.zombieHeight === 'function') ? DD.Render.zombieHeight(z) + 0.05 : 0.25 * zombieSize(z),
+      h: ((DD.Render && typeof DD.Render.zombieHeight === 'function') ? DD.Render.zombieHeight(z) + 0.05 : 0.25 * zombieSize(z)) + (z.fl | 0),
       dmg: Math.round(dmg),
       kill: !!kill,
+      head: !!head,
       t: 0
     });
     if (W.dmgNums.length > 24) W.dmgNums.shift();
@@ -604,13 +652,16 @@
           var z = hits[h].z;
           var d = hits[h].d;
           var fall = d <= st.range ? 1 : clamp(1 - (d - st.range) / (st.range * (feel.falloff - 1) || 1) * 0.6, 0.4, 1);
-          var dmg = st.dmg * fall * (h === 0 ? 1 : 0.7);
-          if (!acc[z.id]) { acc[z.id] = { z: z, dmg: 0 }; order.push(z.id); }
+          var dmg = st.dmg * cfgv('playerDamage') * fall * (h === 0 ? 1 : 0.7);
+          if (hits[h].head) dmg *= headMul(z, pellets > 1);
+          if (!acc[z.id]) { acc[z.id] = { z: z, dmg: 0, head: false }; order.push(z.id); }
           acc[z.id].dmg += dmg;
+          if (hits[h].head) acc[z.id].head = true;
         }
       }
       var anyHit = false;
       var anyKill = false;
+      var anyHead = false;
       W.inShot = true;
       for (var k = 0; k < order.length; k++) {
         var e = acc[order[k]];
@@ -624,9 +675,14 @@
           anyHit = true;
           var killed = zz.hp <= 0 || zz.state === 'dying';
           if (killed) anyKill = true;
-          addDmgNum(zz, amt, killed);
+          addDmgNum(zz, amt, killed, e.head);
           if (specialId === 'a_sticky' || specialId === 'a_freeze') applySpecial(zz.id, specialId);
-          emit('weapon:hit', { zid: zz.id, dmg: amt, kill: killed, x: zz.x, y: zz.y, gid: gid });
+          if (e.head) {
+            anyHead = true;
+            if (stStats) { stStats.headshots = (stStats.headshots || 0) + 1; stStats.headshotsAll = (stStats.headshotsAll || 0) + 1; }
+            emit('weapon:headshot', { zid: zz.id, dmg: amt, kill: killed, x: zz.x, y: zz.y, gid: gid, boss: !!zz.boss });
+          }
+          emit('weapon:hit', { zid: zz.id, dmg: amt, kill: killed, x: zz.x, y: zz.y, gid: gid, head: !!e.head });
         }
       }
       W.inShot = false;
@@ -634,6 +690,7 @@
         W.hitT = 0.14;
         if (stStats) stStats.hits = (stStats.hits || 0) + 1;
         play(anyKill ? 'hitmark_kill' : 'hitmark');
+        if (anyHead) { W.headT = 0.5; play('headshot'); }
       }
       if (anyKill) W.killT = 0.32;
     }
@@ -765,6 +822,7 @@
     if (W.muzzleT > 0) W.muzzleT = Math.max(0, W.muzzleT - dt);
     if (W.hitT > 0) W.hitT = Math.max(0, W.hitT - dt);
     if (W.killT > 0) W.killT = Math.max(0, W.killT - dt);
+    if (W.headT > 0) W.headT = Math.max(0, W.headT - dt);
     // 반동 스프링(빠르게 튀고 부드럽게 복귀)
     W.kick += (0 - W.kick) * (1 - Math.exp(-dt * 11));
     W.shake = Math.max(0, W.shake - dt * 3);
@@ -975,7 +1033,7 @@
           ctx.lineWidth = 3;
           ctx.strokeStyle = 'rgba(0,0,0,' + (0.8 * al).toFixed(3) + ')';
           ctx.strokeText(String(dn.dmg), pr.x, pr.y);
-          ctx.fillStyle = dn.kill ? 'rgba(255,90,60,' + al.toFixed(3) + ')' : 'rgba(255,230,90,' + al.toFixed(3) + ')';
+          ctx.fillStyle = dn.head ? 'rgba(80,235,255,' + al.toFixed(3) + ')' : (dn.kill ? 'rgba(255,90,60,' + al.toFixed(3) + ')' : 'rgba(255,230,90,' + al.toFixed(3) + ')');
           ctx.fillText(String(dn.dmg), pr.x, pr.y);
         }
       }
@@ -992,6 +1050,28 @@
         ctx.strokeStyle = kill ? 'rgba(255,60,50,' + t.toFixed(3) + ')' : 'rgba(255,255,255,' + t.toFixed(3) + ')';
         ctx.lineWidth = kill ? 2.2 : 1.8;
         strokeX(ctx, cx, cy, r0, r1);
+      }
+      // 4-1) 헤드샷: 금빛 큰 X + '헤드샷!' 글자
+      if (W.headT > 0) {
+        var ht = W.headT / 0.5;
+        var hr0 = 7, hr1 = 17 + (1 - ht) * 5;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(0,0,0,' + (0.65 * ht).toFixed(3) + ')';
+        ctx.lineWidth = 5;
+        strokeX(ctx, cx, cy, hr0, hr1);
+        ctx.strokeStyle = 'rgba(255,205,40,' + ht.toFixed(3) + ')';
+        ctx.lineWidth = 2.6;
+        strokeX(ctx, cx, cy, hr0, hr1);
+        var hpop = ht > 0.85 ? 1 + (ht - 0.85) * 2.4 : 1;
+        ctx.font = 'bold ' + Math.round(15 * hpop) + 'px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        var hy = cy - 30 - (1 - ht) * 8;
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = 'rgba(0,0,0,' + (0.8 * Math.min(1, ht * 1.6)).toFixed(3) + ')';
+        ctx.strokeText('헤드샷!', cx, hy);
+        ctx.fillStyle = 'rgba(255,215,60,' + Math.min(1, ht * 1.6).toFixed(3) + ')';
+        ctx.fillText('헤드샷!', cx, hy);
       }
       // 5) 장전 링
       if (W.reloading) {
@@ -1055,6 +1135,8 @@
     getViewModel: getViewModel,
     drawOverlay: drawOverlay,
     isReloading: function () { return W.reloading; },
+    headshotActive: function () { return W.headT > 0; },
+    traceShot: function (angle, range) { return traceShot(DD.State.px, DD.State.py, angle == null ? DD.State.dir : angle, range || 26, 0).map(function (h) { return { id: h.z.id, d: h.d, head: !!h.head }; }); },
     isSwitching: function () { return W.switchT > 0; },
     cycle: function (dir) {
       var inv = ensureInv();

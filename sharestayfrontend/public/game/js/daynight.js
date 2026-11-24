@@ -60,6 +60,7 @@
 
   function pickZombieType(day) {
     var mix = getSpawnData().mix(day);
+    if (mix.z_runner && DD.Cfg) { mix = Object.assign({}, mix); mix.z_runner *= Math.max(0, DD.Cfg.get('runnerRatio')); }
     var keys = Object.keys(mix);
     var sum = 0;
     for (var j = 0; j < keys.length; j++) { sum += mix[keys[j]]; }
@@ -82,6 +83,12 @@
     var nightTime = dayData.nightTime;
     var active = nightTime * (sp.activeFrac || 0.8);
     var first = day <= 1 ? 8 : 5;
+    if (DD.Cfg) {
+      // 관리자 난이도: 마릿수 = 기본 × spawnCount × daySpawn[일차], 무리 간격 × spawnInterval(밤 끝 10초 전까지)
+      total = Math.max(1, Math.round(total * DD.Cfg.get('spawnCount') * DD.Cfg.daySpawn(day)));
+      active = Math.min(nightTime - 10, first + (active - first) * DD.Cfg.get('spawnInterval'));
+      if (active < first) { active = first; }
+    }
     var weights = [], wsum = 0, i;
     for (i = 0; i < nWaves; i++) { var w = 1 + i * 0.35; weights.push(w); wsum += w; }
     var waves = [];
@@ -164,7 +171,7 @@
     var elapsed = DayNight._elapsed;
     var sides = w.sideList || ['n'];
     for (var i = 0; i < w.types.length; i++) {
-      q.push({ type: w.types[i], side: sides[i % sides.length], at: elapsed + Math.floor(i / sides.length) * 0.35 });
+      q.push({ type: w.types[i], side: sides[i % sides.length], at: elapsed + Math.floor(i / sides.length) * 0.35 * (DD.Cfg ? DD.Cfg.get('spawnInterval') : 1) });
     }
     if (w.boss) {
       q.push({ type: w.boss, side: sides[0], at: elapsed + 0.5, isBoss: true });
@@ -290,6 +297,7 @@
       st.killsPlayer = 0;
       st.killsTurret = 0;
       st.bestCombo = 0;
+      st.headshots = 0;
     }
   }
 
@@ -304,6 +312,8 @@
       DD.State.px = ps[0] + 0.5;
       DD.State.py = ps[1] + 0.5;
       DD.State.dir = ps[2] || 0;
+      DD.State.pitch = 0;
+      DD.State.floor = 0;
     }
   }
 
@@ -346,6 +356,7 @@
     DayNight._firstDayStarted = true;
     if (DD.State.day === 1 && !DD.State._startCoinsGiven) {
       var startCoins = (DD.Data.economy && DD.Data.economy.startCoins) || 300;
+      if (DD.Cfg && DD.Cfg.has('startCoins')) { startCoins = Math.max(0, Math.round(DD.Cfg.get('startCoins'))); } // 관리자 설정(절대값)
       DD.State._startCoinsGiven = true;
       if ((DD.State.coins || 0) < startCoins) {
         DD.State.coins = startCoins;
@@ -377,6 +388,7 @@
 
   // 새 게임: 상태 전체 초기화 후 1일차 낮 시작. (UI 의 '새 게임'·'다시 하기' 에서 호출)
   DayNight.newGame = function () {
+    if (DD.Cfg && DD.Cfg.applyData) { DD.Cfg.applyData(); }
     if (DD.State.reset) { DD.State.reset(true); }
     DD.State.totalKills = 0;
     DD.State.endless = false;

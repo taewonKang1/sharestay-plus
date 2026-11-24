@@ -14,7 +14,7 @@
     var TESLA_CHAIN = 2;
     var ROCKET_SPEED = 10;
     var ROCKET_RADIUS = 1.5;
-    var ROCKET_SPLASH_DMG = 20;
+    var ROCKET_SPLASH_DMG = 30;
     var STICKY_SLOW_MUL = 0.5;
     var STICKY_SLOW_TIME = 2;
     var FREEZE_TIME = 1;
@@ -51,10 +51,12 @@
         var rotSpeed = data.rotSpeed;
 
         var levelMul = 1.0;
+        var lvDmg = data.lvDmgMul || 1.2;
         for (var i = 1; i < t.level; i++) {
-            levelMul *= 1.2;
+            levelMul *= lvDmg;
         }
         dmg *= levelMul;
+        if (DD.Cfg) dmg *= DD.Cfg.get('turretDamage'); // 관리자 난이도 설정
         range *= Math.pow(1.1, t.level - 1);
         rof *= Math.pow(1.1, t.level - 1);
 
@@ -76,7 +78,7 @@
             rof: rof,
             rotSpeed: degToRad(rotSpeed),
             pellets: data.pellets || 1,
-            pierce: data.pierce || 0,
+            pierce: (data.pierce || 0) + (data.lvPierce || 0) * ((t.level || 1) - 1),
             chain: data.chain || 0,
             splash: data.splash || null,
             effect: data.effect || null
@@ -123,7 +125,7 @@
         var mounts = stage.mounts;
         for (var i = 0; i < mounts.length; i++) {
             if (mounts[i].id === mountId) {
-                return { x: mounts[i].x + 0.5, y: mounts[i].y + 0.5 };
+                return { x: mounts[i].x + 0.5, y: mounts[i].y + 0.5, fl: mounts[i].fl || 0 };
             }
         }
         return null;
@@ -154,12 +156,12 @@
         return current + (diff > 0 ? maxDelta : -maxDelta);
     }
 
-    function hasLineOfSight(x1, y1, x2, y2) {
+    function hasLineOfSight(x1, y1, x2, y2, fl) {
         var dist = DD.Utils.dist(x1, y1, x2, y2);
         if (dist < 0.01) return true;
 
         var angle = DD.Utils.angleTo(x1, y1, x2, y2);
-        var ray = DD.Map.castRay(x1, y1, angle, dist);
+        var ray = DD.Map.castRay(x1, y1, angle, dist, fl | 0);
         return ray.dist >= dist - 0.1;
     }
 
@@ -176,11 +178,13 @@
         for (var i = 0; i < zombies.length; i++) {
             var z = zombies[i];
             if (z.state === 'dying' || z.state === 'spawn') continue;
+            // 실내(2층 벽) 터렛: 2층 좀비와 창밖 마당 좀비. 바깥 터렛: 1층 높이 좀비만
+            if (DD.Map.zVisible && !DD.Map.zVisible(t.fl | 0, z)) continue;
 
             var dist = DD.Utils.dist(t.x, t.y, z.x, z.y);
             if (dist > stats.range) continue;
 
-            if (!hasLineOfSight(t.x, t.y, z.x, z.y)) continue;
+            if (!hasLineOfSight(t.x, t.y, z.x, z.y, t.fl)) continue;
 
             var score = 0;
             if (rule === 'nearest') {
@@ -191,6 +195,11 @@
                 score = -z.speed;
             } else if (rule === 'fastest') {
                 score = z.speed;
+            } else if (rule === 'sniper') {
+                // 저격: 강한 적(체력) + 집(금고)에 가까울수록 먼저. 보스는 늘 우선.
+                var hx = heartX(), hy = heartY();
+                var dh = DD.Utils.dist(hx, hy, z.x, z.y);
+                score = Math.min(z.hp, stats.dmg * 2) + Math.max(0, 14 - dh) * 18 + (z.boss ? 400 : 0);
             }
 
             if (score > bestScore) {
@@ -200,6 +209,15 @@
         }
 
         return best;
+    }
+
+    function heartX() {
+        var st = DD.Maps.stages[DD.State.expansion || 0];
+        return st && st.heart ? st.heart[0] + 0.5 : 15.5;
+    }
+    function heartY() {
+        var st = DD.Maps.stages[DD.State.expansion || 0];
+        return st && st.heart ? st.heart[1] + 0.5 : 15.5;
     }
 
     function applyEffectToZombie(z, effect, stats) {
@@ -222,7 +240,7 @@
         DD.Bus.emit('turret:fired', { tid: tid, targetId: target.id });
 
         if (tid === 't_minigun') {
-            var hits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0);
+            var hits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl);
             if (hits.length > 0) {
                 var firstHit = zById(hits[0]);
                 if (firstHit) {
@@ -234,8 +252,9 @@
             }
             t.cooldown = 1.0 / stats.rof;
         } else if (tid === 't_sniper') {
-            var pierceHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, SNIPER_PIERCE);
-            for (var i = 0; i < pierceHits.length && i < SNIPER_PIERCE; i++) {
+            var np = stats.pierce || SNIPER_PIERCE;
+            var pierceHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, np, t.fl);
+            for (var i = 0; i < pierceHits.length && i < np; i++) {
                 var z = zById(pierceHits[i]);
                 if (z) {
                     DD.Zombies.damage(z.id, stats.dmg, 'turret');
@@ -248,7 +267,7 @@
         } else if (tid === 't_shotgun') {
             for (var p = 0; p < SHOTGUN_PELLETS; p++) {
                 var spreadAngle = angle + (DD.Utils.randFloat(-1, 1) * SHOTGUN_SPREAD);
-                var pelletHits = DD.Weapons.hitScan(t.x, t.y, spreadAngle, stats.range, 0);
+                var pelletHits = DD.Weapons.hitScan(t.x, t.y, spreadAngle, stats.range, 0, t.fl);
                 if (pelletHits.length > 0) {
                     var pz = zById(pelletHits[0]);
                     if (pz) {
@@ -261,7 +280,7 @@
             }
             t.cooldown = 1.0 / stats.rof;
         } else if (tid === 't_freeze') {
-            var freezeHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0);
+            var freezeHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl);
             if (freezeHits.length > 0) {
                 var fz = zById(freezeHits[0]);
                 if (fz) {
@@ -280,8 +299,9 @@
                 id: Date.now() + Math.random(),
                 owner: 'turret',
                 kind: 'rocket',
-                x: t.x,
-                y: t.y,
+                x: t.x + (t.fl ? dx * 0.62 : 0), // 벽 속 설치대: 벽 밖에서 출발
+                y: t.y + (t.fl ? dy * 0.62 : 0),
+                fl: t.fl | 0,
                 vx: dx * ROCKET_SPEED,
                 vy: dy * ROCKET_SPEED,
                 dmg: stats.dmg,
@@ -291,7 +311,7 @@
             });
             t.cooldown = 1.0 / stats.rof;
         } else if (tid === 't_tesla') {
-            var teslaHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0);
+            var teslaHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl);
             if (teslaHits.length > 0) {
                 var mainZ = zById(teslaHits[0]);
                 if (mainZ) {
@@ -305,6 +325,7 @@
                     for (var c = 0; c < zombies.length && chainCount < TESLA_CHAIN; c++) {
                         var cz = zombies[c];
                         if (cz.id === mainZ.id || cz.state === 'dying') continue;
+                        if (DD.Map.zVisible && !DD.Map.zVisible(t.fl | 0, cz)) continue;
                         var cDist = DD.Utils.dist(mainZ.x, mainZ.y, cz.x, cz.y);
                         if (cDist < 3.0) {
                             DD.Zombies.damage(cz.id, stats.dmg, 'turret');
@@ -323,7 +344,7 @@
             }
             t.cooldown = 1.0 / stats.rof;
         } else if (tid === 't_sticky') {
-            var stickyHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0);
+            var stickyHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl);
             if (stickyHits.length > 0) {
                 var sz = zById(stickyHits[0]);
                 if (sz) {
@@ -418,6 +439,7 @@
             mountId: mountId,
             tid: tid,
             level: 1,
+            fl: pos.fl || 0,
             x: pos.x,
             y: pos.y,
             angle: 0,
@@ -476,6 +498,7 @@
         fromT.mountId = toMount;
         fromT.x = pos.x;
         fromT.y = pos.y;
+        fromT.fl = pos.fl || 0;
         fromT.cooldown = 0;
         fromT.targetId = -1;
 

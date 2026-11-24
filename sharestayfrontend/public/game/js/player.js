@@ -14,6 +14,8 @@
   var DASH_TIME = 0.2;
   var DASH_CD = 2.0;
   var LOOK_SENS = 0.0025;
+  var PITCH_MAX = 0.62;       // 위아래 시점 한계(약 ±35°) — render.js 와 같게
+  var PITCH_MIN_UP = -0.85;   // 위층에서는 창밖 아래(마당)를 더 내려다볼 수 있게(약 -49°)
   var TURN_SPEED = 2.6;
   var HEAL_PER_SEC = 5.0;
   var INTERACT_RANGE = 1.2;
@@ -77,7 +79,54 @@
     if (!map || typeof map.isSolid !== 'function') {
       return false;
     }
-    return map.isSolid(x, y, 'player');
+    return map.isSolid(x, y, 'player', DD.State.floor | 0);
+  }
+
+  function pitchMin() { return (DD.State.floor | 0) > 0 ? PITCH_MIN_UP : -PITCH_MAX; }
+
+  // ---------------------------------------------------------------- 층 이동(계단)
+  var stairCellKey = '';
+  var stairCd = 0;
+  var FLOOR_NAMES = ['1층', '2층', '3층'];
+  function floorName(f) { return FLOOR_NAMES[f] || ((f + 1) + '층'); }
+  // st: Map 계단 {fl,x,y,to,land}
+  function useStair(st, how) {
+    if (!st || stairCd > 0) return false;
+    var from = DD.State.floor | 0;
+    DD.State.floor = st.to;
+    DD.State.px = st.land[0] + 0.5;
+    DD.State.py = st.land[1] + 0.5;
+    // 계단에서 방 안쪽(도착 칸 방향)을 바라봄
+    DD.State.dir = Math.atan2(st.land[1] - st.y, st.land[0] - st.x);
+    velX = 0;
+    velY = 0;
+    stairCd = 0.45;
+    stairCellKey = st.land[0] + ',' + st.land[1];
+    unstick();
+    DD.Bus.emit('floor:change', { floor: st.to, from: from, how: how || 'walk' });
+    var hf = DD.Map && DD.Map.getHeartFloor ? DD.Map.getHeartFloor() : 2;
+    var tip = st.to === hf ? ' — 💰 금고가 있는 층' : (st.to > 0 ? ' — 창밖 아래 좀비를 쏠 수 있어요' : '');
+    DD.Bus.emit('toast', { text: (st.to > from ? '⬆ ' : '⬇ ') + floorName(st.to) + tip, duration: 1800 });
+    if (DD.Audio && DD.Audio.play) { try { DD.Audio.play('ui'); } catch (e) { } }
+    return true;
+  }
+  // 계단 칸에 걸어 들어가면 자동으로 오르내림(같은 칸에서 되돌아가지 않게 칸이 바뀔 때만)
+  function updateStairs(dt) {
+    if (stairCd > 0) stairCd -= dt;
+    var map = DD.Map;
+    if (!map || !map.stairAt) return;
+    var cx = Math.floor(DD.State.px), cy = Math.floor(DD.State.py);
+    var key = cx + ',' + cy;
+    if (key === stairCellKey) return;
+    stairCellKey = key;
+    var st = map.stairAt(cx, cy, DD.State.floor | 0);
+    if (st) useStair(st, 'walk');
+  }
+  // E 키·계단 버튼: 가까운 계단 사용
+  function stairNearby() {
+    var map = DD.Map;
+    if (!map || !map.stairNear) return null;
+    return map.stairNear(DD.State.px, DD.State.py, DD.State.floor | 0, 1.6);
   }
 
   function blockedAt(x, y) {
@@ -173,6 +222,7 @@
   }
 
   function isInsideHouse(x, y) {
+    if ((DD.State.floor | 0) > 0) return true;
     var stage = DD.Maps.stages[DD.State.expansion];
     var grid = stage.grid;
     var cx = Math.floor(x);
@@ -181,7 +231,7 @@
       return false;
     }
     var ch = grid[cy][cx];
-    return ch === 'i' || ch === 'P' || ch === 'H';
+    return ch === 'i' || ch === 'P' || ch === 'H' || ch === 'U';
   }
 
   function isOutsideFloor(ch) {
@@ -250,7 +300,9 @@
     }
     velX = 0;
     velY = 0;
-    if (isInsideHouse(DD.State.px, DD.State.py)) {
+    if ((DD.State.floor | 0) > 0) {
+      DD.Bus.emit('toast', { text: '🪟 ' + floorName(DD.State.floor | 0) + '에서 밤을 맞습니다 — 창밖 아래 좀비를 쏘세요', duration: 2400 });
+    } else if (isInsideHouse(DD.State.px, DD.State.py)) {
       var outside = findDoorOutside();
       if (outside) {
         DD.State.px = outside.x;
@@ -339,6 +391,13 @@
     if (ldx !== 0) {
       DD.State.dir += ldx * LOOK_SENS;
     }
+    var ldy = look.dy || 0;
+    if (ldy !== 0) {
+      var pv = (DD.State.pitch || 0) - ldy * LOOK_SENS;
+      var pmin = pitchMin();
+      DD.State.pitch = pv > PITCH_MAX ? PITCH_MAX : (pv < pmin ? pmin : pv);
+    }
+    if ((DD.State.pitch || 0) < pitchMin()) DD.State.pitch = pitchMin(); // 1층으로 내려오면 한계 안으로
     var turn = look.turn || 0;
     if (turn !== 0) {
       DD.State.dir += turn * TURN_SPEED * dt;
@@ -460,6 +519,7 @@
       var list = stage.mounts || [];
       for (var i = 0; i < list.length; i++) {
         var m = list[i];
+        if ((m.fl | 0) !== (DD.State.floor | 0)) continue;
         var d = dist(px, py, m.x + 0.5, m.y + 0.5);
         if (d < bestD) {
           bestD = d;
@@ -468,7 +528,12 @@
       }
     }
 
-    var segs = DD.State.segments || [];
+    var segs = (DD.State.floor | 0) > 0 ? [] : (DD.State.segments || []);
+    var stn = stairNearby();
+    if (stn) {
+      var sd0 = dist(px, py, stn.x + 0.5, stn.y + 0.5) - 0.4; // 계단은 조금 더 우선
+      if (sd0 < bestD) { bestD = sd0; best = { kind: 'stair', st: stn }; }
+    }
     for (var j = 0; j < segs.length; j++) {
       var s = segs[j];
       if (s.hp >= s.maxHp) {
@@ -499,7 +564,9 @@
     if (held && !interactHeld) {
       var target = findInteractTarget();
       if (target) {
-        if (target.kind === 'mount') {
+        if (target.kind === 'stair') {
+          useStair(target.st, 'key');
+        } else if (target.kind === 'mount') {
           DD.Bus.emit('mount:select', { mountId: target.id });
         } else if (target.kind === 'segment') {
           var cost = DD.House.getRepairCost ? DD.House.getRepairCost(target.id) : 0;
@@ -547,6 +614,7 @@
 
     unstick();
     updateMovement(dt);
+    updateStairs(dt);
     updateDash(dt);
     updateHeal(dt);
     updateInteract(dt);
@@ -560,8 +628,13 @@
     DD.State.px = start[0] + 0.5;
     DD.State.py = start[1] + 0.5;
     DD.State.dir = start[2];
-    DD.State.maxHp = MAX_HP;
-    DD.State.hp = MAX_HP;
+    DD.State.pitch = 0;
+    DD.State.floor = 0;
+    stairCellKey = '';
+    stairCd = 0;
+    var hpMax = Math.max(1, Math.round(MAX_HP * (DD.Cfg ? DD.Cfg.get('playerHp') : 1)));
+    DD.State.maxHp = hpMax;
+    DD.State.hp = hpMax;
     dead = false;
     bob = 0;
     bobPhase = 0;
@@ -590,6 +663,9 @@
     for (var i = 0; i < zs.length; i++) {
       var z = zs[i];
       if (!z || z.state === 'dying') {
+        continue;
+      }
+      if ((z.fl | 0) !== (DD.State.floor | 0)) {
         continue;
       }
       var d = dist(DD.State.px, DD.State.py, z.x, z.y);
@@ -663,6 +739,7 @@
     for (var i = 0; i < zs.length; i++) {
       var z = zs[i];
       if (!z || z.state === 'dying' || z.state === 'dead' || !(z.hp > 0)) continue;
+      if (z.fl) continue;
       var d = dist(x, y, z.x, z.y);
       if (z.boss || (z.type && String(z.type).indexOf('boss') !== -1)) d -= 3;
       if (d < best) best = d;
@@ -715,6 +792,8 @@
     DD.State.px = start[0] + 0.5;
     DD.State.py = start[1] + 0.5;
     DD.State.dir = start[2];
+    DD.State.pitch = 0;
+    DD.State.floor = 0;
     // 밤: 좀비(특히 보스)가 부활 지점 근처에 있으면 집 안·문 앞 중 좀비에서 가장 먼 곳에서 일어난다
     if (DD.State.phase === 'night') {
       var safe = safeReviveSpot(stage);
@@ -755,6 +834,10 @@
     return wasDashing;
   };
   Player.findDoorOutside = findDoorOutside;
+  Player.useStair = function (st) { return useStair(st || stairNearby(), 'button'); };
+  Player.stairNearby = stairNearby;
+  Player.floorName = floorName;
+  Player.pitchMin = pitchMin;
 
   DD.State.bob = 0;
   DD.State.hurtT = 0;

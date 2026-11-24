@@ -393,6 +393,11 @@
   // 집(금고) 기준 방향 이름: '동쪽 ', '북서쪽 '
   function mountDir(m) {
     var S = DD().State;
+    if (m && m.fl) {
+      // 실내 설치대: '2층 북쪽 ' + '벽'
+      var SN = { n: '북쪽', e: '동쪽', s: '남쪽', w: '서쪽' };
+      return (m.fl + 1) + '층 ' + (SN[m.side] ? SN[m.side] + ' ' : '');
+    }
     var st = DD().Maps && DD().Maps.stages && DD().Maps.stages[S.expansion || 0];
     var h = (st && st.heart) || [15, 15];
     var dx = m.x - h[0], dy = m.y - h[1], ns = '', ew = '';
@@ -913,7 +918,7 @@
     var ratio = 0;
     if (S.houseMaxHp > 0) ratio = clamp(S.houseHp / S.houseMaxHp, 0, 1);
     var sb = (D.economy && D.economy.survivalBonus) || 0;
-    var amt = Math.round(sb * S.day * ratio);
+    var amt = Math.round(sb * S.day * ratio * (DD().Cfg ? DD().Cfg.get('coinReward') : 1));
     if (amt > 0) add(amt);
   }
 

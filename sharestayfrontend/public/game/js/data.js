@@ -233,52 +233,53 @@
 
   var turrets = {
     t_minigun: {
-      name: '미니건', range: 7, rof: 7, dmg: 4, pellets: 1, rotSpeed: 180,
+      name: '미니건', range: 7, rof: 7, dmg: 6, pellets: 1, rotSpeed: 180,
       targetRule: 'nearest', effect: null, chain: 0, pierce: 0, splash: 0,
       price: 300, unlockDay: 1,
-      desc: '기관총. 4피해, 7발/초, 사거리 7, 300코인',
+      desc: '기관총. 6피해, 7발/초, 사거리 7, 300코인',
       icon: 'turret_t_minigun'
     },
     t_shotgun: {
-      name: '산탄 포', range: 5, rof: 1, dmg: 10, pellets: 5, rotSpeed: 90,
+      name: '산탄 포', range: 5, rof: 1, dmg: 15, pellets: 5, rotSpeed: 90,
       targetRule: 'nearest', effect: null, chain: 0, pierce: 0, splash: 0,
       price: 900, unlockDay: 3,
-      desc: '산탄. 10x5피해, 1발/초, 사거리 5, 900코인',
+      desc: '산탄. 15x5피해, 1발/초, 사거리 5, 900코인',
       icon: 'turret_t_shotgun'
     },
     t_freeze: {
-      name: '빙결 터렛', range: 6, rof: 0.5, dmg: 5, pellets: 1, rotSpeed: 120,
+      name: '빙결 터렛', range: 6, rof: 0.5, dmg: 7.5, pellets: 1, rotSpeed: 120,
       targetRule: 'slowest', effect: { freeze: { t: 1 } }, chain: 0, pierce: 0, splash: 0,
       price: 1100, unlockDay: 5,
-      desc: '빙결. 5피해+1초 정지, 0.5발/초, 1100코인',
+      desc: '빙결. 7.5피해+1초 정지, 0.5발/초, 1100코인',
       icon: 'turret_t_freeze'
     },
     t_rocket: {
-      name: '로켓 터렛', range: 10, rof: 0.3, dmg: 40, pellets: 1, rotSpeed: 60,
-      targetRule: 'strongest', effect: null, chain: 0, pierce: 0, splash: 20,
+      name: '로켓 터렛', range: 10, rof: 0.3, dmg: 60, pellets: 1, rotSpeed: 60,
+      targetRule: 'strongest', effect: null, chain: 0, pierce: 0, splash: 30,
       price: 1600, unlockDay: 6,
-      desc: '로켓. 40폭발피해, 0.3발/초, 1600코인',
+      desc: '로켓. 60폭발피해, 0.3발/초, 1600코인',
       icon: 'turret_t_rocket'
     },
     t_tesla: {
-      name: '테슬라 터렛', range: 4, rof: 2, dmg: 8, pellets: 1, rotSpeed: 360,
+      name: '테슬라 터렛', range: 4, rof: 2, dmg: 12, pellets: 1, rotSpeed: 360,
       targetRule: 'nearest', effect: null, chain: 2, pierce: 0, splash: 0,
       price: 2000, unlockDay: 7,
-      desc: '전기. 8체인피해, 2발/초, 2마리 추가, 2000코인',
+      desc: '전기. 12체인피해, 2발/초, 2마리 추가, 2000코인',
       icon: 'turret_t_tesla'
     },
     t_sniper: {
-      name: '저격 터렛', range: 15, rof: 0.5, dmg: 50, pellets: 1, rotSpeed: 45,
-      targetRule: 'strongest', effect: null, chain: 0, pierce: 3, splash: 0,
+      name: '저격 터렛', range: 22, rof: 0.6, dmg: 180, pellets: 1, rotSpeed: 90,
+      targetRule: 'sniper', effect: null, chain: 0, pierce: 3, splash: 0,
+      lvDmgMul: 1.3, lvPierce: 1,
       price: 2400, unlockDay: 7,
-      desc: '저격. 50피해, 0.5발/초, 3마리 관통, 2400코인',
+      desc: '저격. 180피해, 0.6발/초, 사거리 22, 3마리 관통, 집에 가까운·강한 적 먼저, 레벨마다 피해 +30%·관통 +1, 2400코인',
       icon: 'turret_t_sniper'
     },
     t_sticky: {
-      name: '끈끈이 터렛', range: 6, rof: 1, dmg: 2, pellets: 1, rotSpeed: 180,
+      name: '끈끈이 터렛', range: 6, rof: 1, dmg: 3, pellets: 1, rotSpeed: 180,
       targetRule: 'fastest', effect: { slow: { mul: 0.5, t: 2 } }, chain: 0, pierce: 0, splash: 0,
       price: 600, unlockDay: 4,
-      desc: '점액. 2피해+50% 슬로우, 1발/초, 600코인',
+      desc: '점액. 3피해+50% 슬로우, 1발/초, 600코인',
       icon: 'turret_t_sticky'
     }
   };
@@ -328,32 +329,40 @@
       price: 1000,
       desc: '사거리 +5, 피해 +20%, 1000코인',
       icon: 'icon_mount'
+    },
+    // 실내 설치대: 2층 바깥벽(4면 가운데) 위쪽에 박혀 창밖 마당과 2층(계단으로 올라온 좀비)을 함께 쏜다
+    m_indoor: {
+      name: '벽', slots: 4, indoor: true,
+      bonus: { range: 2, dmgMul: 0, rofMul: 0, rotMul: 0.2 },
+      price: 0,
+      desc: '2층 벽 위쪽: 창밖 마당 + 2층 실내, 사거리 +2 · 회전 +20%',
+      icon: 'icon_mount'
     }
   };
 
   var expansions = {
     x0: {
-      name: '시작', slots: 3, segments: 8, heartHp: 1500, price: 0,
-      desc: '기본 1층. 슬롯 3, 구간 8, 금고 1500',
+      name: '시작', slots: 7, outdoor: 3, indoor: 4, segments: 8, heartHp: 1500, price: 0,
+      desc: '3층 집(금고는 3층). 설치대 바깥 3 + 2층 실내 4, 구간 8, 금고 1500',
       icon: 'icon_expand'
     },
     x1: {
-      name: '1층 확장', slots: 5, segments: 12, heartHp: 1800, price: 800,
+      name: '1층 확장', slots: 9, outdoor: 5, indoor: 4, segments: 12, heartHp: 1800, price: 800,
       desc: '서쪽 창가·앞마당 설치대 2곳 추가. 800코인',
       icon: 'icon_expand'
     },
     x2: {
-      name: '2층 증축', slots: 6, segments: 16, heartHp: 2200, price: 2000,
-      desc: '2층 추가, 베란다 1개. 2000코인',
+      name: '2층 증축', slots: 10, outdoor: 6, indoor: 4, segments: 16, heartHp: 2200, price: 2000,
+      desc: '집을 넓히고 베란다 1개 추가. 2000코인',
       icon: 'icon_expand'
     },
     x3: {
-      name: '옥탑방', slots: 8, segments: 20, heartHp: 2600, price: 4000,
+      name: '옥탑방', slots: 12, outdoor: 8, indoor: 4, segments: 20, heartHp: 2600, price: 4000,
       desc: '옥상 1개 추가. 4000코인',
       icon: 'icon_expand'
     },
     x4: {
-      name: '성채', slots: 10, segments: 24, heartHp: 3500, price: 8000,
+      name: '성채', slots: 14, outdoor: 10, indoor: 4, segments: 24, heartHp: 3500, price: 8000,
       desc: '전면 마당 확장, 지붕 슬롯 2개 추가. 8000코인',
       icon: 'icon_expand'
     }
@@ -479,22 +488,31 @@
     return 1 + 0.15 * 14 + 0.2 * (day - 15);
   }
 
+  // 관리자 난이도 설정(js/config.js DD.Cfg) — 없으면 1
+  function cfg(k) { return window.DD && window.DD.Cfg ? window.DD.Cfg.get(k) : 1; }
+
   function zombieHp(type, day) {
     var z = zombies[type];
     if (!z) { return 0; }
-    return Math.round(z.hp * hpScale(day || 1));
+    return Math.max(1, Math.round(z.hp * hpScale(day || 1) * (z.isBoss ? cfg('bossHp') : cfg('zombieHp'))));
   }
 
   function zombieReward(type) {
     var z = zombies[type];
     if (!z) { return 0; }
-    return z.reward * economy.coinMultiplier;
+    return z.reward * economy.coinMultiplier * cfg('coinReward');
   }
 
   var bossCycle = ['z_boss_grant', 'z_boss_demon', 'z_boss_hybrid'];
 
   // 밤 길이: 1일차 120초 → 15일차 270초, 무한 모드 280초. 낮 90초(1일차 120초)
   function days(day) {
+    var r = daysBase(day);
+    r.dayTime = Math.max(10, Math.round(r.dayTime * cfg('dayLength')));
+    r.nightTime = Math.max(20, Math.round(r.nightTime * cfg('nightLength')));
+    return r;
+  }
+  function daysBase(day) {
     var dayTime = day <= 1 ? 120 : 90;
     if (day >= 1 && day <= 15) {
       var nightTime = Math.min(270, 120 + 11 * (day - 1));
@@ -582,4 +600,6 @@
   selfCheck();
 
   window.DD.Data = Data;
+  // 관리자 설정(가격 배수)이 먼저 와 있으면 가격표에 반영
+  if (window.DD.Cfg && window.DD.Cfg.applyData) { window.DD.Cfg.applyData(); }
 })();

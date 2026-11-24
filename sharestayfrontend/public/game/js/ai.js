@@ -151,11 +151,15 @@
     request: function (kind) {
       var self = this;
       var payload = this._buildPayload(kind);
+      // 결과 카드에 보여 줄 이번 밤 기록(서버로는 보내지 않음)
+      var st0 = DD.State.stats || {};
+      var nightStats = { kills: payload.kills, turretKills: payload.turretKills, accuracy: payload.accuracy, headshots: st0.headshots || 0, shots: st0.shots || 0 };
       this._fetch(payload, function (ok, data) {
         var card = ok ? self._fromServer(data, kind) : null;
         if (!card || !card.message) card = self._fallback(kind, payload);
         if (kind === 'briefing' && card.mission) DD.State.mission = card.mission;
         card.kind = kind;
+        card.stats = nightStats;
         DD.Bus.emit('ai:briefing', card);
       });
     },

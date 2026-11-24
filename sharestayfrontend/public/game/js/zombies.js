@@ -37,11 +37,16 @@
   function rand(min, max) { return min + Math.random() * (max - min); }
   function zdef(type) { return (DD.Data && DD.Data.zombies && DD.Data.zombies[type]) || null; }
 
-  function solid(x, y) {
+  function solid(x, y, fl) {
     var m = DD.Map;
     if (!m || !m.isSolid) { return false; }
-    return m.isSolid(Math.floor(x), Math.floor(y), 'zombie');
+    return m.isSolid(Math.floor(x), Math.floor(y), 'zombie', fl | 0);
   }
+  // 플레이어와 같은 층인가
+  function sameFloor(fl) { return (fl | 0) === ((S().floor) | 0); }
+  // 지금 처리 중인 좀비의 층(효과 입자 높이용)
+  var curFl = 0;
+  function cfg(k) { return DD.Cfg ? DD.Cfg.get(k) : 1; }
 
   // ---------------------------------------------------------------- 스폰 지점
   function minSpawnDist() {
@@ -97,12 +102,12 @@
   // ---------------------------------------------------------------- 보조
   function isPlayerAlive() { return S().hp > 0; }
 
-  function hasLineOfSight(x1, y1, x2, y2) {
+  function hasLineOfSight(x1, y1, x2, y2, fl) {
     var map = DD.Map;
     if (!map || !map.castRay) { return true; }
     var d = dist(x1, y1, x2, y2);
     if (d < 0.01) { return true; }
-    var ray = map.castRay(x1, y1, Math.atan2(y2 - y1, x2 - x1), d);
+    var ray = map.castRay(x1, y1, Math.atan2(y2 - y1, x2 - x1), d, fl | 0);
     if (!ray) { return true; }
     return ray.dist >= d - 0.2;
   }
@@ -137,6 +142,7 @@
   }
 
   function fx(kind, x, y, opts) {
+    if (curFl) { opts = opts || {}; if (opts.fl == null) { opts.fl = curFl; } }
     if (DD.FX && DD.FX.effect) { DD.FX.effect(kind, x, y, opts); }
   }
 
@@ -146,8 +152,9 @@
     var ox = dx > 0 ? BODY_R : (dx < 0 ? -BODY_R : 0);
     var oy = dy > 0 ? BODY_R : (dy < 0 ? -BODY_R : 0);
     var moved = false;
-    if (!solid(nx + ox, z.y) && !solid(nx, z.y)) { z.x = nx; moved = true; }
-    if (!solid(z.x, ny + oy) && !solid(z.x, ny)) { z.y = ny; moved = true; }
+    var fl = z.fl | 0;
+    if (!solid(nx + ox, z.y, fl) && !solid(nx, z.y, fl)) { z.x = nx; moved = true; }
+    if (!solid(z.x, ny + oy, fl) && !solid(z.x, ny, fl)) { z.y = ny; moved = true; }
     return moved;
   }
 
@@ -178,13 +185,17 @@
     var day = S().day || 1;
     var hp = data.zombieHp ? data.zombieHp(type, day) : d.hp;
     var reward = data.zombieReward ? data.zombieReward(type) : d.reward;
+    // 관리자 난이도 설정(DD.Cfg): 보스와 일반 좀비 피해 배수 따로
+    var dmgMul = d.isBoss ? cfg('bossDamage') : cfg('zombieDamage');
     var z = {
       id: Z._nextId++,
       type: type,
       x: x, y: y,
       hp: hp, maxHp: hp,
       // 같은 종류라도 ±12% 속도 차이 → 무리가 자연스럽게 퍼진다
-      speed: (d.speed || 1) * rand(0.88, 1.12),
+      speed: (d.speed || 1) * rand(0.88, 1.12) * cfg('zombieSpeed'),
+      fl: (opts && opts.fl) | 0,
+      dmgMul: dmgMul,
       boss: !!d.isBoss,
       size: d.size || 1,
       state: 'spawn',
@@ -195,8 +206,8 @@
       frame: 0, frameT: Math.random(),
       hitFlash: 0, dyingT: 0,
       reward: reward,
-      dmgHouse: d.dmgHouse || 10,
-      dmgPlayer: d.dmgPlayer || 10,
+      dmgHouse: (d.dmgHouse || 10) * dmgMul,
+      dmgPlayer: (d.dmgPlayer || 10) * dmgMul,
       atkRate: d.atkRate || 1.0,
       aggro: d.aggro || 4,
       lane: rand(-0.3, 0.3),
@@ -215,8 +226,10 @@
     };
     if (opts && opts.instant) { z.spawnT = 1; z.state = 'walk'; }
     S().zombies.push(z);
+    var pf = curFl; curFl = z.fl;
     fx('smoke', x, y, { life: 0.9, color: '#5a4a3a' });
-    if (DD.Bus) { DD.Bus.emit('zombie:spawn', { id: z.id, x: z.x, y: z.y, type: type, boss: z.boss }); }
+    curFl = pf;
+    if (DD.Bus) { DD.Bus.emit('zombie:spawn', { id: z.id, x: z.x, y: z.y, type: type, boss: z.boss, fl: z.fl }); }
     return z;
   }
 
@@ -239,8 +252,8 @@
       for (var i = 0; i < 4; i++) {
         var a = (i / 4) * Math.PI * 2;
         var sx = z.x + Math.cos(a) * 0.6, sy = z.y + Math.sin(a) * 0.6;
-        if (solid(sx, sy)) { sx = z.x; sy = z.y; }
-        spawnAt('z_slow', sx, sy);
+        if (solid(sx, sy, z.fl)) { sx = z.x; sy = z.y; }
+        spawnAt('z_slow', sx, sy, { fl: z.fl });
       }
     } else if (z.type === 'z_splatter' && d.splash) {
       var r = d.splash.r || 1.6;
@@ -249,10 +262,10 @@
         fx('slime', z.x, z.y, { z: 0.4, life: 0.9, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, color: '#7CFC00' });
       }
       var pd = dist(z.x, z.y, S().px, S().py);
-      if (pd <= r) { hurtPlayer(d.splash.dmgPlayer * (1 - 0.5 * pd / r), z); }
-      var near = segmentsNear(z.x, z.y, r);
-      for (var n = 0; n < near.length; n++) { hitSegment(near[n].id, d.splash.dmgHouse, near[n].x, near[n].y); }
-      if (DD.Bus) { DD.Bus.emit('zombie:splat', { x: z.x, y: z.y, r: r }); }
+      if (pd <= r && sameFloor(z.fl)) { hurtPlayer(d.splash.dmgPlayer * (z.dmgMul || 1) * (1 - 0.5 * pd / r), z); }
+      var near = z.fl ? [] : segmentsNear(z.x, z.y, r);
+      for (var n = 0; n < near.length; n++) { hitSegment(near[n].id, d.splash.dmgHouse * (z.dmgMul || 1), near[n].x, near[n].y); }
+      if (DD.Bus) { DD.Bus.emit('zombie:splat', { x: z.x, y: z.y, r: r, fl: z.fl | 0 }); }
     }
   }
 
@@ -261,7 +274,9 @@
     z.dyingT = 0.5;
     z.hp = 0;
     z.windupT = 0;
+    var pf = curFl; curFl = z.fl | 0;
     fx('smoke', z.x, z.y, { life: 0.8, color: '#aaaaaa' });
+    curFl = pf;
     var st = S().stats;
     if (by === 'player') { st.killsPlayer = (st.killsPlayer || 0) + 1; }
     else if (by === 'turret') { st.killsTurret = (st.killsTurret || 0) + 1; }
@@ -271,24 +286,27 @@
     else { S().combo = 1; }
     Z._lastKillTime = Z._time;
     if (S().combo > (st.bestCombo || 0)) { st.bestCombo = S().combo; }
+    var pf2 = curFl; curFl = z.fl | 0;
     onKilled(z);
+    curFl = pf2;
     if (DD.Bus) {
-      DD.Bus.emit('zombie:killed', { id: z.id, type: z.type, by: by, reward: z.reward, x: z.x, y: z.y, boss: z.boss });
+      DD.Bus.emit('zombie:killed', { id: z.id, type: z.type, by: by, reward: z.reward, x: z.x, y: z.y, boss: z.boss, fl: z.fl | 0 });
     }
   }
 
   // ---------------------------------------------------------------- 특수 능력
   function bossSlam(z, d) {
     var sl = d.slam;
-    var segs = segmentsNear(z.x, z.y, sl.r);
-    for (var i = 0; i < segs.length; i++) { hitSegment(segs[i].id, sl.dmgHouse, segs[i].x, segs[i].y); }
+    var segs = z.fl ? [] : segmentsNear(z.x, z.y, sl.r);
+    var bm = z.dmgMul || 1;
+    for (var i = 0; i < segs.length; i++) { hitSegment(segs[i].id, sl.dmgHouse * bm, segs[i].x, segs[i].y); }
     var pd = dist(z.x, z.y, S().px, S().py);
-    if (pd <= sl.r) { hurtPlayer(sl.dmgPlayer, z); }
+    if (pd <= sl.r && sameFloor(z.fl)) { hurtPlayer(sl.dmgPlayer * bm, z); }
     for (var k = 0; k < 12; k++) {
       var a = (k / 12) * Math.PI * 2;
       fx('smoke', z.x, z.y, { life: 0.7, vx: Math.cos(a) * 3, vy: Math.sin(a) * 3, color: '#8b7355' });
     }
-    if (DD.Bus) { DD.Bus.emit('boss:slam', { id: z.id, type: z.type, x: z.x, y: z.y, r: sl.r }); }
+    if (DD.Bus) { DD.Bus.emit('boss:slam', { id: z.id, type: z.type, x: z.x, y: z.y, r: sl.r, fl: z.fl | 0 }); }
   }
 
   // 반환값 true 면 이번 프레임 다른 행동을 하지 않는다
@@ -323,7 +341,7 @@
     if (z.dashT > 0) { z.dashT -= dt; }
     z.abilityCd -= dt;
     if (d.slam && z.abilityCd <= 0) {
-      var near = segmentsNear(z.x, z.y, d.slam.r).length > 0 || dist(z.x, z.y, S().px, S().py) < d.slam.r;
+      var near = (!z.fl && segmentsNear(z.x, z.y, d.slam.r).length > 0) || (sameFloor(z.fl) && dist(z.x, z.y, S().px, S().py) < d.slam.r);
       if (near) {
         z.windupT = d.slam.windup; z._pending = 'slam'; z.state = 'windup';
         if (DD.Bus) { DD.Bus.emit('boss:windup', { id: z.id, type: z.type, kind: 'slam', t: d.slam.windup }); }
@@ -342,8 +360,8 @@
         for (var i = 0; i < d.summon.n; i++) {
           var a = Math.random() * Math.PI * 2;
           var sx = z.x + Math.cos(a) * 1.2, sy = z.y + Math.sin(a) * 1.2;
-          if (solid(sx, sy)) { sx = z.x; sy = z.y; }
-          if (S().zombies.length < MAX_ZOMBIES) { spawnAt(d.summon.type, sx, sy); }
+          if (solid(sx, sy, z.fl)) { sx = z.x; sy = z.y; }
+          if (S().zombies.length < MAX_ZOMBIES) { spawnAt(d.summon.type, sx, sy, { fl: z.fl }); }
         }
         if (DD.Bus) { DD.Bus.emit('toast', { text: '⚠️ ' + DD.josa(d.name, '이/가') + ' 부하를 불렀다!', duration: 2000 }); }
       }
@@ -367,7 +385,7 @@
     S().enemyShots.push({
       x: z.x + Math.cos(a) * 0.3, y: z.y + Math.sin(a) * 0.3,
       vx: Math.cos(a) * r.speed, vy: Math.sin(a) * r.speed,
-      life: (r.range + 2) / r.speed, dmg: r.dmg, kind: 'spit', trailT: 0, from: z.id
+      life: (r.range + 2) / r.speed, dmg: r.dmg * (z.dmgMul || 1), kind: 'spit', trailT: 0, from: z.id, fl: z.fl | 0
     });
     z.dir = a;
     z.frame = 3;
@@ -382,21 +400,23 @@
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.trailT -= dt;
+      curFl = p.fl | 0;
       if (p.trailT <= 0) { p.trailT = 0.05; fx('slime', p.x, p.y, { z: 0.45, life: 0.25, color: '#9dff3a' }); }
       var gone = p.life <= 0;
-      if (!gone && isPlayerAlive() && dist(p.x, p.y, S().px, S().py) < 0.4) {
+      if (!gone && isPlayerAlive() && sameFloor(p.fl) && dist(p.x, p.y, S().px, S().py) < 0.4) {
         hurtPlayer(p.dmg, { kind: 'spit', type: 'z_remote', x: p.x - p.vx * 0.2, y: p.y - p.vy * 0.2 });
         fx('slime', p.x, p.y, { z: 0.5, life: 0.5, color: '#7CFC00' });
         gone = true;
       }
-      if (!gone && DD.Map && DD.Map.isSolid && DD.Map.isSolid(Math.floor(p.x), Math.floor(p.y), 'ray')) {
-        var sid = DD.Map.segmentAt ? DD.Map.segmentAt(p.x, p.y) : null;
+      if (!gone && DD.Map && DD.Map.isSolid && DD.Map.isSolid(Math.floor(p.x), Math.floor(p.y), 'ray', p.fl | 0)) {
+        var sid = (!p.fl && DD.Map.segmentAt) ? DD.Map.segmentAt(p.x, p.y) : null;
         if (sid) { hitSegment(sid, p.dmg, Math.floor(p.x) + 0.5, Math.floor(p.y) + 0.5); }
         fx('slime', p.x - p.vx * 0.03, p.y - p.vy * 0.03, { z: 0.4, life: 0.4, color: '#7CFC00' });
         gone = true;
       }
       if (gone) { shots.splice(i, 1); }
     }
+    curFl = 0;
   }
 
   // ---------------------------------------------------------------- 한 마리 갱신
@@ -416,19 +436,21 @@
 
     var px = S().px, py = S().py;
     var map = DD.Map;
-    var inside = map && map.isInside ? map.isInside(z.x, z.y) : false;
-    var pInside = map && map.isInside ? map.isInside(px, py) : false;
-    var pd = dist(z.x, z.y, px, py);
+    var fl = z.fl | 0;
+    var same = sameFloor(fl);
+    var inside = map && map.isInside ? map.isInside(z.x, z.y, fl) : false;
+    var pInside = map && map.isInside ? map.isInside(px, py, S().floor | 0) : false;
+    var pd = same ? dist(z.x, z.y, px, py) : 999;
 
-    // 1) 금고 옆이면 금고 공격
-    var near = map && map.targetNear ? map.targetNear(z.x, z.y) : null;
+    // 1) 금고 옆이면 금고 공격 (금고는 3층 — 그 층까지 올라온 좀비만)
+    var near = map && map.targetNear ? map.targetNear(z.x, z.y, fl) : null;
     if (near && near.kind === 'heart') {
       z.state = 'attack'; z.mode = 'heart';
       z.dir = Math.atan2(near.y + 0.5 - z.y, near.x + 0.5 - z.x);
       if (pd < MELEE_PLAYER && isPlayerAlive()) { attackPlayer(z); return; }
       if (z.attackCd <= 0) {
         z.attackCd = z.atkRate;
-        var hd = d.dmgHeart || z.dmgHouse;
+        var hd = (d.dmgHeart || z.dmgHouse) * (d.dmgHeart ? (z.dmgMul || 1) : 1);
         if (DD.House) { DD.House.damageHeart(hd); }
         if (DD.Bus) { DD.Bus.emit('house:hit', { segId: 'heart', x: near.x + 0.5, y: near.y + 0.5, damage: hd, type: z.type }); }
       }
@@ -437,7 +459,7 @@
 
     // 2) 플레이어 추적(가까이 있고 보이면). 집 안/밖이 다르면 추적하지 않는다.
     var chase = false;
-    if (isPlayerAlive() && pd < z.aggro && inside === pInside && hasLineOfSight(z.x, z.y, px, py)) { chase = true; }
+    if (same && isPlayerAlive() && pd < z.aggro && inside === pInside && hasLineOfSight(z.x, z.y, px, py, fl)) { chase = true; }
     if (chase) {
       z.mode = 'player';
       if (pd < MELEE_PLAYER) { attackPlayer(z); return; }
@@ -457,7 +479,10 @@
 
     // 3) 집으로: 흐름장을 따라가다 막힌 구간을 부순다
     z.mode = 'house';
-    var ns = map && map.nextStep ? map.nextStep(z.x, z.y, z.bias) : null;
+    // 계단 칸에 들어왔으면 위층으로
+    var stIn = map && map.stairAt ? map.stairAt(z.x, z.y, fl) : null;
+    if (stIn && stIn.to > fl) { climb(z, stIn); return; }
+    var ns = map && map.nextStep ? map.nextStep(z.x, z.y, z.bias, fl) : null;
     if (!ns) {
       // 흐름장이 없는 칸(드물게): 금고 쪽으로 직진
       var h = map && map.getHeart ? map.getHeart() : [16, 16];
@@ -504,6 +529,16 @@
     }
   }
 
+  // 계단으로 다음 층 도착 칸에 올라선다
+  function climb(z, st) {
+    z.fl = st.to;
+    z.x = st.land[0] + 0.5 + rand(-0.2, 0.2);
+    z.y = st.land[1] + 0.5 + rand(-0.2, 0.2);
+    z.lastX = z.x; z.lastY = z.y; z.stuckT = 0;
+    z.dir = Math.atan2(st.land[1] - st.y, st.land[0] - st.x);
+    if (DD.Bus) { DD.Bus.emit('zombie:climb', { id: z.id, fl: z.fl, x: z.x, y: z.y, type: z.type }); }
+  }
+
   function attackPlayer(z) {
     z.state = 'attack';
     z.dir = Math.atan2(S().py - z.y, S().px - z.x);
@@ -530,6 +565,7 @@
       for (var j = i + 1; j < n; j++) {
         var b = zs[j];
         if (b.state === 'dying') { continue; }
+        if ((a.fl | 0) !== (b.fl | 0)) { continue; }
         var r = SEP_R * Math.max(1, (a.size + b.size) * 0.5);
         var dx = b.x - a.x, dy = b.y - a.y;
         if (dx > r || dx < -r || dy > r || dy < -r) { continue; }
@@ -576,7 +612,9 @@
         if (z.spawnT >= 1) { z.spawnT = 1; z.state = 'walk'; }
         continue;
       }
+      curFl = z.fl | 0;
       updateZombie(z, dt);
+      curFl = 0;
       if (z.state === 'attack' || z.state === 'windup') { z.frame = 3; }
       if (!isFinite(z.x) || !isFinite(z.y)) {
         z.x = z.lastX; z.y = z.lastY;
@@ -626,16 +664,20 @@
     if (!(n > 0)) { return; }
     z.hp -= n;
     z.hitFlash = 0.12;
+    var pf = curFl; curFl = z.fl | 0;
     fx('slime', z.x, z.y, { z: 0.5, life: 0.3, color: '#66ff66' });
-    if (DD.Bus) { DD.Bus.emit('zombie:hit', { id: id, damage: n, source: source, x: z.x, y: z.y, type: z.type }); }
+    curFl = pf;
+    if (DD.Bus) { DD.Bus.emit('zombie:hit', { id: id, damage: n, source: source, x: z.x, y: z.y, type: z.type, fl: z.fl | 0 }); }
     if (z.hp <= 0) { killZombie(z, source); }
   }
 
-  function damageArea(x, y, r, dmg, source) {
+  // fl 을 주면 그 층에서 보이는 좀비만(위층 폭발이 아래층 집 안 좀비를 치지 않게)
+  function damageArea(x, y, r, dmg, source, fl) {
     var zs = S().zombies.slice();
     for (var i = 0; i < zs.length; i++) {
       var z = zs[i];
       if (z.state === 'dying' || z.state === 'spawn') { continue; }
+      if (fl != null && DD.Map && DD.Map.zVisible && !DD.Map.zVisible(fl, z)) { continue; }
       if (dist(x, y, z.x, z.y) <= r) { damage(z.id, dmg, source); }
     }
   }

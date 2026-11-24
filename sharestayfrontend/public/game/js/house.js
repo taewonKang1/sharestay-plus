@@ -55,6 +55,7 @@
       if (s.type === 'wall') newMax = r.wallHp;
       else if (s.type === 'door') newMax = r.doorHp;
       else if (s.type === 'window') newMax = r.windowHp;
+      newMax = Math.round(newMax * cfg('houseHp'));
       if (newMax <= 0) continue;
       var ratio = s.maxHp > 0 ? s.hp / s.maxHp : 1;
       s.maxHp = newMax;
@@ -62,6 +63,8 @@
     }
     recalcTotals();
   }
+
+  function cfg(k) { return window.DD.Cfg ? window.DD.Cfg.get(k) : 1; }
 
   function buildSegments() {
     var stage = window.DD.Maps.stages[S.expansion];
@@ -74,6 +77,7 @@
       if (d.type === 'wall') max = r.wallHp;
       else if (d.type === 'door') max = r.doorHp;
       else if (d.type === 'window') max = r.windowHp;
+      max = Math.round(max * cfg('houseHp'));
       S.segments.push({
         id: d.id,
         type: d.type,
@@ -102,7 +106,7 @@
     var stage = window.DD.Maps.stages[0];
     if (stage && stage.heart) {
       var exp = Data.expansions['x0'];
-      S.heartMaxHp = exp ? exp.heartHp : 100;
+      S.heartMaxHp = Math.round((exp ? exp.heartHp : 100) * cfg('vaultHp'));
       S.heartHp = S.heartMaxHp;
     }
     Bus.on('day:start', onDayStart);
@@ -118,7 +122,7 @@
     heartWarn25 = false;
     buildSegments();
     var exp = Data.expansions['x0'];
-    S.heartMaxHp = exp ? exp.heartHp : 1500;
+    S.heartMaxHp = Math.round((exp ? exp.heartHp : 1500) * cfg('vaultHp'));
     S.heartHp = S.heartMaxHp;
   }
 
@@ -289,8 +293,8 @@
       window.DD.Economy.spend(e.price);
     }
     S.expansion = next;
-    S.heartMaxHp = e.heartHp;
-    S.heartHp = e.heartHp;
+    S.heartMaxHp = Math.round(e.heartHp * cfg('vaultHp'));
+    S.heartHp = S.heartMaxHp;
     heartWarn50 = false;
     heartWarn25 = false;
     if (window.DD.Map && window.DD.Map.load) {

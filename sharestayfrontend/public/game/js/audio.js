@@ -418,6 +418,14 @@
             tone({ t: t, type: 'sine', freq: 1700, dur: 0.035, peak: 0.12 });
         }
     }
+    // 헤드샷: 짧고 높은 금속성 '팅' 두 번 + 퍽
+    function playHeadshot() {
+        if (!canPlay('hs', 0.06)) return;
+        var t = ctx.currentTime;
+        tone({ t: t, type: 'triangle', freq: 2350, dur: 0.05, peak: 0.16 });
+        tone({ t: t + 0.045, type: 'sine', freq: 3150, dur: 0.12, peak: 0.13 });
+        noise({ t: t, dur: 0.06, peak: 0.22, type: 'bandpass', freq: 1800 });
+    }
     function playZombieHit(p) {
         if (!canPlay('zhit', 0.04)) return;
         var z = p && findZombie(p.id);
@@ -877,6 +885,7 @@
         hit: function () { playZombieHit(null); },
         hitmark: function () { playHitmark(false); },
         hitmark_kill: function () { playHitmark(true); },
+        headshot: playHeadshot,
         death: function () { playZombieDeath(null); },
         phurt: playPlayerHurt,
         whit: function () { playWallHit(null); },
