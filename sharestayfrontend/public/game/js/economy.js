@@ -394,7 +394,7 @@
   function mountDir(m) {
     var S = DD().State;
     if (m && m.fl) {
-      // 실내 설치대: '2층 북쪽 ' + '벽'
+      // 발코니 설치대: '2층 북쪽 ' + '발코니'
       var SN = { n: '북쪽', e: '동쪽', s: '남쪽', w: '서쪽' };
       return (m.fl + 1) + '층 ' + (SN[m.side] ? SN[m.side] + ' ' : '');
     }

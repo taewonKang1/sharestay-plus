@@ -178,7 +178,7 @@
         for (var i = 0; i < zombies.length; i++) {
             var z = zombies[i];
             if (z.state === 'dying' || z.state === 'spawn') continue;
-            // 실내(2층 벽) 터렛: 2층 좀비와 창밖 마당 좀비. 바깥 터렛: 1층 높이 좀비만
+            // 2층 발코니 터렛: 2층 좀비와 마당 좀비(발코니 밑 제외). 바깥 터렛: 1층 높이 좀비만
             if (DD.Map.zVisible && !DD.Map.zVisible(t.fl | 0, z)) continue;
 
             var dist = DD.Utils.dist(t.x, t.y, z.x, z.y);
@@ -299,8 +299,8 @@
                 id: Date.now() + Math.random(),
                 owner: 'turret',
                 kind: 'rocket',
-                x: t.x + (t.fl ? dx * 0.62 : 0), // 벽 속 설치대: 벽 밖에서 출발
-                y: t.y + (t.fl ? dy * 0.62 : 0),
+                x: t.x + (t.fl ? dx * 0.3 : 0), // 발코니 설치대: 난간 위 총구에서 출발
+                y: t.y + (t.fl ? dy * 0.3 : 0),
                 fl: t.fl | 0,
                 vx: dx * ROCKET_SPEED,
                 vy: dy * ROCKET_SPEED,

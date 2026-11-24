@@ -330,12 +330,12 @@
       desc: '사거리 +5, 피해 +20%, 1000코인',
       icon: 'icon_mount'
     },
-    // 실내 설치대: 2층 바깥벽(4면 가운데) 위쪽에 박혀 창밖 마당과 2층(계단으로 올라온 좀비)을 함께 쏜다
+    // 2층 발코니 설치대(type m_indoor, id in0..in3): 4면 사격 발코니 끝 난간 위. 마당 + 2층(계단으로 올라온 좀비)을 함께 쏜다
     m_indoor: {
-      name: '벽', slots: 4, indoor: true,
+      name: '발코니', slots: 4, indoor: true,
       bonus: { range: 2, dmgMul: 0, rofMul: 0, rotMul: 0.2 },
       price: 0,
-      desc: '2층 벽 위쪽: 창밖 마당 + 2층 실내, 사거리 +2 · 회전 +20%',
+      desc: '2층 발코니 난간: 마당 + 발코니, 사거리 +2 · 회전 +20%',
       icon: 'icon_mount'
     }
   };
@@ -343,7 +343,7 @@
   var expansions = {
     x0: {
       name: '시작', slots: 7, outdoor: 3, indoor: 4, segments: 8, heartHp: 1500, price: 0,
-      desc: '3층 집(금고는 3층). 설치대 바깥 3 + 2층 실내 4, 구간 8, 금고 1500',
+      desc: '3층 집(금고는 3층). 설치대 바깥 3 + 2층 발코니 4, 구간 8, 금고 1500',
       icon: 'icon_expand'
     },
     x1: {

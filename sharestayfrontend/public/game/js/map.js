@@ -57,6 +57,32 @@
     return x >= foot[0] && x <= foot[2] && y >= foot[1] && y <= foot[3];
   }
 
+  // ---- 얇은 벽: 집 바깥벽은 칸 가운데의 얇은 판(두께 THIN)으로 보이고, 플레이어도 그 판까지 다가갈 수 있다.
+  var THIN = 0.2;
+  // 바깥벽 칸의 '판'의 안쪽 사각형(벽 가운데 선): 이 안이 집 안
+  function inThinRect(x, y) {
+    return x >= foot[0] + 0.5 && x <= foot[2] + 0.5 && y >= foot[1] + 0.5 && y <= foot[3] + 0.5;
+  }
+  function isEdgeCell(cx, cy) {
+    return inFoot(cx, cy) && (cx === foot[0] || cx === foot[2] || cy === foot[1] || cy === foot[3]);
+  }
+  // 바깥벽 칸의 판(들): 세계 좌표 [x0,y0,x1,y1] 목록. 모서리 칸은 ㄱ자(판 2개).
+  function thinBoxes(cx, cy) {
+    if (!isEdgeCell(cx, cy)) return null;
+    var h = THIN / 2, out = [];
+    if (cy === foot[1] || cy === foot[3]) {
+      out.push([cx + (cx === foot[0] ? 0.5 - h : 0), cy + 0.5 - h, cx + (cx === foot[2] ? 0.5 + h : 1), cy + 0.5 + h]);
+    }
+    if (cx === foot[0] || cx === foot[2]) {
+      out.push([cx + 0.5 - h, cy + (cy === foot[1] ? 0.5 - h : 0), cx + 0.5 + h, cy + (cy === foot[3] ? 0.5 + h : 1)]);
+    }
+    return out;
+  }
+  // 2층 사격 발코니 칸(B)
+  function isBooth(cx, cy) {
+    return cell(cx, cy, 1) === 'B';
+  }
+
   function isWallChar(c) {
     return c === 'F' || c === 'T' || c === 'I' || c === 'W' || c === 'N' || c === 'H' || c === '#';
   }
@@ -98,7 +124,7 @@
     var c = cell(cx, cy, fl);
     if (fl > 0) {
       // 위층: 바깥 허공·창문은 총알·시야만 통과, 계단 U 는 누구나 들어감(들어가면 층 이동), L 은 플레이어만
-      if (c === 'i') return false;
+      if (c === 'i' || c === 'B' || c === 'G') return false;
       if (c === ' ' || c === 'O') return who === 'player' || who === 'zombie';
       if (c === 'U') return who !== 'player' && who !== 'zombie';
       if (c === 'L') return who !== 'player';
@@ -211,7 +237,7 @@
   function cellCost(x, y, fl) {
     if (!inBounds(x, y)) return -1;
     var c = cell(x, y, fl);
-    if (fl > 0) return (c === 'i' || c === 'U') ? 1 : -1;
+    if (fl > 0) return (c === 'i' || c === 'U' || c === 'G' || c === 'B') ? 1 : -1;
     if (c === 'U') return 1;
     if (isFloorChar(c)) {
       if (turretAt(x, y)) return -1;
@@ -387,7 +413,9 @@
   // 집 안(실내 i 칸)인지
   function isInside(x, y, fl) {
     var cx = Math.floor(x), cy = Math.floor(y);
-    if (fl > 0) return inFoot(cx, cy);
+    if (fl > 0) return inFoot(cx, cy) || isBooth(cx, cy);
+    // 바깥벽 칸(얇은 벽) 안쪽 절반에 선 경우
+    if (isEdgeCell(cx, cy)) return inThinRect(x, y);
     var c = cell(cx, cy);
     return c === 'i' || c === 'P' || c === 'H' || c === 'I' || c === 'U';
   }
@@ -421,7 +449,8 @@
     var zf = (z && z.fl) | 0;
     viewFl = viewFl | 0;
     if (zf === viewFl) return true;
-    if (viewFl > 0 && zf === 0) return !inFoot(Math.floor(z.x), Math.floor(z.y));
+    // 위층에서: 집 밖 땅 좀비. 단 2층 발코니 바로 밑은 발코니 바닥에 가려짐
+    if (viewFl > 0 && zf === 0) var zc = cell(Math.floor(z.x), Math.floor(z.y), 1); return !inThinRect(z.x, z.y) && zc !== 'B' && zc !== 'G';
     return false;
   }
 
@@ -768,6 +797,11 @@
   Map.zVisible = zVisible;
   Map.inFoot = function (x, y) { return inFoot(Math.floor(x), Math.floor(y)); };
   Map.footprint = function () { return foot; };
+  Map.thinBoxes = thinBoxes;
+  Map.inThinRect = inThinRect;
+  Map.isBooth = isBooth;
+  Map.isEdgeCell = isEdgeCell;
+  Map.THIN = THIN;
   Map.floors = function () { return NFL; };
   Map.getMounts = function () {
     return mounts;

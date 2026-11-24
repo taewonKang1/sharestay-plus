@@ -29,6 +29,7 @@
       py: 0,
       dir: 0,
       pitch: 0,
+      zoom: 1,          // 저격 조준경 배율(1 = 없음)
       floor: 0,          // 플레이어가 있는 층 (0 = 1층, 1 = 2층, 2 = 3층)
       fps: 60,
       mission: null,
@@ -274,6 +275,7 @@
           level: t.level,
           x: t.x,
           y: t.y,
+          fl: t.fl || 0,
           angle: t.angle,
           cooldown: t.cooldown,
           targetId: t.targetId,
@@ -326,7 +328,17 @@
       if (Array.isArray(p.inv.magsOwned)) s.inv.magsOwned = p.inv.magsOwned.slice(0);
       if (Array.isArray(p.inv.partsOwned)) s.inv.partsOwned = p.inv.partsOwned.slice(0);
     }
-    if (Array.isArray(p.turrets)) s.turrets = p.turrets.slice(0);
+    if (Array.isArray(p.turrets)) {
+      s.turrets = p.turrets.slice(0);
+      // 설치대 자리·층은 지도에서 다시 읽음(옛 저장: fl 없음, 2층 설치대가 벽 칸 → 발코니로 옮겨짐)
+      var stg = DD.Maps && DD.Maps.stages && DD.Maps.stages[s.expansion || 0];
+      if (stg && stg.mounts) s.turrets.forEach(function (t) {
+        for (var i = 0; i < stg.mounts.length; i++) {
+          var m = stg.mounts[i];
+          if (m.id === t.mountId) { t.x = m.x + 0.5; t.y = m.y + 0.5; t.fl = m.fl || 0; break; }
+        }
+      });
+    }
     if (Array.isArray(p.segments)) s.segments = p.segments.slice(0);
     if (Array.isArray(p.traps)) s.traps = p.traps.slice(0);
     if (Array.isArray(p.decor)) s.decor = p.decor.slice(0);

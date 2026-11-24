@@ -251,8 +251,14 @@
         return Date.now() - lastTouchAt < 1000;
     }
 
+    // 저격 조준경: PC 오른쪽 버튼(누르는 동안)·Z 키(누르는 동안), 모바일 🔭 버튼(켜고 끄기)
+    var zoomRmb = false, zoomToggle = false;
+    function zoomWanted() { return isGameplay() && (zoomRmb || !!keys['KeyZ'] || zoomToggle); }
+    function clearZoom() { zoomRmb = false; zoomToggle = false; keys['KeyZ'] = false; }
+
     function onMouseDown(e) {
         if (recentTouch()) return;
+        if (e.button === 2) { if (isGameplay()) zoomRmb = true; return; }
         if (e.button !== 0) return;
         mouse.down = true;
         mouse.x = e.clientX;
@@ -266,6 +272,7 @@
 
     function onMouseUp(e) {
         if (recentTouch()) return;
+        if (e.button === 2) { zoomRmb = false; return; }
         if (e.button !== 0) return;
         mouse.down = false;
         mouse.dragging = false;
@@ -547,6 +554,9 @@
         bindButton('btn-use', function () {
             interactQueued = true;
         }, null);
+        bindButton('btn-zoom', function () {
+            if (isGameplay()) zoomToggle = !zoomToggle;
+        }, null);
         bindButton('btn-stairs', function () {
             if (isGameplay() && DD.Player && DD.Player.useStair) DD.Player.useStair();
         }, null);
@@ -580,6 +590,7 @@
         if (interactCooldown > 0) interactCooldown -= dt;
         if (wheelCooldown > 0) wheelCooldown -= dt;
 
+        if (!isGameplay()) { zoomRmb = false; zoomToggle = false; }
         if (dashTimer <= 0) dashTimer = 0;
         if (dashCooldown <= 0) dashCooldown = 0;
         if (interactCooldown <= 0) interactCooldown = 0;
@@ -867,6 +878,8 @@
         update: update,
         getMovement: getMovement,
         getLook: getLook,
+        zoomWanted: zoomWanted,
+        clearZoom: clearZoom,
         isFiring: isFiring,
         isReloading: isReloading,
         isInteracting: isInteracting,

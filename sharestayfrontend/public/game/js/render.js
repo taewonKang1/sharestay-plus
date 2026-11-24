@@ -41,6 +41,14 @@
     var K_OUT = 0, K_ROAD = 1, K_SPAWN = 2, K_GRASS = 3, K_FLOOR = 4, K_HEART = 5, K_RUBBLE = 6;
     var K_WALL = 10, K_DOOR = 11, K_WIN = 12, K_FENCE = 13, K_TREE = 14, K_IWALL = 15;
     var K_STAIRU = 16, K_STAIRD = 17, K_LINTEL = 18;   // 계단(오름/내림), 뚫린 1층 칸 위의 2·3층 벽(바깥에서)
+    var K_RAIL = 19;               // 2층 발코니 난간(반투명 층)
+    var EDGE = new Uint8Array(GW * GH);   // 집 바깥벽 칸(얇은 벽: 칸 가운데 판)
+    var BOOTH = new Uint8Array(GW * GH);  // 2층 사격 발코니 바닥 칸
+    var TBX = new Float32Array(GW * GH * 8), TBN = new Uint8Array(GW * GH); // 칸마다 얇은 판 상자(최대 2개)
+    var FX0 = 0, FY0 = 0, FX1 = -1, FY1 = -1;   // 벽 가운데 선으로 둘러싼 집 안 사각형
+    var camIn = false;             // 카메라가 집 안(얇은 벽 안쪽)인가
+    var RAIL_H = 0.34;             // 발코니 난간 높이
+    var ZOOM = 1;                  // 저격 조준경 배율(시야 좁힘)
     var G = new Uint8Array(GW * GH);
     var FOOT = new Uint8Array(GW * GH);  // 집 바닥 영역(바깥벽 포함) — 위층·천장이 있는 칸
     var UP1 = new Uint8Array(GW * GH), UP2 = new Uint8Array(GW * GH); // 바깥에서 본 2·3층 칸: 1 벽, 2 창
@@ -251,6 +259,23 @@
     // ------------------------------------------------------------------
     // 절차 텍스처 (울타리, 창문, 지붕 띠, 바리케이드, 금, 천장, 잔해)
     // ------------------------------------------------------------------
+    // 2층 발코니 난간: 손잡이 + 아래 턱 + 살(나머지는 비침)
+    function texRail() {
+        return procTex('rail', 128, 64, function (g, w, h) {
+            g.clearRect(0, 0, w, h);
+            g.fillStyle = '#3a2412'; g.fillRect(0, 0, w, 11);
+            g.fillStyle = '#9a6a3a'; g.fillRect(0, 1, w, 7);
+            g.fillStyle = '#c58c52'; g.fillRect(0, 2, w, 2);
+            g.fillStyle = '#3a2412'; g.fillRect(0, h - 12, w, 12);
+            g.fillStyle = '#7a5230'; g.fillRect(0, h - 11, w, 9);
+            for (var i = 0; i < 4; i++) {
+                var x = i * (w / 4) + 14;
+                g.fillStyle = '#3a2412'; g.fillRect(x - 1, 10, 5, h - 20);
+                g.fillStyle = '#b07a44'; g.fillRect(x, 10, 3, h - 20);
+            }
+        });
+    }
+
     function texFence() {
         return procTex('fence', 256, 256, function (g, w, h) {
             g.clearRect(0, 0, w, h);
@@ -624,9 +649,20 @@
         setResolution(nw, nh);
     }
 
+    function calcColU() {
+        for (var x = 0; x < W; x++) colU[x] = Math.atan((2 * (x + 0.5) / W - 1) * PLANE) / TAU * SKY_W;
+    }
+    // 저격 조준경: 시야를 zm 배 좁힘(초점거리 x zm). 판정(weapons)도 같은 FOCAL 을 씀
+    function setZoom(zm) {
+        ZOOM = zm;
+        FOCAL = H * ZOOM;
+        PLANE = W / (2 * FOCAL);
+        if (colU) calcColU();
+    }
+
     function setResolution(w, h) {
         W = w | 0; H = h | 0;
-        FOCAL = H;
+        FOCAL = H * ZOOM;
         PLANE = W / (2 * FOCAL);
         if (!cv) return;
         cv.width = W; cv.height = H;
@@ -642,7 +678,7 @@
         layD = new Float32Array(W * MAXL); layU = new Float32Array(W * MAXL);
         layK = new Uint8Array(W * MAXL); laySide = new Uint8Array(W * MAXL);
         layCell = new Int16Array(W * MAXL); layIn = new Uint8Array(W * MAXL); layN = new Uint8Array(W);
-        for (var x = 0; x < W; x++) colU[x] = Math.atan((2 * (x + 0.5) / W - 1) * PLANE) / TAU * SKY_W;
+        calcColU();
         skyRow = new Int32Array(H);
         var half = H / 2;
         // 가로·세로 같은 각도 비율 (달이 찌그러지지 않게)
@@ -861,16 +897,33 @@
         var map = DD.Map;
         var segs = S.segments || [];
         GSEG.fill(-1);
-        FOOT.fill(0); UP1.fill(0); UP2.fill(0);
+        FOOT.fill(0); UP1.fill(0); UP2.fill(0); EDGE.fill(0); BOOTH.fill(0); TBN.fill(0);
         var fp = map.footprint ? map.footprint() : null;
+        FX0 = 0; FY0 = 0; FX1 = -1; FY1 = -1;
         if (fp) {
+            FX0 = fp[0] + 0.5; FY0 = fp[1] + 0.5; FX1 = fp[2] + 0.5; FY1 = fp[3] + 0.5;
             for (var fy = Math.max(0, fp[1]); fy <= Math.min(GH - 1, fp[3]); fy++) {
                 for (var fx = Math.max(0, fp[0]); fx <= Math.min(GW - 1, fp[2]); fx++) {
                     var fi = fy * GW + fx;
                     FOOT[fi] = 1;
                     var c1 = map.cell(fx, fy, 1), c2 = map.cell(fx, fy, 2);
-                    UP1[fi] = c1 === 'O' ? 2 : 1; UP2[fi] = c2 === 'O' ? 2 : 1;
+                    UP1[fi] = c1 === 'O' ? 2 : c1 === 'G' ? 3 : 1; UP2[fi] = c2 === 'O' ? 2 : 1;
+                    if (fx === fp[0] || fx === fp[2] || fy === fp[1] || fy === fp[3]) {
+                        EDGE[fi] = 1;
+                        var tb = map.thinBoxes ? map.thinBoxes(fx, fy) : null;
+                        if (tb) {
+                            TBN[fi] = tb.length;
+                            for (var bq = 0; bq < tb.length; bq++) for (var bj = 0; bj < 4; bj++) TBX[fi * 8 + bq * 4 + bj] = tb[bq][bj];
+                        }
+                    }
                 }
+            }
+            for (var by = 0; by < GH; by++) for (var bx = 0; bx < GW; bx++) { var bc = map.cell(bx, by, 1); if (bc === 'B') BOOTH[by * GW + bx] = 1; else if (bc === 'G') BOOTH[by * GW + bx] = 2; }
+            // 발코니에 붙은 바깥벽 칸의 바깥 절반도 발코니 바닥(벽 판과 발코니 사이 틈 메움)
+            for (var ey = 1; ey < GH - 1; ey++) for (var ex = 1; ex < GW - 1; ex++) {
+                var ei = ey * GW + ex;
+                if (!EDGE[ei] || BOOTH[ei]) continue;
+                if (BOOTH[ei - 1] === 1 || BOOTH[ei + 1] === 1 || BOOTH[ei - GW] === 1 || BOOTH[ei + GW] === 1) BOOTH[ei] = 3;
             }
         }
         for (var s = 0; s < segs.length; s++) {
@@ -903,7 +956,7 @@
                 if (VFL > 0 && FOOT[y * GW + x]) {
                     // 위층에서 보면 집 칸은 그 층의 칸
                     var uc = map.cell(x, y, VFL);
-                    k = uc === 'i' ? K_FLOOR : uc === 'O' ? K_WIN : uc === 'H' ? K_HEART : uc === 'U' ? K_STAIRU : uc === 'L' ? K_STAIRD : K_WALL;
+                    k = (uc === 'i' || uc === 'G') ? K_FLOOR : uc === 'O' ? K_WIN : uc === 'H' ? K_HEART : uc === 'U' ? K_STAIRU : uc === 'L' ? K_STAIRD : K_WALL;
                     GSEG[y * GW + x] = -1;
                 }
                 G[y * GW + x] = k;
@@ -1021,6 +1074,8 @@
 
         VFL = isMenu ? 0 : Math.max(0, Math.min(2, S.floor | 0));
         POSZ = VFL + 0.5;
+        var zm = (isMenu || (st !== 'day' && st !== 'night')) ? 1 : Math.max(1, +S.zoom || 1);
+        if (zm !== ZOOM) setZoom(zm);
         var pitch = isMenu ? 0 : clamp(+S.pitch || 0, VFL > 0 ? -PITCH_MIN_UP : -PITCH_MAX, PITCH_MAX);
         HOR = Math.round(H / 2 + Math.tan(pitch) * FOCAL);
 
@@ -1047,7 +1102,8 @@
             ctx.fillRect(0, 0, W, H);
             return;
         }
-        drawWeapon(vm);
+        if (ZOOM > 1.01) drawScope();
+        else drawWeapon(vm);
         // UI(DOM)가 가장자리 방향 화살표를 그리면 캔버스 쐐기는 생략(중복 방지)
         if (!(DD.UI && DD.UI.ownsMinimap)) drawDamageIndicators();
         else if (damageIndicators.length) drawEdgeGlow();
@@ -1062,6 +1118,37 @@
             drawMinimap();
             drawGuideArrow();
         }
+    }
+
+    // 조준경 화면: 둥근 시야 밖은 검게, 가는 십자선 + 눈금, 가운데 점
+    function drawScope() {
+        var cx = W / 2, cy = H / 2, r = H * 0.46;
+        ctx.save();
+        ctx.fillStyle = '#000';
+        ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(cx, cy, r, 0, TAU, true); ctx.fill();
+        var gr = ctx.createRadialGradient(cx, cy, r * 0.78, cx, cy, r);
+        gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.75)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fill();
+        ctx.strokeStyle = 'rgba(10,10,10,0.95)'; ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx - r, cy + 0.5); ctx.lineTo(cx - 6, cy + 0.5); ctx.moveTo(cx + 6, cy + 0.5); ctx.lineTo(cx + r, cy + 0.5);
+        ctx.moveTo(cx + 0.5, cy - r); ctx.lineTo(cx + 0.5, cy - 6); ctx.moveTo(cx + 0.5, cy + 6); ctx.lineTo(cx + 0.5, cy + r);
+        ctx.stroke();
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx - r, cy + 0.5); ctx.lineTo(cx - r * 0.55, cy + 0.5); ctx.moveTo(cx + r * 0.55, cy + 0.5); ctx.lineTo(cx + r, cy + 0.5);
+        ctx.moveTo(cx + 0.5, cy + r * 0.55); ctx.lineTo(cx + 0.5, cy + r);
+        ctx.stroke();
+        ctx.lineWidth = 1;
+        for (var i = 1; i <= 4; i++) {
+            var m = i * r * 0.1;
+            ctx.beginPath(); ctx.moveTo(cx - 3, cy + m + 0.5); ctx.lineTo(cx + 4, cy + m + 0.5); ctx.stroke();
+        }
+        ctx.fillStyle = '#ff3b30';
+        ctx.fillRect(cx - 1, cy - 1, 2, 2);
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(cx, cy, r - 1, 0, TAU); ctx.stroke();
+        ctx.restore();
     }
 
     function safeVM() { try { return DD.Weapons.getViewModel(); } catch (e) { return null; } }
@@ -1094,6 +1181,12 @@
 
     // 바깥에서 본 2·3층 칸 텍셀: 벽 텍스처 위에 (창이면) 창틀 + 어두운/불 켜진 유리
     function upperTexel(kind, wc, u, v, winT) {
+        if (kind === 3) {
+            // 발코니 출입구: 위 문틀 + 어두운 안쪽(밤엔 실내등)
+            if (v < 0.1 || u < 0.08 || u > 0.92) return wc;
+            var dr = 34 + 120 * nightT, dg = 26 + 92 * nightT, db = 20 + 40 * nightT;
+            return (0xff000000 | ((db | 0) << 16) | ((dg | 0) << 8) | (dr | 0)) >>> 0;
+        }
         if (kind !== 2) return wc;
         var wt = winT.d[Math.min(winT.h - 1, (v * winT.h) | 0) * winT.w + Math.min(winT.w - 1, (u * winT.w) | 0)];
         var a = wt >>> 24;
@@ -1106,8 +1199,38 @@
     }
 
     // ---------- 벽 (열마다 DDA) ----------
-    // 높이: 1층에서 집 안쪽 면은 0..1, 바깥에서 본 집 벽은 0..3.3(1층 + 2·3층 + 지붕 띠),
-    //       위층(VFL)에서는 그 층 벽 VFL..VFL+1, 집 밖 물체(울타리 등)는 땅 0..1.
+    // 집 바깥벽은 '얇은 벽': 칸 가운데의 판(두께 Map.THIN)만 그린다(모서리는 ㄱ자). 창문·뚫린 곳 위 벽도 그 판 자리.
+    // 높이: 집 안에서는 그 층 벽 VFL..VFL+1, 집 밖(마당·2층 발코니)에서 본 바깥벽은 0..3.3(1층 + 2·3층 + 지붕 띠),
+    //       집 밖 물체(울타리 등)는 땅 0..1. 발코니 바깥 가장자리에는 난간 층(K_RAIL).
+    var hitT = 0, hitSide = 0;
+    // 광선과 칸 ci 의 얇은 판 교차(가장 가까운 것). 있으면 hitT/hitSide 를 채우고 true
+    function rayThinCell(ci, px, py, rdx, rdy) {
+        var n = TBN[ci], best = -1, bs = 0;
+        for (var b = 0; b < n; b++) {
+            var o = ci * 8 + b * 4;
+            var x0 = TBX[o], y0 = TBX[o + 1], x1 = TBX[o + 2], y1 = TBX[o + 3];
+            var t0 = -1e9, t1 = 1e9, s0 = 0, a, c, q;
+            if (Math.abs(rdx) < 1e-9) { if (px < x0 || px > x1) continue; }
+            else { a = (x0 - px) / rdx; c = (x1 - px) / rdx; if (a > c) { q = a; a = c; c = q; } if (a > t0) { t0 = a; s0 = 0; } if (c < t1) t1 = c; }
+            if (Math.abs(rdy) < 1e-9) { if (py < y0 || py > y1) continue; }
+            else { a = (y0 - py) / rdy; c = (y1 - py) / rdy; if (a > c) { q = a; a = c; c = q; } if (a > t0) { t0 = a; s0 = 1; } if (c < t1) t1 = c; }
+            if (t0 < 0 || t1 < t0) continue;
+            if (best < 0 || t0 < best) { best = t0; bs = s0; }
+        }
+        if (best < 0) return false;
+        hitT = best; hitSide = bs;
+        return true;
+    }
+    // 바깥벽 칸 가운데 선(창문·뚫린 곳 위 벽 판)과의 교차 거리. 범위 밖이면 -1
+    function rayMidPlane(ci, px, py, rdx, rdy, dIn, dOut) {
+        var cx = ci % GW, cy = (ci / GW) | 0, t;
+        var horiz = (cy + 0.5 === FY0 || cy + 0.5 === FY1);
+        if (horiz) { if (Math.abs(rdy) < 1e-9) return -1; t = (cy + 0.5 - py) / rdy; hitSide = 1; }
+        else { if (Math.abs(rdx) < 1e-9) return -1; t = (cx + 0.5 - px) / rdx; hitSide = 0; }
+        if (t < dIn - 1e-6 || t > dOut + 1e-6 || t < 0.02) return -1;
+        return t;
+    }
+
     function castWalls() {
         var px = cam.x, py = cam.y;
         var half = HOR;
@@ -1119,8 +1242,9 @@
         var barT = null;
         var mapX0 = Math.floor(px), mapY0 = Math.floor(py);
         var inB0 = mapX0 >= 0 && mapY0 >= 0 && mapX0 < GW && mapY0 < GH;
-        var startK = inB0 ? G[mapY0 * GW + mapX0] : K_OUT;
-        var startIn = inB0 ? (FOOT[mapY0 * GW + mapX0] === 1) : false;
+        var startCi = inB0 ? mapY0 * GW + mapX0 : -1;
+        var startK = inB0 ? G[startCi] : K_OUT;
+        camIn = inThin(px, py);
 
         for (var x = 0; x < W; x++) {
             var camX = 2 * (x + 0.5) / W - 1;
@@ -1130,63 +1254,96 @@
             var stepX, stepY, sdx, sdy;
             if (rdx < 0) { stepX = -1; sdx = (px - mapX) * ddx; } else { stepX = 1; sdx = (mapX + 1 - px) * ddx; }
             if (rdy < 0) { stepY = -1; sdy = (py - mapY) * ddy; } else { stepY = 1; sdy = (mapY + 1 - py) * ddy; }
-            var side = 0, hitK = 0, perp = MAXD, prevK = startK, prevIn = startIn, nL = 0, hitCell = -1, guard = 0;
-            // 시작 칸이 벽 안이면(문 칸 등) 그냥 진행
+            var side = 0, hitK = 0, perp = MAXD, prevK = startK, prevCi = startCi, nL = 0, hitCell = -1, guard = 0;
+            var ci = startCi, k = startK, d = 0, thinHit = false;
+            // 시작 칸(얇은 벽 칸 안쪽 절반에 서 있을 때)도 검사
+            var first = inB0;
             while (guard++ < 96) {
-                if (sdx < sdy) { sdx += ddx; mapX += stepX; side = 0; } else { sdy += ddy; mapY += stepY; side = 1; }
-                var d = side === 0 ? sdx - ddx : sdy - ddy;
-                if (d > MAXD) break;
-                if (mapX < 0 || mapY < 0 || mapX >= GW || mapY >= GH) {
-                    // 지도 밖: 바깥쪽으로 나가는 중이면 더 볼 것 없음
-                    if ((mapX < 0 && stepX < 0) || (mapX >= GW && stepX > 0) || (mapY < 0 && stepY < 0) || (mapY >= GH && stepY > 0)) break;
-                    prevK = K_OUT; prevIn = false;
+                if (!first) {
+                    if (sdx < sdy) { sdx += ddx; mapX += stepX; side = 0; } else { sdy += ddy; mapY += stepY; side = 1; }
+                    d = side === 0 ? sdx - ddx : sdy - ddy;
+                    if (d > MAXD) break;
+                    if (mapX < 0 || mapY < 0 || mapX >= GW || mapY >= GH) {
+                        if ((mapX < 0 && stepX < 0) || (mapX >= GW && stepX > 0) || (mapY < 0 && stepY < 0) || (mapY >= GH && stepY > 0)) break;
+                        prevK = K_OUT; prevCi = -1;
+                        continue;
+                    }
+                    ci = mapY * GW + mapX;
+                    k = G[ci];
+                }
+                var dOut = sdx < sdy ? sdx : sdy;   // 이 칸을 나가는 거리
+                // 발코니 바깥 가장자리 난간(칸 경계)
+                if (!first && nL < MAXL && prevCi >= 0 && BOOTH[prevCi] !== BOOTH[ci] && !FOOT[BOOTH[ci] ? prevCi : ci]) {
+                    var lr = x * MAXL + nL;
+                    layD[lr] = d; laySide[lr] = side; layK[lr] = K_RAIL; layCell[lr] = BOOTH[ci] ? ci : prevCi; layIn[lr] = 0;
+                    var wr = side === 0 ? py + d * rdy : px + d * rdx;
+                    wr -= Math.floor(wr);
+                    if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) wr = 1 - wr;
+                    layU[lr] = wr;
+                    nL++;
+                }
+                first = false;
+                if (EDGE[ci]) {
+                    // 얇은 바깥벽 칸
+                    if (k === K_WIN || (VFL === 0 && k === K_RUBBLE && !camIn)) {
+                        var tm = rayMidPlane(ci, px, py, rdx, rdy, d, dOut);
+                        if (tm >= 0 && nL < MAXL) {
+                            var lm = x * MAXL + nL;
+                            layD[lm] = tm; laySide[lm] = hitSide; layK[lm] = k === K_WIN ? K_WIN : K_LINTEL; layCell[lm] = ci;
+                            layIn[lm] = camIn ? 1 : 0;
+                            var wm = hitSide === 0 ? py + tm * rdy : px + tm * rdx;
+                            wm -= Math.floor(wm);
+                            if ((hitSide === 0 && rdx > 0) || (hitSide === 1 && rdy < 0)) wm = 1 - wm;
+                            layU[lm] = wm;
+                            nL++;
+                        }
+                    } else if (k >= 10 && k !== K_FENCE && TBN[ci] && rayThinCell(ci, px, py, rdx, rdy)) {
+                        hitK = k; perp = hitT; hitCell = ci; side = hitSide; thinHit = true;
+                        break;
+                    }
+                    prevK = k; prevCi = ci;
                     continue;
                 }
-                var ci = mapY * GW + mapX;
-                var k = G[ci];
-                // 1층에서 밖에서 뚫린 벽 칸을 볼 때: 그 위 2·3층 벽은 그대로 남아 있다
-                var lintel = VFL === 0 && k === K_RUBBLE && FOOT[ci] === 1 && !prevIn && !INDOOR[prevK];
-                if (k >= 10 || lintel) {
-                    if (k === K_WIN || k === K_FENCE || lintel) {
+                if (ci === startCi && d === 0) { prevK = k; prevCi = ci; continue; }
+                if (k >= 10) {
+                    if (k === K_WIN || k === K_FENCE) {
                         if (nL < MAXL) {
                             var li = x * MAXL + nL;
-                            layD[li] = d; laySide[li] = side; layK[li] = lintel ? K_LINTEL : k; layCell[li] = ci;
-                            layIn[li] = (VFL > 0 && FOOT[ci]) ? 1 : INDOOR[prevK];
+                            layD[li] = d; laySide[li] = side; layK[li] = k; layCell[li] = ci;
+                            layIn[li] = INDOOR[prevK];
                             var wx = side === 0 ? py + d * rdy : px + d * rdx;
                             wx -= Math.floor(wx);
                             if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) wx = 1 - wx;
                             layU[li] = wx;
                             nL++;
                         }
-                        prevK = k; prevIn = FOOT[ci] === 1;
+                        prevK = k; prevCi = ci;
                         continue;
                     }
                     hitK = k; perp = d; hitCell = ci;
                     break;
                 }
-                prevK = k; prevIn = FOOT[ci] === 1;
+                prevK = k; prevCi = ci;
             }
             layN[x] = nL;
             zcol[x] = perp;
             if (!hitK) { wTop[x] = 0; wBot[x] = 0; continue; }
 
             var sc = FOCAL / perp;
-            var indoorFace = INDOOR[prevK] === 1 || (VFL > 0 && FOOT[hitCell] === 1);
+            var house = FOOT[hitCell] === 1;
+            var indoorFace = house ? camIn : INDOOR[prevK] === 1;
             // 이 벽 면이 차지하는 높이
             var zb, zt, tall = false;
-            if (VFL > 0) {
-                if (FOOT[hitCell]) { zb = VFL; zt = VFL + 1; } else { zb = 0; zt = 1; }
-            } else if (!indoorFace && FOOT[hitCell] && (hitK === K_WALL || hitK === K_DOOR)) {
-                zb = 0; zt = HOUSE_TOP; tall = true;
-            } else { zb = 0; zt = 1; }
+            if (house && EDGE[hitCell] && !camIn && (hitK === K_WALL || hitK === K_DOOR)) { zb = 0; zt = HOUSE_TOP; tall = true; }
+            else if (house) { zb = VFL; zt = VFL + 1; }
+            else { zb = 0; zt = 1; }
             var top = half - (zt - POSZ) * sc, bot = half + (POSZ - zb) * sc;
             var y0 = Math.max(0, Math.ceil(top - 0.5)), y1 = Math.min(H, Math.ceil(bot - 0.5));
             wTop[x] = y0; wBot[x] = y1;
             if (y1 <= y0) continue;
 
-            var u = side === 0 ? py + perp * rdy : px + perp * rdx;
-            var wxw = side === 0 ? px + perp * rdx : u;
-            var wyw = side === 0 ? u : py + perp * rdy;
+            var hxw = px + perp * rdx, hyw = py + perp * rdy;
+            var u = side === 0 ? hyw : hxw;
             u -= Math.floor(u);
             if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) u = 1 - u;
 
@@ -1197,14 +1354,13 @@
             var tx = Math.min(tw - 1, (u * tw) | 0);
             var R = roof.lv[Math.min(lvl, roof.lv.length - 1)], rd = R.d, rw = R.w, rh = R.h;
             var rtx = Math.min(rw - 1, (u * rw * 2) | 0) & (rw - 1);
-            var smooth = lvl === 0 && tpp < 0.6;           // 텍셀 하나가 화면 1.7픽셀 이상 → 쌍선형
+            var smooth = lvl === 0 && tpp < 0.6;
             var smR = smooth && rh / sc < 0.6;
             var fuT = u * tw - 0.5, fuR = u * rw * 2 - 0.5;
             if (fuT < 0) fuT = 0; else if (fuT > tw - 1) fuT = tw - 1;
             var bx0 = fuT | 0, bx1 = bx0 + 1 < tw ? bx0 + 1 : bx0, bax = fuT - bx0;
             fuR = fuR % rw; if (fuR < 0) fuR += rw;
             var rx0 = fuR | 0, rx1 = (rx0 + 1) % rw, rax = fuR - rx0;
-            // 위 층 띠(바깥에서 본 2·3층): 벽 텍스처(1층 문이면 벽) + 창
             var UT = null, utd = null, utx = 0, up1 = 0, up2 = 0;
             if (tall) {
                 var ut = hitK === K_DOOR ? wallTexFor(K_WALL) : tex;
@@ -1215,7 +1371,7 @@
             var di = Math.min(LUTN - 1, (perp * 16) | 0) * 6;
             var Lt = indoorFace ? LI : LO;
             var shadeSide = side === 1 ? 0.84 : 1.0;
-            var lmp = lampAt(wxw - (side === 0 ? stepX * 0.01 : 0), wyw - (side === 1 ? stepY * 0.01 : 0));
+            var lmp = lampAt(hxw - rdx * 0.02, hyw - rdy * 0.02);
             var mr = Lt[di] * shadeSide + lmp * LAMP_KR, mg = Lt[di + 1] * shadeSide + lmp * LAMP_KG, mb = Lt[di + 2] * shadeSide + lmp * LAMP_KB;
             var fr = Lt[di + 3], fg = Lt[di + 4], fb = Lt[di + 5];
 
@@ -1229,8 +1385,12 @@
             if (bar) { if (!barT) barT = texBarricade(); B = barT.lv[Math.min(lvl, barT.lv.length - 1)]; }
             var hsh = (hitCell * 2654435761) >>> 0;
             var cu = (((hsh & 1) ? 1 - u : u) * 127) | 0, cvo = ((hsh >>> 3) & 127);
-            var bodyTop = tall ? 3.0 : zt;     // 이 위는 지붕 띠
+            var bodyTop = tall ? 3.0 : zt;
             var roofH = zt - bodyTop;
+            // 얇은 판의 옆면(두께 면)은 조금 어둡게
+            var hcx = hitCell % GW + 0.5, hcy = ((hitCell / GW) | 0) + 0.5;
+            var hArm = hcy === FY0 || hcy === FY1, vArm = hcx === FX0 || hcx === FX1;
+            var edgeFace = thinHit && hArm !== vArm && (hArm ? side === 0 : side === 1);
 
             var invSc = 1 / sc;
             for (var y = y0; y < y1; y++) {
@@ -1249,7 +1409,7 @@
                     v = band + 1 - z; if (v < 0) v = 0;
                     c = utd[Math.min(UT.h - 1, (v * UT.h) | 0) * UT.w + utx];
                     c = upperTexel(band === 2 ? up2 : up1, c, u, v, winT0);
-                    if (z - band < 0.06) ao = 0.72; // 층 사이 이음선
+                    if (z - band < 0.06) ao = 0.72;
                 } else {
                     var zr = z - zb;
                     v = 1 - zr;
@@ -1271,6 +1431,7 @@
                     if (zr < 0.14) ao = 0.62 + zr * 2.7;
                     else if (indoorFace && zr > 0.92) ao = 0.85 + (1 - zr) * 1.8;
                 }
+                if (edgeFace) ao *= 0.8;
                 var o = (y * W + x) << 2;
                 var r = (c & 255) * mr * ao + fr, gg = ((c >>> 8) & 255) * mg * ao + fg, b = ((c >>> 16) & 255) * mb * ao + fb;
                 if (flash && z < 1.0) { r += (255 - r) * flash * 0.6; gg += (230 - gg) * flash * 0.6; b += (200 - b) * flash * 0.6; }
@@ -1281,17 +1442,23 @@
     }
 
     // ---------- 바닥 / 천장 / 하늘 ----------
-    // 1층: 바닥(땅) z=0, 천장 z=1 (집 영역만, 밖은 하늘).
-    // 위층: 집 영역 바닥 z=VFL·천장 z=VFL+1, 집 밖은 창 너머로 보이는 땅(z=0)과 하늘.
+    // 평면 여러 장: 1층 바닥(땅) z=0, 2층 바닥·발코니 z=1, 3층 바닥 z=2, 각 층 천장 = 바로 윗층 바닥.
+    // 집 안(벽 가운데 선 안쪽)만 바닥판·천장이 있고, 2층 발코니(B 칸)는 지붕 없는 z=1 판.
+    // 위층: 내 층 바닥판 → (3층이면) 발코니 판 → 땅 순서로 처음 만나는 판. 벽 열 안의 행도 판이 벽보다 가까우면 그린다(픽셀 깊이).
     var floorTex = [];
     var lvD0 = [], lvW0 = [], lvM0 = [];
-    var NK = 19;
+    var NK = 20;
+    function mipOf(tex, wpp, lim) {
+        var l = 0, tt = wpp * tex.lv[0].w; while (tt > lim && l < tex.lv.length - 1) { tt *= 0.5; l++; }
+        return tex.lv[l];
+    }
     function drawFloorCeil() {
         var half = HOR;
         var px = cam.x, py = cam.y;
         var road = getTex('tex_road'), grass = getTex('tex_grass'), floor = getTex('tex_floor');
         var ceil = texCeiling();
         var rub = rubbleTex();
+        var deck = getTex('tex_wood');
         var up = VFL > 0;
         floorTex[K_OUT] = grass; floorTex[K_ROAD] = road; floorTex[K_SPAWN] = spawnTex(); floorTex[K_GRASS] = grass;
         floorTex[K_FLOOR] = floor; floorTex[K_HEART] = floor; floorTex[K_RUBBLE] = rub;
@@ -1304,79 +1471,113 @@
         var dirX = cam.dx, dirY = cam.dy, plX = cam.plx, plY = cam.ply;
         var lampsOn = nightT > 0.01 && lamps.length > 0;
         var lvData = [], lvW = [], lvM = [];
+        var hasBooth = FX1 >= FX0;
 
         for (var y = 0; y < H; y++) {
             var isFloor = y >= half;
             var dy = isFloor ? (y + 0.5 - half) : (half - (y + 0.5));
-            // 지금 층의 바닥·천장 (위층도 바닥·천장까지 0.5)
             var rowDist = (isFloor ? (POSZ - VFL) : (VFL + 1 - POSZ)) * FOCAL / dy;
             var stepX = rowDist * 2 * plX / W, stepY = rowDist * 2 * plY / W;
             var wx = px + rowDist * (dirX - plX) + stepX * 0.5, wy = py + rowDist * (dirY - plY) + stepY * 0.5;
             var di = Math.min(LUTN - 1, (rowDist * 16) | 0) * 6;
             var oR = LO[di], oG = LO[di + 1], oB = LO[di + 2], oFr = LO[di + 3], oFg = LO[di + 4], oFb = LO[di + 5];
             var iR = LI[di], iG = LI[di + 1], iB = LI[di + 2], iFr = LI[di + 3], iFg = LI[di + 4], iFb = LI[di + 5];
-            // 위층 바닥 줄: 창 너머 땅(z=0)까지 거리
+            // 위층 바닥 줄: 땅(z=0)까지, 3층이면 발코니 판(z=1)까지 거리
             var gDist = 0, gStepX = 0, gStepY = 0, gx = 0, gy = 0, gR = 0, gG = 0, gB = 0, gFr = 0, gFg = 0, gFb = 0;
+            var bDist = 0, bStepX = 0, bStepY = 0, bx = 0, by = 0, bR = 0, bG = 0, bB = 0, bFr = 0, bFg = 0, bFb = 0;
             if (up && isFloor) {
                 gDist = POSZ * FOCAL / dy;
                 gStepX = gDist * 2 * plX / W; gStepY = gDist * 2 * plY / W;
                 gx = px + gDist * (dirX - plX) + gStepX * 0.5; gy = py + gDist * (dirY - plY) + gStepY * 0.5;
                 var gdi = Math.min(LUTN - 1, (gDist * 16) | 0) * 6;
                 gR = LO[gdi]; gG = LO[gdi + 1]; gB = LO[gdi + 2]; gFr = LO[gdi + 3]; gFg = LO[gdi + 4]; gFb = LO[gdi + 5];
+                if (VFL === 2) {
+                    bDist = (POSZ - 1) * FOCAL / dy;
+                    bStepX = bDist * 2 * plX / W; bStepY = bDist * 2 * plY / W;
+                    bx = px + bDist * (dirX - plX) + bStepX * 0.5; by = py + bDist * (dirY - plY) + bStepY * 0.5;
+                    var bdi = Math.min(LUTN - 1, (bDist * 16) | 0) * 6;
+                    bR = LO[bdi]; bG = LO[bdi + 1]; bB = LO[bdi + 2]; bFr = LO[bdi + 3]; bFg = LO[bdi + 4]; bFb = LO[bdi + 5];
+                }
             }
-            // 밉맵 단계: 한 픽셀이 덮는 세계 폭
             var wpp = rowDist * 2 * PLANE / W;
             var row = y * W;
             var skyRowOff = skyRowAt(y) * SKY_W;
-            var ceilLv = null;
+            var ceilLv = null, deckLv = mipOf(deck, wpp, 1.3), deckLvB = null;
             if (!isFloor) {
-                var cl = 0, ct = wpp * ceil.lv[0].w; while (ct > 1.5 && cl < ceil.lv.length - 1) { ct *= 0.5; cl++; }
-                ceilLv = ceil.lv[cl];
+                ceilLv = mipOf(ceil, wpp, 1.5);
             } else {
                 var gw = gDist * 2 * PLANE / W;
                 for (var t = 0; t < NK; t++) {
                     var tex = floorTex[t];
                     if (!tex) continue;
-                    var l = 0, tt = wpp * tex.lv[0].w; while (tt > 1.2 && l < tex.lv.length - 1) { tt *= 0.5; l++; }
-                    lvData[t] = tex.lv[l].d; lvW[t] = tex.lv[l].w; lvM[t] = tex.lv[l].w - 1;
+                    var L1 = mipOf(tex, wpp, 1.2);
+                    lvData[t] = L1.d; lvW[t] = L1.w; lvM[t] = L1.w - 1;
                     if (up) {
-                        var l0 = 0, t0 = gw * tex.lv[0].w; while (t0 > 1.2 && l0 < tex.lv.length - 1) { t0 *= 0.5; l0++; }
-                        lvD0[t] = tex.lv[l0].d; lvW0[t] = tex.lv[l0].w; lvM0[t] = tex.lv[l0].w - 1;
+                        var L0 = mipOf(tex, gw, 1.2);
+                        lvD0[t] = L0.d; lvW0[t] = L0.w; lvM0[t] = L0.w - 1;
                     }
                 }
+                if (VFL === 2) deckLvB = mipOf(deck, bDist * 2 * PLANE / W, 1.3);
             }
-            for (var x = 0; x < W; x++, wx += stepX, wy += stepY, gx += gStepX, gy += gStepY) {
-                if (y >= wTop[x] && y < wBot[x]) continue;
+            for (var x = 0; x < W; x++, wx += stepX, wy += stepY, gx += gStepX, gy += gStepY, bx += bStepX, by += bStepY) {
+                var inSpan = y >= wTop[x] && y < wBot[x];
+                if (inSpan && isFloor && !up) continue;   // 1층: 벽 열의 바닥 행은 늘 벽 뒤
                 var o = (row + x) << 2;
                 var cx = Math.floor(wx), cy = Math.floor(wy);
                 var inb = cx >= 0 && cy >= 0 && cx < GW && cy < GH;
                 var ci = inb ? cy * GW + cx : -1;
                 var k = inb ? G[ci] : K_OUT;
-                var foot = inb && FOOT[ci] === 1;
-                var c, mr, mg, mb, fr, fg, fb, lx = wx, ly = wy, dist = rowDist;
+                var inT = wx >= FX0 && wx <= FX1 && wy >= FY0 && wy <= FY1;
+                var booth = inb && BOOTH[ci] !== 0;   // 발코니 칸 + 출입구 칸 바깥 절반
+                var c, mr, mg, mb, fr, fg, fb, lx = wx, ly = wy, dist = rowDist, dm = 1;
                 if (isFloor) {
-                    if (up && !foot) {
-                        // 창 너머 아래 마당
-                        var gcx = Math.floor(gx), gcy = Math.floor(gy);
-                        k = (gcx >= 0 && gcy >= 0 && gcx < GW && gcy < GH) ? G[gcy * GW + gcx] : K_OUT;
-                        if (k >= 10 || k === K_FLOOR || k === K_HEART) k = K_GRASS;
-                        var tw0 = lvW0[k], m0 = lvM0[k];
-                        c = lvD0[k][(((gy - gcy) * tw0) & m0) * tw0 + (((gx - gcx) * tw0) & m0)];
-                        mr = gR; mg = gG; mb = gB; fr = gFr; fg = gFg; fb = gFb;
-                        lx = gx; ly = gy; dist = gDist;
+                    if (!up || inT || (VFL === 1 && booth)) {
+                        // 내 층 바닥판
+                        if (booth && !inT) {
+                            var dw = deckLv.w, dmk = dw - 1;
+                            c = deckLv.d[(((wy - cy) * dw) & dmk) * dw + (((wx - cx) * dw) & dmk)];
+                            mr = oR * 0.92; mg = oG * 0.92; mb = oB * 0.92; fr = oFr; fg = oFg; fb = oFb;
+                        } else {
+                            if (EDGE[ci] === 1) k = inT ? K_FLOOR : K_GRASS;   // 얇은 벽 칸: 안쪽 절반은 바닥, 바깥 절반은 마당
+                            else if (up && inT) k = k >= 10 && k < 16 ? K_FLOOR : k;
+                            var tw = lvW[k], m = lvM[k];
+                            c = lvData[k][(((wy - cy) * tw) & m) * tw + (((wx - cx) * tw) & m)];
+                            if (INDOOR[k] || inT) { mr = iR; mg = iG; mb = iB; fr = iFr; fg = iFg; fb = iFb; }
+                            else { mr = oR; mg = oG; mb = oB; fr = oFr; fg = oFg; fb = oFb; }
+                            dm = dimK[k];
+                        }
                     } else {
-                        var tw = lvW[k], m = lvM[k];
-                        c = lvData[k][(((wy - cy) * tw) & m) * tw + (((wx - cx) * tw) & m)];
-                        if (INDOOR[k] || (up && foot)) { mr = iR; mg = iG; mb = iB; fr = iFr; fg = iFg; fb = iFb; }
-                        else { mr = oR; mg = oG; mb = oB; fr = oFr; fg = oFg; fb = oFb; }
+                        var bcx = Math.floor(bx), bcy = Math.floor(by);
+                        if (VFL === 2 && bcx >= 0 && bcy >= 0 && bcx < GW && bcy < GH && BOOTH[bcy * GW + bcx] && !(bx >= FX0 && bx <= FX1 && by >= FY0 && by <= FY1)) {
+                            // 3층에서 내려다본 2층 발코니
+                            var dwb = deckLvB.w, dmb = dwb - 1;
+                            c = deckLvB.d[(((by - bcy) * dwb) & dmb) * dwb + (((bx - bcx) * dwb) & dmb)];
+                            mr = bR * 0.92; mg = bG * 0.92; mb = bB * 0.92; fr = bFr; fg = bFg; fb = bFb;
+                            lx = bx; ly = by; dist = bDist;
+                        } else {
+                            // 아래 마당(땅)
+                            var gcx = Math.floor(gx), gcy = Math.floor(gy);
+                            var gin = gcx >= 0 && gcy >= 0 && gcx < GW && gcy < GH;
+                            k = gin ? G[gcy * GW + gcx] : K_OUT;
+                            if (k >= 10 || k === K_FLOOR || k === K_HEART) k = K_GRASS;
+                            var tw0 = lvW0[k], m0 = lvM0[k];
+                            c = lvD0[k][(((gy - gcy) * tw0) & m0) * tw0 + (((gx - gcx) * tw0) & m0)];
+                            mr = gR; mg = gG; mb = gB; fr = gFr; fg = gFg; fb = gFb;
+                            lx = gx; ly = gy; dist = gDist; dm = dimK[k];
+                        }
                     }
-                } else if (foot) {
+                } else if (inT) {
                     var cw = ceilLv.w, cmk = cw - 1;
                     c = ceilLv.d[(((wy - cy) * cw) & cmk) * cw + (((wx - cx) * cw) & cmk)];
-                    if (INDOOR[k] || up) { mr = iR; mg = iG; mb = iB; fr = iFr; fg = iFg; fb = iFb; }
+                    if (camIn) { mr = iR; mg = iG; mb = iB; fr = iFr; fg = iFg; fb = iFb; }
                     else { mr = oR; mg = oG; mb = oB; fr = oFr; fg = oFg; fb = oFb; }
+                } else if (VFL === 0 && booth) {
+                    // 발코니 밑면
+                    var dwu = deckLv.w, dmu = dwu - 1;
+                    c = deckLv.d[(((wy - cy) * dwu) & dmu) * dwu + (((wx - cx) * dwu) & dmu)];
+                    mr = oR * 0.55; mg = oG * 0.52; mb = oB * 0.5; fr = oFr; fg = oFg; fb = oFb;
                 } else {
-                    // 하늘
+                    if (inSpan) continue;   // 하늘은 벽 뒤
                     var su = ((skyU0 + colU[x]) | 0) & (SKY_W - 1);
                     var sc2 = skyN[skyRowOff + su];
                     if (skyMix > 0 && skyMix < 1) {
@@ -1391,7 +1592,7 @@
                     zpix[row + x] = 1e9;
                     continue;
                 }
-                var dm = dimK[k];
+                if (inSpan && dist >= zpix[row + x]) continue;   // 벽이 더 가까움
                 if (lampsOn) {
                     var lp = 0;
                     for (var li = 0; li < lamps.length; li++) {
@@ -1471,14 +1672,15 @@
                 var ci = layCell[i];
                 var zb = 0, zt = 1, tall = false;
                 if (k === K_LINTEL) { zb = 1; zt = HOUSE_TOP; tall = true; }
-                else if (k === K_WIN) {
-                    if (VFL > 0 && FOOT[ci]) { zb = VFL; zt = VFL + 1; }
-                    else if (!indoorFace && FOOT[ci]) { zt = HOUSE_TOP; tall = true; }
+                else if (k === K_RAIL) { zb = 1; zt = 1 + RAIL_H; }
+                else if (k === K_WIN && FOOT[ci]) {
+                    if (!camIn) { zt = HOUSE_TOP; tall = true; }
+                    else { zb = VFL; zt = VFL + 1; }
                 }
                 var top = half - (zt - POSZ) * sc, bot = half + (POSZ - zb) * sc;
                 var y0 = Math.max(0, Math.ceil(top - 0.5)), y1 = Math.min(H, Math.ceil(bot - 0.5));
                 if (y1 <= y0) continue;
-                var tex = k === K_FENCE ? fence : win;
+                var tex = k === K_FENCE ? fence : k === K_RAIL ? texRail() : win;
                 var lvl = 0, tpp = tex.lv[0].h / sc;
                 while (tpp > 1.6 && lvl < tex.lv.length - 1) { tpp *= 0.5; lvl++; }
                 var T = tex.lv[lvl], td = T.d, tw = T.w, th = T.h;
@@ -1658,7 +1860,7 @@
         return null;
     }
     function turretElev(t) {
-        if (t.fl) return t.fl + 0.42;          // 2층 벽 위쪽(천장 가까이)에 박힌 실내 터렛
+        if (t.fl) return t.fl + RAIL_H;        // 2층 발코니 난간 모서리 위 터렛
         var mt = mountType(t);
         if (mt === 'm_roof' || mt === 'm_balcony') return 1.3;
         if (mt === 'm_attic') return 1.3;
@@ -1666,17 +1868,18 @@
     }
     // 지붕형 설치대는 옆 집 벽 위(지붕 끝)에 올려 그림
     var tpos = [0, 0];
+    function inThin(x, y) { return x >= FX0 && x <= FX1 && y >= FY0 && y <= FY1; }
     function turretDrawPos(t) {
         tpos[0] = t.x; tpos[1] = t.y;
         if (t.fl) {
-            // 벽 칸 속 설치대: 그 층 안에서 보면 안쪽 면, 밖(땅)에서 보면 바깥 면에 붙여 그림
-            var fp = DD.Map && DD.Map.footprint ? DD.Map.footprint() : null;
-            if (fp) {
-                var mcx = Math.floor(t.x), mcy = Math.floor(t.y);
-                var nx = mcx === fp[0] ? -1 : (mcx === fp[2] ? 1 : 0), ny = mcy === fp[1] ? -1 : (mcy === fp[3] ? 1 : 0);
-                var inside = VFL === t.fl;
-                var sgn = inside ? -1 : 1;
-                tpos[0] = mcx + 0.5 + nx * 0.6 * sgn; tpos[1] = mcy + 0.5 + ny * 0.6 * sgn;
+            // 발코니 설치대: 발코니 끝 칸 바깥 난간 쪽
+            var ms = DD.Map && DD.Map.getMounts ? DD.Map.getMounts() : [];
+            for (var mi = 0; mi < ms.length; mi++) {
+                if (ms[mi].id !== t.mountId) continue;
+                var sd = ms[mi].side;
+                var ox = sd === 'e' ? 1 : sd === 'w' ? -1 : 0, oy = sd === 's' ? 1 : sd === 'n' ? -1 : 0;
+                tpos[0] = ms[mi].x + 0.5 + ox * 0.3; tpos[1] = ms[mi].y + 0.5 + oy * 0.3;
+                break;
             }
             return tpos;
         }
@@ -1834,7 +2037,13 @@
         }
         f.seen = time;
         o.flip = f.flip;
-        var shown = drawWorldSprite(info, z.x, z.y, elev + (z.fl | 0), hgt, o);
+        // 얇은 벽을 부수는 좀비는 판 바로 앞에 붙여 그림(칸 경계에서 멈춰 있어도 벽에 붙어 보이게)
+        var zx = z.x, zy = z.y;
+        if (z.state === 'attack' && z.mode === 'house' && !(z.fl | 0) && !inThin(zx, zy) && FX1 >= FX0) {
+            var qx = clamp(zx, FX0, FX1), qy = clamp(zy, FY0, FY1), qd = Math.hypot(zx - qx, zy - qy);
+            if (qd > 0.36 && qd < 1.0) { var qk = (qd - 0.36) / qd; zx -= (zx - qx) * qk; zy -= (zy - qy) * qk; }
+        }
+        var shown = drawWorldSprite(info, zx, zy, elev + (z.fl | 0), hgt, o);
         if (shown && z.state !== 'dying' && z.state !== 'spawn' && z.hp < z.maxHp && pj.ty < 14 && z.maxHp > 0) {
             hpBars.push({ x: shown.cx, y: shown.top - 5, w: Math.max(14, Math.min(60, shown.w * 0.55)), f: clamp(z.hp / z.maxHp, 0, 1), boss: !!z.boss });
         }
@@ -2290,6 +2499,9 @@
         pxToWorld: function () { return 1 / FOCAL; },     // 깊이 1에서 화면 1픽셀의 세계 폭
         horizon: function () { return HOR; },              // 지금 지평선 화면 행 (pitch 반영)
         pitchMax: PITCH_MAX,
-        size: function () { return { w: W, h: H, focal: FOCAL, plane: PLANE }; }
+        size: function () { return { w: W, h: H, focal: FOCAL, plane: PLANE, zoom: ZOOM }; },
+        zoom: function () { return ZOOM; },
+        // 시험용: 화면 픽셀(캔버스 좌표)의 깊이(그 자리에 그려진 것까지 거리)
+        depthAt: function (x, y) { x = x | 0; y = y | 0; if (!zpix || x < 0 || y < 0 || x >= W || y >= H) return -1; return zpix[y * W + x]; }
     };
 })();

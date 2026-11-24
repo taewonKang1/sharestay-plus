@@ -105,7 +105,7 @@
     unstick();
     DD.Bus.emit('floor:change', { floor: st.to, from: from, how: how || 'walk' });
     var hf = DD.Map && DD.Map.getHeartFloor ? DD.Map.getHeartFloor() : 2;
-    var tip = st.to === hf ? ' — 💰 금고가 있는 층' : (st.to > 0 ? ' — 창밖 아래 좀비를 쏠 수 있어요' : '');
+    var tip = st.to === hf ? ' — 💰 금고가 있는 층' : (st.to > 0 ? ' — 발코니로 나가 아래 마당 좀비를 쏠 수 있어요' : '');
     DD.Bus.emit('toast', { text: (st.to > from ? '⬆ ' : '⬇ ') + floorName(st.to) + tip, duration: 1800 });
     if (DD.Audio && DD.Audio.play) { try { DD.Audio.play('ui'); } catch (e) { } }
     return true;
@@ -137,7 +137,13 @@
     for (var cx = minX; cx <= maxX; cx++) {
       for (var cy = minY; cy <= maxY; cy++) {
         if (solidAt(cx, cy)) {
-          return true;
+          // 집 바깥벽: 얇은 판만 막는다(판까지 다가갈 수 있음)
+          var tb = DD.Map.thinBoxes ? DD.Map.thinBoxes(cx, cy) : null;
+          if (!tb) return true;
+          for (var bi = 0; bi < tb.length; bi++) {
+            var bb = tb[bi];
+            if (x + RADIUS > bb[0] && x - RADIUS < bb[2] && y + RADIUS > bb[1] && y - RADIUS < bb[3]) return true;
+          }
         }
       }
     }
@@ -301,7 +307,7 @@
     velX = 0;
     velY = 0;
     if ((DD.State.floor | 0) > 0) {
-      DD.Bus.emit('toast', { text: '🪟 ' + floorName(DD.State.floor | 0) + '에서 밤을 맞습니다 — 창밖 아래 좀비를 쏘세요', duration: 2400 });
+      DD.Bus.emit('toast', { text: '🪟 ' + floorName(DD.State.floor | 0) + '에서 밤을 맞습니다 — 발코니에서 아래 좀비를 쏘세요', duration: 2400 });
     } else if (isInsideHouse(DD.State.px, DD.State.py)) {
       var outside = findDoorOutside();
       if (outside) {
@@ -387,18 +393,20 @@
     lastMove = move;
     lastLook = look;
 
-    var ldx = look.dx || 0;
+    // 조준경 배율만큼 시점 감도를 낮춤
+    var zk = 1 / Math.max(1, DD.State.zoom || 1);
+    var ldx = (look.dx || 0) * zk;
     if (ldx !== 0) {
       DD.State.dir += ldx * LOOK_SENS;
     }
-    var ldy = look.dy || 0;
+    var ldy = (look.dy || 0) * zk;
     if (ldy !== 0) {
       var pv = (DD.State.pitch || 0) - ldy * LOOK_SENS;
       var pmin = pitchMin();
       DD.State.pitch = pv > PITCH_MAX ? PITCH_MAX : (pv < pmin ? pmin : pv);
     }
     if ((DD.State.pitch || 0) < pitchMin()) DD.State.pitch = pitchMin(); // 1층으로 내려오면 한계 안으로
-    var turn = look.turn || 0;
+    var turn = (look.turn || 0) * zk;
     if (turn !== 0) {
       DD.State.dir += turn * TURN_SPEED * dt;
     }

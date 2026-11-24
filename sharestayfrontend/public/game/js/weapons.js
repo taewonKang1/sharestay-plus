@@ -242,7 +242,7 @@
     if (fl > 0) {
       // 위층: 바닥·창문·바깥 허공(창밖 마당으로)은 통과, 벽·계단·금고는 막힘
       var u = Map.cell(cx, cy, fl);
-      return u === 'i' || u === 'O' || u === ' ';
+      return u === 'i' || u === 'O' || u === ' ' || u === 'B' || u === 'G';
     }
     var c = Map.cell(cx, cy);
     if (c === ',' || c === '.' || c === 'i' || c === 'S' || c === 'P') return true;
@@ -259,12 +259,35 @@
     return false;
   }
 
+  // 얇은 집 벽(칸 가운데 판)과 광선의 교차 거리(없으면 -1)
+  function rayThin(x, y, dx, dy, boxes) {
+    var best = -1;
+    for (var i = 0; i < boxes.length; i++) {
+      var b = boxes[i];
+      var t0 = -1e9, t1 = 1e9, a, c;
+      if (Math.abs(dx) < 1e-9) { if (x < b[0] || x > b[2]) continue; }
+      else { a = (b[0] - x) / dx; c = (b[2] - x) / dx; if (a > c) { var q = a; a = c; c = q; } t0 = Math.max(t0, a); t1 = Math.min(t1, c); }
+      if (Math.abs(dy) < 1e-9) { if (y < b[1] || y > b[3]) continue; }
+      else { a = (b[1] - y) / dy; c = (b[3] - y) / dy; if (a > c) { var q2 = a; a = c; c = q2; } t0 = Math.max(t0, a); t1 = Math.min(t1, c); }
+      if (t1 < Math.max(t0, 0)) continue;
+      var t = Math.max(t0, 0);
+      if (best < 0 || t < best) best = t;
+    }
+    return best;
+  }
+
   function bulletWallDist(x, y, angle, maxDist, fl) {
     fl = fl | 0;
     var dirX = Math.cos(angle);
     var dirY = Math.sin(angle);
     var mapX = Math.floor(x);
     var mapY = Math.floor(y);
+    var TB = DD.Map && DD.Map.thinBoxes;
+    // 바깥벽 칸 안쪽 절반에 서 있으면: 그 칸의 판부터 검사
+    if (TB && !bulletPassable(mapX, mapY, fl)) {
+      var sb = TB(mapX, mapY);
+      if (sb) { var st0 = rayThin(x, y, dirX, dirY, sb); if (st0 >= 0) return Math.min(st0, maxDist); }
+    }
     var deltaX = Math.abs(1 / (dirX || 1e-9));
     var deltaY = Math.abs(1 / (dirY || 1e-9));
     var stepX, stepY, sideX, sideY;
@@ -276,7 +299,12 @@
       else { d = sideY; sideY += deltaY; mapY += stepY; }
       if (d > maxDist) return maxDist;
       if (mapX < 0 || mapY < 0 || mapX >= 32 || mapY >= 32) return d;
-      if (!bulletPassable(mapX, mapY, fl)) return d;
+      if (!bulletPassable(mapX, mapY, fl)) {
+        var tb = TB ? TB(mapX, mapY) : null;
+        if (!tb) return d;
+        var tt = rayThin(x, y, dirX, dirY, tb);
+        if (tt >= 0) return Math.min(tt, maxDist);
+      }
     }
     return maxDist;
   }
@@ -837,6 +865,18 @@
     }
   }
 
+  // 저격총 조준경: 오른쪽 버튼·Z·🔭. 장전·무기 교체 중에는 풀림(모바일 켜기 상태도 해제)
+  var SCOPE_ZOOM = 3.5;
+  function isScopeGun(gid) { var g = DD.Data.guns && DD.Data.guns[gid]; return !!(g && g.kind === 'sniper'); }
+  function updateZoom(gid) {
+    var I = DD.Input, S = DD.State;
+    var gameplay = S.state === 'day' || S.state === 'night';
+    var busy = W.reloading || W.switchT > 0 || !gameplay || (S.hp <= 0);
+    var want = isScopeGun(gid) && !!(I && I.zoomWanted && I.zoomWanted());
+    if (busy && I && I.clearZoom && (want || (S.zoom || 1) > 1)) I.clearZoom();
+    S.zoom = (want && !busy) ? SCOPE_ZOOM : 1;
+  }
+
   function update(dt) {
     if (!W.ready) return;
     if (!(dt > 0)) dt = 0.016;
@@ -844,6 +884,7 @@
     tickFx(dt);
     W.fxTicked = true;
     var gid = curGid();
+    updateZoom(gid);
     var st = getStats(gid);
     var feel = feelOf(st.kind);
 
@@ -1135,6 +1176,8 @@
     getViewModel: getViewModel,
     drawOverlay: drawOverlay,
     isReloading: function () { return W.reloading; },
+    isScopeGun: function (gid) { return isScopeGun(gid || curGid()); },
+    scopeZoom: SCOPE_ZOOM,
     headshotActive: function () { return W.headT > 0; },
     traceShot: function (angle, range) { return traceShot(DD.State.px, DD.State.py, angle == null ? DD.State.dir : angle, range || 26, 0).map(function (h) { return { id: h.z.id, d: h.d, head: !!h.head }; }); },
     isSwitching: function () { return W.switchT > 0; },

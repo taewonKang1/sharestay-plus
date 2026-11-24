@@ -439,6 +439,16 @@
       var sb = $('btn-stairs');
       if (sb) { sb.classList.toggle('show', !!sn); sb.innerHTML = sn ? arrow + '<br><small>' + (sn.to + 1) + '층</small>' : ''; }
     }
+    // 저격총이면 모바일 조준경 버튼
+    var scope = (st === 'day' || st === 'night') && DD.Weapons && DD.Weapons.isScopeGun && DD.Weapons.isScopeGun();
+    var zkey = (scope ? 1 : 0) + ':' + ((State.zoom || 1) > 1 ? 1 : 0);
+    if (hudCache.zoom !== zkey) {
+      hudCache.zoom = zkey;
+      var zb = $('btn-zoom');
+      if (zb) { zb.classList.toggle('show', !!scope); zb.classList.toggle('on', (State.zoom || 1) > 1); }
+      var zh = $('zoom-hint');
+      if (zh) zh.classList.toggle('on', !!scope && (State.zoom || 1) <= 1);
+    }
   }
 
   function stageMounts() {
@@ -482,7 +492,7 @@
           // 위층: 집 밖은 마당을 어둡게, 집 안은 위층 칸
           var uc = DD.Map.cell(cx, cy, vfl);
           if (uc !== ' ') {
-            col = uc === 'W' ? '#e8d9b8' : uc === 'O' ? '#7cc6ff' : uc === 'H' ? '#ffd23f' : (uc === 'U' || uc === 'L') ? '#ffffff' : '#6b4a2b';
+            col = uc === 'W' ? '#e8d9b8' : uc === 'O' ? '#7cc6ff' : uc === 'H' ? '#ffd23f' : (uc === 'U' || uc === 'L') ? '#ffffff' : uc === 'B' ? '#c98a44' : '#6b4a2b';
             x.fillStyle = col; x.fillRect(cx, cy, 1, 1);
             continue;
           }
@@ -1001,7 +1011,7 @@
       var nIn = 0;
       for (var mi = 0; mi < ms.length; mi++) if (ms[mi].fl) nIn++;
       box.appendChild(mountMap(ms));
-      box.appendChild(mk('div', 'sec', '설치대 ' + ms.length + '곳 — 바깥 ' + (ms.length - nIn) + ' · 2층 실내 벽 ' + nIn + ' (실내 터렛은 창밖 마당과 계단으로 올라온 좀비를 함께 쏴요)'));
+      box.appendChild(mk('div', 'sec', '설치대 ' + ms.length + '곳 — 바깥 ' + (ms.length - nIn) + ' · 2층 발코니 ' + nIn + ' (발코니 터렛은 마당과 계단으로 올라온 2층 좀비를 함께 쏴요)'));
       for (var m = 0; m < ms.length; m++) grid.appendChild(mountCard(ms[m], false, m + 1));
     } else if (houseTab === 'reinforce') {
       var R = D().reinforce || {};
@@ -1102,7 +1112,7 @@
     var r = (D().reinforce || {})[State.reinforce];
     return (r && r.price) ? Math.round(r.price / 4) : 50; // house.js addBarricade 와 같은 계산
   }
-  // 터렛 배치 지도: 1층 마당(바깥 설치대 ●)과 2층 벽(실내 설치대 ◆). 번호는 아래 카드 번호와 같다
+  // 터렛 배치 지도: 1층 마당(바깥 설치대 ●)과 2층 발코니(◆). 번호는 아래 카드 번호와 같다
   function mountMap(ms) {
     var wrap = mk('div', 'mmap');
     wrap.style.cssText = 'display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:2px 0 8px;';
@@ -1133,6 +1143,8 @@
           else if (ch === 'i' || ch === 'P' || ch === 'I') col = '#6b4a2b';
           else if (ch === 'U' || ch === 'L') col = '#ffffff';
           else if (ch === 'H') col = '#ffd23f';
+          else if (ch === 'B') col = '#b07a3e';
+          else if (ch === 'G') col = '#8a6038';
           else if (ch === 'F') col = '#6d7480';
           else if (ch === '.') col = '#2d5a22';
           else if (ch === ',') col = '#24331f';
@@ -1154,7 +1166,7 @@
         g.fillText(String(i + 1), px, py + 0.5);
       }
       box.appendChild(cv);
-      box.appendChild(mk('div', '', fl ? '2층 (◆ 실내 벽 설치대)' : '1층 마당 (● 바깥 설치대)'));
+      box.appendChild(mk('div', '', fl ? '2층 (◆ 발코니 설치대)' : '1층 마당 (● 바깥 설치대)'));
       wrap.appendChild(box);
     });
     return wrap;

@@ -278,6 +278,12 @@
   #btn-use.near{background:var(--yellow);color:#3a2a00;}
   #btn-stairs{right:calc(132px + var(--safe-r));bottom:calc(160px + var(--safe-b));display:none;background:#7cc6ff;color:#062033;font-size:13px;}
   body.touch #btn-stairs.show{display:flex;}
+  #btn-zoom{right:calc(38px + var(--safe-r));bottom:calc(198px + var(--safe-b));display:none;background:#2b3442;color:#fff;font-size:12px;}
+  body.touch #btn-zoom.show{display:flex;}
+  #btn-zoom.on{background:#ffd23f;color:#3a2a00;}
+  #zoom-hint{position:absolute;left:50%;bottom:118px;transform:translateX(-50%);display:none;pointer-events:none;font-size:12px;font-weight:800;color:#fff;background:rgba(0,0,0,.45);padding:4px 10px;border-radius:999px;}
+  #zoom-hint.on{display:block;}
+  body.touch #zoom-hint{display:none !important;}
   .m-top{position:absolute;top:8px;pointer-events:auto;height:42px;border-radius:21px;padding:0 14px;
     background:rgba(35,44,72,.9);border:2px solid rgba(0,0,0,.7);color:var(--ink);font-weight:900;font-size:14px;
     display:flex;align-items:center;gap:4px;box-shadow:0 3px 0 rgba(0,0,0,.6);touch-action:none;}
@@ -378,6 +384,7 @@
     <canvas id="minimap" width="128" height="128"></canvas>
     <div id="floor-chip">1층</div>
     <div id="stair-hint"></div>
+    <div id="zoom-hint">🔭 오른쪽 버튼 또는 Z — 조준경</div>
     <div class="hud-tr">
       <div class="chip" id="status-chip">
         <span class="ph" id="phase-display"></span>
@@ -508,6 +515,7 @@
     <button class="m-btn" id="btn-weapon">무기<br>교체</button>
     <button class="m-btn" id="btn-use"><span class="pc-key">E<br></span>🔧<br><small>수리·설치</small></button>
     <button class="m-btn" id="btn-stairs" aria-label="계단">⬆<br><small>2층</small></button>
+    <button class="m-btn" id="btn-zoom" aria-label="조준경">🔭<br><small>줌</small></button>
     <div id="m-topbar">
       <button class="m-top" id="btn-shop">🛒 상점</button>
       <button class="m-top" id="btn-house">🏠 집</button>
