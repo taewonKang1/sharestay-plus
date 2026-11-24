@@ -112,17 +112,49 @@
 
   /* 메뉴/게임오버/엔딩/일시정지 */
   .screen{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;
-    flex-direction:column;gap:14px;padding:20px;text-align:center;background:radial-gradient(circle at 50% 30%,#232c48,#0c1020);}
+    flex-direction:column;gap:14px;padding:24px;text-align:center;
+    background:radial-gradient(circle at 50% 30%,#232c48,#0c1020);}
   .screen.show{display:flex;}
   .logo{font-size:clamp(30px,8vw,58px);font-weight:900;letter-spacing:1px;
     color:var(--green);text-shadow:0 4px 0 var(--line),0 0 24px rgba(124,255,79,.5);}
   .logo small{display:block;font-size:14px;color:var(--dim);letter-spacing:3px;margin-top:6px;}
-  .sub{font-size:15px;color:var(--dim);max-width:420px;line-height:1.5;}
+  .sub{font-size:15px;color:var(--dim);max-width:560px;line-height:1.5;}
   .btn-col{display:flex;flex-direction:column;gap:10px;width:min(280px,80vw);}
   .home{position:absolute;left:12px;bottom:12px;font-size:12px;font-weight:700;color:var(--dim);
     text-decoration:none;background:rgba(12,16,32,.7);border:2px solid var(--line);border-radius:10px;padding:5px 10px;}
   .home:hover{color:var(--green);}
   body.playing .home{display:none;}
+
+  /* ===== 메뉴 첫 화면 ===== */
+  #menu-screen{overflow:hidden;}
+  #menu-screen .grass{position:absolute;left:0;right:0;bottom:0;height:26vh;pointer-events:none;
+    background:linear-gradient(to top,#2f7a12 0%,#3f9a1e 45%,rgba(63,154,30,0) 100%);}
+  #menu-screen .m-art{position:absolute;bottom:0;pointer-events:none;opacity:.9;
+    image-rendering:pixelated;object-fit:contain;z-index:1;}
+  #menu-screen .m-art.slow{left:2vw;height:34vh;}
+  #menu-screen .m-art.tank{right:2vw;height:40vh;transform:scaleX(-1);}
+  #menu-screen .m-art.minigun{left:50%;transform:translateX(-50%);height:18vh;}
+  #menu-screen .logo{position:relative;z-index:2;
+    text-shadow:0 4px 0 var(--line),0 0 34px rgba(124,255,79,.75),0 0 12px rgba(124,255,79,.6);}
+  #menu-screen .sub,
+  #menu-screen .btn-col,
+  #menu-screen .pill,
+  #menu-screen details{position:relative;z-index:2;}
+  #menu-screen details{width:min(560px,90vw);text-align:left;
+    background:var(--bg2);border:3px solid var(--line);border-radius:14px;padding:10px 14px;
+    box-shadow:0 4px 0 var(--line);}
+  #menu-screen summary{cursor:pointer;font-weight:800;font-size:15px;color:var(--green);list-style:none;}
+  #menu-screen summary::-webkit-details-marker{display:none;}
+  #menu-screen summary:before{content:"▸ ";}
+  #menu-screen details[open] summary:before{content:"▾ ";}
+  #menu-screen details .ctrl{margin-top:10px;font-size:13px;color:var(--dim);line-height:1.7;}
+  #menu-screen details .ctrl b{color:var(--ink);}
+  @media (max-width:600px), (max-height:450px){
+    #menu-screen .m-art.slow{height:17vh;}
+    #menu-screen .m-art.tank{height:20vh;}
+    #menu-screen .m-art.minigun{height:9vh;}
+    #menu-screen .logo{font-size:30px;}
+  }
 
   /* 모바일 컨트롤 */
   #mobile-controls{position:fixed;inset:0;z-index:12;pointer-events:none;display:none;}
@@ -311,13 +343,26 @@
 
   <!-- 시작 메뉴 -->
   <div class="screen show" id="menu-screen">
+    <div class="grass"></div>
+    <img class="m-art slow" src="assets/zombie_z_slow_0.png" alt="">
+    <img class="m-art tank" src="assets/zombie_z_tank_0.png" alt="">
+    <img class="m-art minigun" src="assets/turret_t_minigun.png" alt="">
     <div class="logo">좀비 하우스<small>MY HOME DEFENSE</small></div>
     <div class="sub">매일 밤 몰려드는 카툰 좀비 떼로부터 내 집을 사수하세요. 낮에는 증축·터렛·무기 개조, 밤에는 1인칭 사격과 터렛 자동 방어!</div>
+    <div class="pill" id="best-record"></div>
     <div class="btn-col">
       <button class="btn green" id="btn-start">새 게임</button>
       <button class="btn yellow" id="btn-continue">이어하기</button>
+      <button class="btn ghost" id="btn-help">조작법</button>
     </div>
-    <div class="sub" style="font-size:12px">PC: WASD 이동 · 마우스 조준/사격 · 1-6 무기 · R 장전 · B 상점 · Tab 집 · Esc 메뉴</div>
+    <details id="help-details">
+      <summary>조작법</summary>
+      <div class="ctrl">
+        <b>PC</b> — WASD 이동 · 마우스 조준/사격 · 1-6 무기 전환 · R 장전 · Shift 달리기 · Space 대시<br>
+        B 상점 · Tab 집 관리 · E 상호작용 · Esc 메뉴/저장<br>
+        <b>모바일</b> — 왼쪽 조이스틱 이동 · 오른쪽 터치 사격 · 하단 버튼(장전/무기/E/상점/집)
+      </div>
+    </details>
     <a class="home" href="/">ShareStay+ →</a>
   </div>
 

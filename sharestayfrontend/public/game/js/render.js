@@ -601,7 +601,6 @@
         var ceilD = getTexData('tex_ceiling');
         var skyD = getSkyData();
         
-        // Floor: y from floor(halfH)+1 to h-1
         for (var y = Math.floor(halfH) + 1; y < h; y++) {
             var rowDist = (posZ * h) / (y - halfH);
             var stepX = rowDist * 2 * planeX / w;
@@ -658,7 +657,7 @@
                     case 'I':
                     case 'H':
                         isWall = true;
-                        texD = roadD; // Fallback for wall cells on floor
+                        texD = roadD;
                         break;
                     default:
                         texD = roadD;
@@ -681,7 +680,6 @@
             }
         }
         
-        // Ceiling: y from 0 to ceil(halfH)-1
         for (var yC = 0; yC < Math.ceil(halfH); yC++) {
             var rowDistC = (posZ * h) / (halfH - yC);
             var stepXC = rowDistC * 2 * planeX / w;
@@ -727,14 +725,11 @@
                     buf[idxC + 2] = ceilD[tIdxC + 2] * bFC;
                     buf[idxC + 3] = 255;
                 } else {
-                    // Sky panorama
                     var a = dir + Math.atan((2 * xC / w - 1) * PLANE);
                     var u = ((a / (Math.PI * 2)) % 1 + 1) % 1;
-                    // Fix 2: Multiply u by 4 for 4x repetition
                     var skyX = Math.floor((u * 4) * SKY_W) % SKY_W;
                     var skyY = Math.floor((yC / halfH) * SKY_H) % SKY_H;
                     var sIdx = (skyY * SKY_W + skyX) * 4;
-                    // Night: only color multiply, no fog
                     buf[idxC] = skyD[sIdx] * rMul;
                     buf[idxC + 1] = skyD[sIdx + 1] * gMul;
                     buf[idxC + 2] = skyD[sIdx + 2] * bMul;
@@ -810,25 +805,31 @@
             
             ctx.drawImage(tex, texX, 0, 1, TEX, x, drawStart, 1, lineH);
             
-            // Fix 1: Apply night/day fog overlay to walls
             var overlayAlpha = 0;
             var overlayColor = '27, 34, 56';
             if (isNight) {
-                // Night: 0.45 base + fog ratio (0 at 6, 0.45 at 12)
                 var fogRatio = 0;
                 if (perpDist > FOG_START) {
                     fogRatio = Math.min(1, (perpDist - FOG_START) / (FOG_END - FOG_START));
                 }
-                overlayAlpha = 0.45 + fogRatio * 0.45;
+                overlayAlpha = 0.62 + fogRatio * 0.3;
+                if (overlayAlpha > 0.92) overlayAlpha = 0.92;
+                if (lampOn) {
+                    var dx = S.px - lampX;
+                    var dy = S.py - lampY;
+                    var d = Math.sqrt(dx * dx + dy * dy);
+                    if (d < lampR) {
+                        overlayAlpha *= 0.5;
+                    }
+                }
                 overlayColor = '27, 34, 56';
             } else {
-                // Day: distance fog only (max 0.25, color #cfe8ff)
                 var fogRatioDay = 0;
                 if (perpDist > FOG_START) {
                     fogRatioDay = Math.min(1, (perpDist - FOG_START) / (FOG_END - FOG_START));
                 }
                 overlayAlpha = fogRatioDay * 0.25;
-                overlayColor = '207, 232, 255'; // #cfe8ff
+                overlayColor = '207, 232, 255';
             }
             
             if (overlayAlpha > 0) {
@@ -1012,7 +1013,6 @@
             var drawEndX = Math.floor(spriteW / 2 + screenX);
             var img = getSprite(sp.key);
             
-            // Check if any part of the sprite is visible (not occluded)
             var visible = false;
             for (var x = Math.max(0, drawStartX); x < Math.min(w, drawEndX); x++) {
                 if (transformY < zbuf[x]) {
@@ -1033,7 +1033,6 @@
                 ctx.drawImage(img, 0, 0, img.width, img.height, drawStartX, drawStartY, spriteW, spriteH);
             }
             
-            // Fix 1: Apply fog overlay to sprites (zombies, turrets)
             var overlayAlpha = 0;
             var overlayColor = '27, 34, 56';
             if (isNight) {
@@ -1041,8 +1040,18 @@
                 if (transformY > FOG_START) {
                     fogRatio = Math.min(1, (transformY - FOG_START) / (FOG_END - FOG_START));
                 }
-                overlayAlpha = 0.45 + fogRatio * 0.45;
+                overlayAlpha = 0.62 + fogRatio * 0.3;
+                if (overlayAlpha > 0.92) overlayAlpha = 0.92;
+                if (lampOn) {
+                    var dx = S.px - lampX;
+                    var dy = S.py - lampY;
+                    var d = Math.sqrt(dx * dx + dy * dy);
+                    if (d < lampR) {
+                        overlayAlpha *= 0.5;
+                    }
+                }
                 overlayColor = '27, 34, 56';
+                overlayAlpha *= 0.8;
             } else {
                 var fogRatioDay = 0;
                 if (transformY > FOG_START) {
@@ -1057,7 +1066,6 @@
                 ctx.fillRect(drawStartX, drawStartY, spriteW, spriteH);
             }
             
-            // Turret muzzle flash
             if (sp.type === 'turret' && turretFlash[sp.z.tid] > 0) {
                 var flashAlpha = turretFlash[sp.z.tid] / 0.06;
                 ctx.fillStyle = 'rgba(255, 255, 150, ' + flashAlpha + ')';

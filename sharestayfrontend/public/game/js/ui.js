@@ -77,17 +77,8 @@
 
   function show(elx, visible) {
     if (!elx) return;
-    if (visible) {
-      var disp = 'block';
-      if (elx.classList && elx.classList.contains('overlay')) {
-        disp = 'flex';
-      }
-      elx.style.display = disp;
-      elx.classList.toggle('show', true);
-    } else {
-      elx.style.display = 'none';
-      elx.classList.toggle('show', false);
-    }
+    elx.classList.toggle('show', visible);
+    elx.style.display = visible ? '' : 'none';
   }
 
   function requestPointerLock() {
@@ -1113,6 +1104,23 @@
       hasSave = !!localStorage.getItem('zh_save_v1');
     } catch (e) { }
     show(el.btnContinue, hasSave);
+
+    var bestDay = 0;
+    try {
+      var raw = localStorage.getItem('zh_best_v1');
+      if (raw) {
+        bestDay = parseInt(raw, 10) || 0;
+      }
+    } catch (e) { }
+
+    if (el.bestRecord) {
+      if (bestDay > 0) {
+        el.bestRecord.textContent = '🏆 최고 기록 ' + bestDay + '일차';
+        el.bestRecord.style.display = '';
+      } else {
+        el.bestRecord.style.display = 'none';
+      }
+    }
   }
 
   function startNewGame() {
@@ -1221,6 +1229,14 @@
     }
     if (el.btnContinue) {
       el.btnContinue.addEventListener('click', continueGame);
+    }
+
+    if (el.btnHelp) {
+      el.btnHelp.addEventListener('click', function () {
+        if (el.helpDetails) {
+          el.helpDetails.open = !el.helpDetails.open;
+        }
+      });
     }
 
     if (el.btnNight) {
@@ -1428,6 +1444,9 @@
     el.menuScreen = document.getElementById('menu-screen');
     el.btnStart = document.getElementById('btn-start');
     el.btnContinue = document.getElementById('btn-continue');
+    el.bestRecord = document.getElementById('best-record');
+    el.btnHelp = document.getElementById('btn-help');
+    el.helpDetails = document.getElementById('help-details');
 
     dangerContainer = document.createElement('div');
     dangerContainer.id = 'danger-indicators';
