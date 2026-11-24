@@ -12,9 +12,10 @@ import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
 import AiChat from "./AiChat";
 import ActivityLogs from "../components/Admin/ActivityLogs";
+import GameConfigPanel from "../components/Admin/GameConfigPanel";
 
 // 주소의 ?tab= 으로 탭을 기억한다 (새로고침해도 그대로)
-const TABS = ["users", "bans", "inquiries", "rooms", "ai-assistant", "ai", "logs", "content"] as const;
+const TABS = ["users", "bans", "inquiries", "rooms", "ai-assistant", "ai", "logs", "content", "games"] as const;
 
 export default function AdminDashboard() {
   const [params, setParams] = useSearchParams();
@@ -49,6 +50,7 @@ export default function AdminDashboard() {
             <Tab label="AI 관리" />
             <Tab label="검색·위치 기록" />
             <Tab label="콘텐츠 관리" />
+            <Tab label="게임 난이도" />
           </Tabs>
         </Box>
 
@@ -65,6 +67,7 @@ export default function AdminDashboard() {
         )}
         {tabIndex === TABS.indexOf("logs") && <ActivityLogs />}
         {tabIndex === TABS.indexOf("content") && <AdminContent />}
+        {tabIndex === TABS.indexOf("games") && <GameConfigPanel />}
       </Container>
 
       <SiteFooter />
