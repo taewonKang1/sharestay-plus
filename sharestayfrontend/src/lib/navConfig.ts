@@ -35,6 +35,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "생활패턴 설정", href: "/lifestyle", description: "나와 맞는 룸메이트 추천 받기", icon: "🧭", priority: 7, group: "도구", requireRoles: ["GUEST", "HOST", "ADMIN"], home: true },
   { label: "이용 가이드", href: "/guide", description: "처음 오셨다면 여기부터", icon: "📘", priority: 8, group: "안전·정보", home: true },
   { label: "좀비 하우스", href: "/game/", description: "밤마다 몰려오는 좀비로부터 내 집 지키기 미니게임", icon: "🧟", priority: 8.5, group: "도구", requireRoles: ["GUEST", "HOST", "ADMIN"], home: true, external: true },
+  { label: "칼치기 러시", href: "/game/race/", description: "차 사이를 아슬아슬하게 스쳐 달리는 레이싱 미니게임", icon: "🏎️", priority: 8.6, group: "도구", requireRoles: ["GUEST", "HOST", "ADMIN"], home: true, external: true },
   { label: "자주 묻는 질문", href: "/faq", description: "계약·안전·이용 방법 Q&A", icon: "❓", priority: 9, group: "안전·정보", secondary: true, home: true },
   { label: "고객센터", href: "/Contact", description: "문의·신고 남기기", icon: "💬", priority: 10, group: "안전·정보", secondary: true, home: true },
 ];

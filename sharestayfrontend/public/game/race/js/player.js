@@ -1,0 +1,459 @@
+(function () {
+  'use strict';
+
+  var P = window.DD.Data.PHYSICS;
+  var NITRO_DURATION = 2.0;
+  var NITRO_BOOST = 1.5;
+  var NITRO_INVINCIBLE = 1.0;
+  var NITRO_DRAIN = 50;
+  var NITRO_REGEN = 2;
+  var BASE_SPEED = 100;
+  var BRAKE_DECEL = 40;
+  var OFFROAD_DECEL = 40;
+  var OFFROAD_SHAKE = 0.3;
+  var CURVE_FORCE = 0.3;
+  var GRAZE_DURABILITY = 8;
+  var GRAZE_SPEED_MULT = 0.9;
+  var GRAZE_INVINCIBLE = 0.5;
+  var MAJOR_DURABILITY = 35;
+  var MAJOR_SPEED_MULT = 0.35;
+  var MAJOR_INVINCIBLE = 1.5;
+  var MAJOR_REACCEL = 40;
+  var MAX_CRASHES = 3;
+  var COIN_PER_KM = 10;
+  var STEER_MAX_MULT = 1.3;
+  var STEER_RAMP_IN = 0.12;
+  var STEER_RAMP_OUT = 0.10;
+
+  var _carId = 'car_01';
+  var _stats = null;
+  var _nitroTimer = 0;
+  var _nitroInvincible = 0;
+  var _reaccelTimer = 0;
+  var _offroad = false;
+  var _lastKm = 0;
+  var _ended = false;
+  var _log = {};
+  var _crashFrame = -1;
+  var _steerVel = 0;
+
+  function _logOnce(key, msg) {
+    if (_log[key]) return;
+    _log[key] = true;
+    console.error('[player] ' + msg);
+  }
+
+  function _currentFrame() {
+    var f = window.DD.State.frame;
+    if (typeof f === 'number' && f >= 0) return f;
+    return Math.floor(performance.now() / 16);
+  }
+
+  function _baseStats() {
+    var cars = window.DD.Data.CARS || [];
+    for (var i = 0; i < cars.length; i++) {
+      if (cars[i].id === _carId) return cars[i];
+    }
+    return {
+      id: 'car_01', name: '스파크',
+      maxSpeed: 200, accel: 20, handling: 2.0,
+      durability: 100, nitroEff: 1.0
+    };
+  }
+
+  function _upgradeBonus() {
+    var b = { maxSpeed: 0, accel: 0, handling: 0, durability: 0, nitroEff: 0 };
+    var garage = window.DD.Garage;
+    if (!garage || typeof garage.getUpgradeLevel !== 'function') return b;
+    var parts = ['engine', 'tires', 'aero', 'nitro'];
+    for (var i = 0; i < parts.length; i++) {
+      var lvl = garage.getUpgradeLevel(parts[i]);
+      if (!lvl || lvl <= 0) continue;
+      if (parts[i] === 'engine') {
+        b.maxSpeed += lvl * 5;
+        if (lvl >= 3) b.accel += (lvl - 2) * 5;
+      } else if (parts[i] === 'tires') {
+        b.handling += lvl * 10;
+        if (lvl >= 3) b.durability += (lvl - 2) * 5;
+      } else if (parts[i] === 'aero') {
+        b.durability += lvl * 10;
+        if (lvl >= 3) b.nitroEff += (lvl - 2) * 5;
+      } else if (parts[i] === 'nitro') {
+        b.nitroEff += lvl * 10;
+      }
+    }
+    return b;
+  }
+
+  function _computeStats() {
+    var base = _baseStats();
+    var b = _upgradeBonus();
+    var maxSpeed = base.maxSpeed * (1 + b.maxSpeed / 100);
+    var accel = base.accel * (1 + b.accel / 100);
+    var handling = base.handling * (1 + b.handling / 100);
+    var durability = base.durability + b.durability;
+    var nitroEff = base.nitroEff * (1 + b.nitroEff / 100);
+    return {
+      maxSpeed: maxSpeed,
+      accel: accel,
+      handling: handling,
+      durability: durability,
+      nitroEff: nitroEff
+    };
+  }
+
+  function _currentSegment() {
+    var road = window.DD.Road;
+    if (!road || typeof road.getSegments !== 'function') return null;
+    var segs = road.getSegments();
+    if (!segs || !segs.length) return null;
+    var pz = window.DD.State.playerZ;
+    var best = null;
+    var bestD = Infinity;
+    for (var i = 0; i < segs.length; i++) {
+      var d = Math.abs(segs[i].z - pz);
+      if (d < bestD) { bestD = d; best = segs[i]; }
+    }
+    return best;
+  }
+
+  function _isOffroad() {
+    var laneCount = window.DD.State.laneCount || 3;
+    var half = laneCount / 2;
+    var margin = 0.4;
+    return Math.abs(window.DD.State.playerX) > (half + margin);
+  }
+
+  function _emitCrash(kind) {
+    var bus = window.DD.Bus;
+    if (bus && typeof bus.emit === 'function') {
+      bus.emit('crash', { kind: kind });
+    }
+  }
+
+  function _emitNitroStart() {
+    var bus = window.DD.Bus;
+    if (bus && typeof bus.emit === 'function') bus.emit('nitro:start', null);
+  }
+
+  function _emitNitroEnd() {
+    var bus = window.DD.Bus;
+    if (bus && typeof bus.emit === 'function') bus.emit('nitro:end', null);
+  }
+
+  function _emitRaceEnd() {
+    var s = window.DD.State;
+    var payload = {
+      score: Math.round(s.score),
+      distance: Math.round(s.distance),
+      coins: Math.round(s.coins),
+      maxCombo: s.maxCombo,
+      closePasses: s.closePasses,
+      crashes: s.crashes
+    };
+    var bus = window.DD.Bus;
+    if (bus && typeof bus.emit === 'function') bus.emit('race:end', payload);
+  }
+
+  function onCrash(payload) {
+    var s = window.DD.State;
+    if (s.phase !== 'playing') return;
+    if (_ended) return;
+    if (s.invincible > 0) return;
+
+    var frame = _currentFrame();
+    if (frame === _crashFrame) return;
+    _crashFrame = frame;
+
+    var kind = (payload && payload.kind) ? payload.kind : 'graze';
+
+    if (kind === 'major') {
+      s.durability = Math.max(0, s.durability - MAJOR_DURABILITY);
+      s.speed = s.speed * MAJOR_SPEED_MULT;
+      s.invincible = MAJOR_INVINCIBLE;
+      s.crashes += 1;
+      s.combo = 0;
+      _reaccelTimer = MAJOR_INVINCIBLE;
+    } else {
+      s.durability = Math.max(0, s.durability - GRAZE_DURABILITY);
+      s.speed = s.speed * GRAZE_SPEED_MULT;
+      s.invincible = GRAZE_INVINCIBLE;
+      s.combo = 0;
+    }
+
+    _checkGameOver();
+  }
+
+  function _applyCrashDirect(kind) {
+    onCrash({ kind: kind });
+    _emitCrash(kind);
+  }
+
+  function _readInput() {
+    var inp = window.DD.Input;
+    var accel = false;
+    var brake = false;
+    var steer = 0;
+    var nitro = false;
+
+    if (inp && typeof inp.isAccel === 'function') {
+      accel = inp.isAccel();
+    } else if (inp && typeof inp.getState === 'function') {
+      var st = inp.getState();
+      accel = st.up;
+    }
+
+    if (inp && typeof inp.isBrake === 'function') {
+      brake = inp.isBrake();
+    } else if (inp && typeof inp.getState === 'function') {
+      var st2 = inp.getState();
+      brake = st2.down;
+    }
+
+    if (inp && typeof inp.getSteer === 'function') {
+      steer = inp.getSteer();
+    } else if (inp && typeof inp.getState === 'function') {
+      var st3 = inp.getState();
+      steer = (st3.right ? 1 : 0) - (st3.left ? 1 : 0);
+    }
+
+    if (inp && typeof inp.isNitro === 'function') {
+      nitro = inp.isNitro();
+    } else if (inp && typeof inp.getState === 'function') {
+      var st4 = inp.getState();
+      nitro = st4.nitro;
+    }
+
+    return { accel: accel, brake: brake, steer: steer, nitro: nitro };
+  }
+
+  function _updateNitro(dt, input) {
+    var s = window.DD.State;
+    var eff = _stats.nitroEff;
+
+    if (input.nitro && s.nitro >= 100 && !_nitroTimer) {
+      _nitroTimer = NITRO_DURATION;
+      _nitroInvincible = NITRO_INVINCIBLE;
+      _emitNitroStart();
+    }
+
+    if (_nitroTimer > 0) {
+      _nitroTimer -= dt;
+      _nitroInvincible -= dt;
+      s.nitro = Math.max(0, s.nitro - NITRO_DRAIN * dt);
+      if (_nitroTimer <= 0) {
+        _nitroTimer = 0;
+        _nitroInvincible = 0;
+        s.nitro = 0;
+        _emitNitroEnd();
+      }
+    } else {
+      s.nitro = Math.min(100, s.nitro + NITRO_REGEN * eff * dt);
+    }
+  }
+
+  function _updateSteering(dt, input) {
+    var s = window.DD.State;
+    var maxSteer = _stats.handling * STEER_MAX_MULT;
+
+    if (input.steer !== 0) {
+      var target = input.steer * maxSteer;
+      var ramp = STEER_RAMP_IN;
+      var delta = target - _steerVel;
+      var maxDelta = (maxSteer / ramp) * dt;
+      if (Math.abs(delta) <= maxDelta) {
+        _steerVel = target;
+      } else {
+        _steerVel += (delta > 0 ? maxDelta : -maxDelta);
+      }
+    } else {
+      if (_steerVel !== 0) {
+        var rampOut = STEER_RAMP_OUT;
+        var maxDeltaOut = (maxSteer / rampOut) * dt;
+        if (Math.abs(_steerVel) <= maxDeltaOut) {
+          _steerVel = 0;
+        } else {
+          _steerVel -= (_steerVel > 0 ? maxDeltaOut : -maxDeltaOut);
+        }
+      }
+    }
+
+    s.playerX += _steerVel * dt;
+
+    var seg = _currentSegment();
+    if (seg && seg.curve) {
+      var force = (s.speed / _stats.maxSpeed) * seg.curve * CURVE_FORCE;
+      s.playerX += force * dt;
+    }
+
+    var laneCount = s.laneCount || 3;
+    var limit = laneCount / 2 + 0.5;
+    s.playerX = Math.max(-limit, Math.min(limit, s.playerX));
+  }
+
+  function _updateSpeed(dt, input) {
+    var s = window.DD.State;
+    var maxSpeed = _stats.maxSpeed;
+    var accel = _stats.accel;
+
+    if (_reaccelTimer > 0) {
+      _reaccelTimer -= dt;
+      s.speed = Math.min(s.speed + (maxSpeed * MAJOR_REACCEL / 100) * dt, maxSpeed * MAJOR_REACCEL / 100);
+      return;
+    }
+
+    var effectiveMax = maxSpeed;
+    if (_nitroTimer > 0) {
+      effectiveMax = maxSpeed * NITRO_BOOST;
+    }
+
+    if (input.accel) {
+      s.speed += accel * dt;
+    } else if (input.brake) {
+      s.speed -= BRAKE_DECEL * dt;
+    } else {
+      s.speed -= (accel * 0.3) * dt;
+    }
+
+    _offroad = _isOffroad();
+    if (_offroad) {
+      s.speed -= (s.speed * OFFROAD_DECEL / 100) * dt;
+      var fx = window.DD.FX;
+      if (fx && typeof fx.shake === 'function') {
+        fx.shake(OFFROAD_SHAKE);
+      }
+    }
+
+    s.speed = Math.max(0, Math.min(s.speed, effectiveMax));
+  }
+
+  function _updateDistance(dt) {
+    var s = window.DD.State;
+    var meters = (s.speed / 3.6) * dt;
+    s.distance += meters;
+    s.playerZ += meters;
+
+    var km = Math.floor(s.distance / 1000);
+    if (km > _lastKm) {
+      var gained = (km - _lastKm) * COIN_PER_KM;
+      s.coins += gained;
+      _lastKm = km;
+    }
+  }
+
+  function _updateInvincible(dt) {
+    var s = window.DD.State;
+    if (s.invincible > 0) {
+      s.invincible = Math.max(0, s.invincible - dt);
+    }
+  }
+
+  function _checkGameOver() {
+    var s = window.DD.State;
+    if (s.durability <= 0 || s.crashes >= MAX_CRASHES) {
+      _ended = true;
+      _emitRaceEnd();
+    }
+  }
+
+  function init() {
+    _carId = 'car_01';
+    _stats = _computeStats();
+    _nitroTimer = 0;
+    _nitroInvincible = 0;
+    _reaccelTimer = 0;
+    _offroad = false;
+    _lastKm = 0;
+    _ended = false;
+    _log = {};
+    _crashFrame = -1;
+    _steerVel = 0;
+
+    var s = window.DD.State;
+    s.playerX = 0;
+    s.playerZ = 0;
+    s.speed = 0;
+    s.nitro = 0;
+    s.durability = _stats.durability;
+    s.invincible = 0;
+    s.crashes = 0;
+    s.distance = 0;
+    s.score = 0;
+    s.coins = 0;
+    s.combo = 0;
+    s.maxCombo = 0;
+    s.closePasses = 0;
+
+    var bus = window.DD.Bus;
+    if (bus && typeof bus.on === 'function') {
+      bus.on('crash', onCrash);
+    }
+  }
+
+  function update(dt) {
+    if (window.DD.State.phase !== 'playing') return;
+    if (_ended) return;
+
+    try {
+      var input = _readInput();
+      _updateNitro(dt, input);
+      _updateSteering(dt, input);
+      _updateSpeed(dt, input);
+      _updateDistance(dt);
+      _updateInvincible(dt);
+      _checkGameOver();
+    } catch (e) {
+      _logOnce('update', e.message || String(e));
+    }
+  }
+
+  function applyUpgrade(carId, part, level) {
+    if (carId) _carId = carId;
+    _stats = _computeStats();
+    return {
+      maxSpeed: _stats.maxSpeed,
+      accel: _stats.accel,
+      handling: _stats.handling,
+      durability: _stats.durability,
+      nitroEff: _stats.nitroEff
+    };
+  }
+
+  function handleCrash(kind) {
+    if (window.DD.State.phase !== 'playing') return;
+    _applyCrashDirect(kind);
+  }
+
+  function setCarId(id) {
+    _carId = id || 'car_01';
+    _stats = _computeStats();
+  }
+
+  function getCarId() {
+    return _carId;
+  }
+
+  function reset() {
+    _nitroTimer = 0;
+    _nitroInvincible = 0;
+    _reaccelTimer = 0;
+    _offroad = false;
+    _lastKm = 0;
+    _ended = false;
+    _log = {};
+    _crashFrame = -1;
+    _steerVel = 0;
+  }
+
+  window.DD.Player = {
+    init: init,
+    update: update,
+    applyUpgrade: applyUpgrade,
+    handleCrash: handleCrash,
+    setCarId: setCarId,
+    getCarId: getCarId,
+    reset: reset,
+    onCrash: onCrash
+  };
+
+})();
