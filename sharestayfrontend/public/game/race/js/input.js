@@ -155,6 +155,9 @@
 
   function handleTouchStart(touch) {
     var id = touch.identifier;
+    if (touchIds[id] !== undefined) {
+      return;
+    }
     var x = touch.clientX;
     var y = touch.clientY;
 
@@ -171,6 +174,18 @@
     if (isOverButton(touch, accelBtn)) {
       touchIds[id] = 'accel';
       touchAccel = true;
+      return;
+    }
+
+    var target = touch.target;
+    if (target && target.id === 'touch-left') {
+      touchIds[id] = 'left';
+      touchLeft = true;
+      return;
+    }
+    if (target && target.id === 'touch-right') {
+      touchIds[id] = 'right';
+      touchRight = true;
       return;
     }
 
@@ -209,6 +224,20 @@
     var id = touch.identifier;
     var zone = touchIds[id];
     if (!zone || zone === 'nitro' || zone === 'brake' || zone === 'accel') {
+      return;
+    }
+
+    var target = touch.target;
+    if (target && target.id === 'touch-left') {
+      touchLeft = true;
+      touchRight = false;
+      touchIds[id] = 'left';
+      return;
+    }
+    if (target && target.id === 'touch-right') {
+      touchLeft = false;
+      touchRight = true;
+      touchIds[id] = 'right';
       return;
     }
 
@@ -518,12 +547,33 @@
       touchMode = true;
     }, { passive: true, capture: true });
 
+    document.addEventListener('touchstart', handleTouchStartEvent, { passive: false });
+    document.addEventListener('touchend', handleTouchEndEvent, { passive: false });
+    document.addEventListener('touchmove', handleTouchMoveEvent, { passive: false });
+    document.addEventListener('touchcancel', handleTouchCancelEvent, { passive: false });
+
     var c = getCanvas();
     if (c) {
       c.addEventListener('touchstart', handleTouchStartEvent, { passive: false });
       c.addEventListener('touchend', handleTouchEndEvent, { passive: false });
       c.addEventListener('touchmove', handleTouchMoveEvent, { passive: false });
       c.addEventListener('touchcancel', handleTouchCancelEvent, { passive: false });
+    }
+
+    var touchLeftEl = document.getElementById('touch-left');
+    if (touchLeftEl) {
+      touchLeftEl.addEventListener('touchstart', handleTouchStartEvent, { passive: false });
+      touchLeftEl.addEventListener('touchend', handleTouchEndEvent, { passive: false });
+      touchLeftEl.addEventListener('touchmove', handleTouchMoveEvent, { passive: false });
+      touchLeftEl.addEventListener('touchcancel', handleTouchCancelEvent, { passive: false });
+    }
+
+    var touchRightEl = document.getElementById('touch-right');
+    if (touchRightEl) {
+      touchRightEl.addEventListener('touchstart', handleTouchStartEvent, { passive: false });
+      touchRightEl.addEventListener('touchend', handleTouchEndEvent, { passive: false });
+      touchRightEl.addEventListener('touchmove', handleTouchMoveEvent, { passive: false });
+      touchRightEl.addEventListener('touchcancel', handleTouchCancelEvent, { passive: false });
     }
 
     var pauseBtn = document.getElementById('btn-pause');
@@ -544,7 +594,7 @@
     var s = {
       left: state.left || touchLeft,
       right: state.right || touchRight,
-      up: state.up || touchAccel || (touchMode && !touchBrake && controlMode !== 'keyboard'),
+      up: state.up || touchAccel || (touchMode && !touchBrake),
       down: state.down || touchBrake,
       nitro: state.nitro || touchNitro
     };
@@ -592,7 +642,7 @@
     if (touchBrake) {
       return false;
     }
-    return state.up || touchAccel || (touchMode && controlMode !== 'keyboard');
+    return state.up || touchAccel || touchMode;
   }
 
   function isBrake() {

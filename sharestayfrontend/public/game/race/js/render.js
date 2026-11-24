@@ -629,9 +629,12 @@
       Math.floor(boardH * 0.32),
       Math.floor(boardW / (maxChars * 0.62))
     );
-    fontSize = Math.max(4, fontSize);
+    fontSize = Math.max(4, Math.min(64, fontSize));
 
-    ctx.font = 'bold ' + fontSize + 'px sans-serif';
+    var prevSmoothing = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = true;
+
+    ctx.font = 'bold ' + fontSize + 'px "Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -642,6 +645,7 @@
     ctx.fillText(line1, centerX, centerY - Math.floor(lineSpacing / 2));
     ctx.fillText(line2, centerX, centerY + Math.floor(lineSpacing / 2));
 
+    ctx.imageSmoothingEnabled = prevSmoothing;
     ctx.restore();
   }
 
