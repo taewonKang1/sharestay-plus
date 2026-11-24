@@ -10,6 +10,8 @@
   var PLAYER_SPRITE_W = 30;
   var MAX_SPRITES = 160;
   var MAX_TRAFFIC = 30;
+  var TRAFFIC_MAX_W = W * 0.45;
+  var PROP_MAX_H = H * 1.2;
 
   var moodTint = {
     day: { r: 0, g: 0, b: 0, a: 0 },
@@ -100,6 +102,8 @@
   var lastRoadDrawnUpdate = 0;
   var passFlash = 0;
   var passFlashSide = 1;
+  var stars = [];
+  var starsInit = false;
 
   function clamp(v, lo, hi) {
     if (v < lo) return lo;
@@ -119,6 +123,7 @@
     var ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
     initRain();
+    initStars();
     if (DD.Bus && DD.Bus.on) {
       DD.Bus.on('pass:close', onPassClose);
     }
@@ -140,6 +145,18 @@
       });
     }
     rainInit = true;
+  }
+
+  function initStars() {
+    stars = [];
+    for (var i = 0; i < 60; i++) {
+      stars.push({
+        x: Math.floor(Math.random() * W),
+        y: Math.floor(Math.random() * (HORIZON - 10)),
+        size: Math.random() < 0.3 ? 2 : 1
+      });
+    }
+    starsInit = true;
   }
 
   function getMood() {
@@ -233,6 +250,11 @@
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, HORIZON);
 
+    if (mood === 'night') {
+      drawStars(ctx);
+      drawMoon(ctx);
+    }
+
     if (region === 'city') {
       ctx.fillStyle = mood === 'night' ? '#1a1a3a' : '#4a5a6a';
       for (var i = 0; i < 12; i++) {
@@ -246,16 +268,59 @@
       ctx.fillStyle = mood === 'night' ? '#1a2a4a' : '#3a7aba';
       ctx.fillRect(0, HORIZON - 10, W, 10);
     } else {
-      ctx.fillStyle = mood === 'night' ? '#1a2a1a' : '#3a6a3a';
-      for (var j = 0; j < 8; j++) {
-        var mx = (j * 65 + 20) % W;
-        ctx.beginPath();
-        ctx.moveTo(mx, HORIZON);
-        ctx.lineTo(mx + 25, HORIZON - 50 - (j * 13) % 30);
-        ctx.lineTo(mx + 50, HORIZON);
-        ctx.fill();
+      drawMountainFallback(ctx, mood);
+    }
+  }
+
+  function drawMountainFallback(ctx, mood) {
+    var layers = [
+      { color: mood === 'night' ? '#2a3a5a' : '#8a9aba', peak: 45, snow: false },
+      { color: mood === 'night' ? '#1a3a2a' : '#4a7a4a', peak: 35, snow: true },
+      { color: mood === 'night' ? '#0a2a1a' : '#2a5a2a', peak: 25, snow: true }
+    ];
+    for (var i = 0; i < layers.length; i++) {
+      var layer = layers[i];
+      ctx.fillStyle = layer.color;
+      ctx.beginPath();
+      ctx.moveTo(0, HORIZON);
+      for (var x = 0; x <= W; x += 10) {
+        var y = HORIZON - layer.peak + Math.sin(x * 0.05 + i * 2) * 10 + Math.sin(x * 0.02 + i) * 5;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(W, HORIZON);
+      ctx.closePath();
+      ctx.fill();
+
+      if (layer.snow) {
+        ctx.fillStyle = '#ffffff';
+        for (var sx = 0; sx < W; sx += 15) {
+          var sy = HORIZON - layer.peak + Math.sin(sx * 0.05 + i * 2) * 10 + Math.sin(sx * 0.02 + i) * 5;
+          if (sy < HORIZON - layer.peak + 5) {
+            ctx.fillRect(sx, sy, 8, 3);
+          }
+        }
       }
     }
+  }
+
+  function drawStars(ctx) {
+    if (!starsInit) initStars();
+    ctx.fillStyle = '#ffffff';
+    for (var i = 0; i < stars.length; i++) {
+      var star = stars[i];
+      ctx.fillRect(star.x, star.y, star.size, star.size);
+    }
+  }
+
+  function drawMoon(ctx) {
+    ctx.fillStyle = '#ffffcc';
+    ctx.beginPath();
+    ctx.arc(400, 30, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0a0f2e';
+    ctx.beginPath();
+    ctx.arc(405, 28, 12, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   function drawRoad(ctx, segments) {
@@ -389,6 +454,7 @@
   function drawSprites(ctx, segments, trafficCars) {
     var phys = getPhysics();
     var camZ = DD.State.playerZ - phys.CAM_BACK;
+    var playerZ = DD.State.playerZ;
     var sprites = [];
     var count = 0;
 
@@ -397,6 +463,7 @@
       if (!car.active) continue;
       var carDz = car.z - camZ;
       if (carDz <= 0.1 || carDz > phys.MAX_Z * phys.SEGMENT_LENGTH) continue;
+      if (car.z - playerZ < -1) continue;
       sprites.push({
         type: 'traffic',
         data: car,
@@ -487,7 +554,7 @@
     var h = Math.max(1, Math.floor(baseH * scale * 240));
     var w = Math.max(1, Math.floor(baseW * scale * 240));
 
-    if (h > H * 1.2) return;
+    if (h > PROP_MAX_H) return;
 
     var key = resolveSpriteKey(type, propSpriteMap, 'prop_');
     var img = null;
@@ -548,6 +615,11 @@
     var h = Math.max(1, Math.floor(baseH * scale * 240));
     var w = Math.max(1, Math.floor(baseW * scale * 240));
 
+    if (w > TRAFFIC_MAX_W) {
+      h = Math.max(1, Math.floor(h * (TRAFFIC_MAX_W / w)));
+      w = Math.floor(TRAFFIC_MAX_W);
+    }
+
     var key = resolveSpriteKey(type, trafficSpriteMap, 'traffic_');
     var img = null;
     if (key && DD.Assets && DD.Assets.get) {
@@ -555,6 +627,10 @@
     }
     if (img && img.width > 0) {
       w = Math.max(1, Math.floor(h * (img.width / img.height)));
+      if (w > TRAFFIC_MAX_W) {
+        h = Math.max(1, Math.floor(h * (TRAFFIC_MAX_W / w)));
+        w = Math.floor(TRAFFIC_MAX_W);
+      }
       var dx = sx - Math.floor(w / 2);
       var dy = sy - h;
       if (dx + w < 0 || dx > W || dy + h < 0 || dy > H) return;
@@ -621,6 +697,8 @@
 
     if (invincible > 0 && Math.floor(invincible * 10) % 2 === 0) {
       ctx.globalAlpha = 0.5;
+    } else {
+      ctx.globalAlpha = 1;
     }
 
     if (img && img.width > 0) {
@@ -652,6 +730,7 @@
     }
 
     ctx.restore();
+    ctx.globalAlpha = 1;
   }
 
   function drawPassEffect(ctx) {

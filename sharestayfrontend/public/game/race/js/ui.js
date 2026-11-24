@@ -13,6 +13,12 @@
   var lastDataPhase = '';
   var touchBound = false;
 
+  var POPUP_SLOTS = [
+    { top: '26%', used: false },
+    { top: '33%', used: false },
+    { top: '40%', used: false }
+  ];
+
   function clamp(v, a, b) {
     if (typeof DD.Utils !== 'undefined' && DD.Utils.clamp) {
       return DD.Utils.clamp(v, a, b);
@@ -411,22 +417,48 @@
     }
   }
 
+  function removePopup(entry) {
+    if (entry.node && entry.node.parentNode) {
+      entry.node.parentNode.removeChild(entry.node);
+    }
+    if (entry.slotIndex >= 0 && entry.slotIndex < POPUP_SLOTS.length) {
+      POPUP_SLOTS[entry.slotIndex].used = false;
+    }
+    for (var i = 0; i < popups.length; i++) {
+      if (popups[i] === entry) {
+        popups.splice(i, 1);
+        break;
+      }
+    }
+  }
+
   function popup(text, level) {
     var layer = el('popup-layer');
     if (!layer) { return; }
 
-    while (popups.length >= 3) {
-      var old = popups.shift();
-      if (old && old.node && old.node.parentNode) {
-        old.node.parentNode.removeChild(old.node);
+    var slotIndex = -1;
+    for (var i = 0; i < POPUP_SLOTS.length; i++) {
+      if (!POPUP_SLOTS[i].used) {
+        slotIndex = i;
+        break;
       }
     }
+    if (slotIndex === -1) {
+      removePopup(popups[0]);
+      for (var j = 0; j < POPUP_SLOTS.length; j++) {
+        if (!POPUP_SLOTS[j].used) {
+          slotIndex = j;
+          break;
+        }
+      }
+    }
+    POPUP_SLOTS[slotIndex].used = true;
 
     var node = document.createElement('div');
     node.className = 'popup' + (level === 'super' ? ' super' : '');
     node.style.position = 'absolute';
     node.style.left = '50%';
-    node.style.top = '28%';
+    node.style.top = POPUP_SLOTS[slotIndex].top;
     node.style.transform = 'translateX(-50%)';
     node.style.font = '900 28px sans-serif';
     node.style.color = level === 'super' ? '#ffd84d' : '#fff';
@@ -437,7 +469,7 @@
     node.textContent = text;
     layer.appendChild(node);
 
-    var entry = { node: node, start: performance.now(), offset: popups.length * 22 };
+    var entry = { node: node, start: performance.now(), slotIndex: slotIndex };
     popups.push(entry);
   }
 
@@ -448,13 +480,12 @@
       var p = popups[i];
       var elapsed = now - p.start;
       if (elapsed >= 900) {
-        if (p.node.parentNode) { p.node.parentNode.removeChild(p.node); }
-        popups.splice(i, 1);
+        removePopup(p);
       } else {
         var t = elapsed / 900;
         var scale = 1 + t * 0.25;
         var opacity = 1 - t;
-        var y = -30 * t + p.offset;
+        var y = -30 * t;
         p.node.style.transform = 'translateX(-50%) translateY(' + y + 'px) scale(' + scale.toFixed(3) + ')';
         p.node.style.opacity = opacity.toFixed(3);
       }
@@ -546,8 +577,12 @@
 
   function clearPopups() {
     for (var i = 0; i < popups.length; i++) {
-      if (popups[i].node && popups[i].node.parentNode) {
-        popups[i].node.parentNode.removeChild(popups[i].node);
+      var p = popups[i];
+      if (p.node && p.node.parentNode) {
+        p.node.parentNode.removeChild(p.node);
+      }
+      if (p.slotIndex >= 0 && p.slotIndex < POPUP_SLOTS.length) {
+        POPUP_SLOTS[p.slotIndex].used = false;
       }
     }
     popups = [];
@@ -655,9 +690,6 @@
         var base = isSuper ? 'SUPER CLOSE!' : 'CLOSE!';
         var pts = payload.score || (isSuper ? 500 : 150);
         var text = base + ' +' + pts;
-        if (payload.combo >= 2) {
-          text += '\nx' + payload.combo + ' 콤보';
-        }
         popup(text, isSuper ? 'super' : 'close');
       });
       DD.Bus.on('crash', function (payload) {
