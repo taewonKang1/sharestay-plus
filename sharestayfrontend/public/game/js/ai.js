@@ -1,594 +1,314 @@
+/* 좀비 하우스 — AI 관리인 (밤 끝 브리핑 / 게임 오버 한마디 / 다음 밤 미션)
+ * 서버 문구는 그대로 믿지 않는다: 내부 ID(g_·a_·t_ …) 제거·이름으로 바꾸기, 상품 가격은 DD.Data 값으로 고치기.
+ * 서버가 안 되면 기본 문구(fallback)로 대신한다. 화면 표시는 ui.js 가 'ai:briefing' 을 받아서 한다.
+ */
 (function () {
   'use strict';
 
+  var DD = window.DD = window.DD || {};
   var API_URL = 'https://api.sharestay.dpdns.org/api/game/ai/briefing';
   var TIMEOUT_MS = 16000;
-  var CARD_MS = 10000;
   var MAX_REWARD = 300;
+  var MISSION_TYPES = { kills: 1, noBreach: 1, combo: 1, weapon: 1, turretKills: 1 };
+
+  // ------------------------------------------------------------ 상품 사전 (ID → 이름·가격)
+  var TABLES = ['guns', 'ammo', 'mags', 'parts', 'turrets', 'traps', 'decor', 'expansions', 'reinforce', 'mounts', 'zombies'];
+  function catalog() {
+    var D = DD.Data || {}, out = {};
+    for (var i = 0; i < TABLES.length; i++) {
+      var t = D[TABLES[i]];
+      if (!t) continue;
+      for (var id in t) {
+        if (t.hasOwnProperty(id) && t[id] && t[id].name) {
+          out[id] = { name: t[id].name, price: typeof t[id].price === 'number' ? t[id].price : null, table: TABLES[i] };
+        }
+      }
+    }
+    return out;
+  }
+
+  function fmt(n) { return Math.floor(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+  // 서버 문구 정리
+  function sanitize(text, maxLen) {
+    if (typeof text !== 'string') return '';
+    var s = text.replace(/[\r\n\t]+/g, ' ').replace(/<[^>]*>/g, '');
+    var cat = catalog();
+    // 1) 내부 ID: 뒤에 이름이 이미 붙어 있으면 ID만 지우고, 아니면 이름으로 바꾸고, 모르는 ID 는 지운다
+    s = s.replace(/\b(?:g|a|t|m|p|tr|d|r|z|x)_[a-z0-9_]+\b/gi, function (id, off, all) {
+      var c = cat[id.toLowerCase()];
+      if (!c) return '';
+      var after = all.slice(off + id.length, off + id.length + c.name.length + 3);
+      if (after.indexOf(c.name) !== -1) return '';
+      return c.name;
+    });
+    s = s.replace(/\bx[0-4]\b/g, function (id) { var c = cat[id]; return c ? c.name : ''; });
+    // 2) 가격: 상품 이름 바로 뒤(20자 안)의 숫자를 실제 가격으로
+    for (var id in cat) {
+      if (!cat.hasOwnProperty(id) || cat[id].price == null || cat[id].table === 'zombies' || cat[id].table === 'mounts') continue;
+      var name = cat[id].name;
+      if (s.indexOf(name) === -1) continue;
+      var re = new RegExp('(' + escRe(name) + '[^0-9]{0,12}?)([0-9][0-9,]*)(\\s*(?:코인|원|coin|C)|\\))', 'g');
+      s = s.replace(re, function (m0, pre, num, post) {
+        var v = parseInt(num.replace(/,/g, ''), 10);
+        if (v === cat[id].price) return m0;
+        return pre + fmt(cat[id].price) + post;
+      });
+    }
+    // 3) 남은 찌꺼기 정리: 빈 따옴표·괄호, 중복 공백
+    s = s.replace(/['"‘’“”「」]\s*['"‘’“”「」]/g, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').replace(/\s+([,.!?])/g, '$1').trim();
+    s = s.replace(/'\s+/g, "'").replace(/\s+'/g, " '");
+    if (maxLen && s.length > maxLen) {
+      var head = s.slice(0, maxLen), end = -1;
+      for (var i = head.length - 1; i > 8; i--) {
+        var ch = head.charAt(i);
+        if (ch === '.' || ch === '!' || ch === '?' || ch === '~' || (ch === '요' && /[\s.!?]/.test(head.charAt(i + 1) || ' '))) { end = i + 1; break; }
+      }
+      s = end > 0 ? head.slice(0, end) : head.slice(0, maxLen - 1) + '…';
+    }
+    return s;
+  }
+
+  function missionLabel(m) {
+    var guns = (DD.Data && DD.Data.guns) || {};
+    if (m.type === 'kills') return '좀비 ' + m.target + '마리 처치';
+    if (m.type === 'noBreach') return '벽이 한 곳도 안 뚫리게';
+    if (m.type === 'combo') return m.target + '연속 처치';
+    if (m.type === 'turretKills') return '터렛으로 ' + m.target + '마리';
+    if (m.type === 'weapon') return ((guns[m.weapon] && guns[m.weapon].name) || '그 무기') + '로 ' + m.target + '마리';
+    return '';
+  }
+
+  // 처치 목표는 그 밤 나오는 좀비 수(보스 제외)의 60% 를 넘지 않게
+  function killCap(day) {
+    var sp = DD.Data && DD.Data.spawn;
+    var total = sp && typeof sp.total === 'function' ? sp.total(day || DD.State.day || 1) : 20;
+    return Math.max(3, Math.round(total * 0.6));
+  }
+
+  function cleanMission(m) {
+    if (!m || typeof m !== 'object' || !MISSION_TYPES[m.type]) return null;
+    var guns = (DD.Data && DD.Data.guns) || {};
+    var owned = (DD.State.inv && DD.State.inv.guns) || [];
+    var out = { type: m.type, target: 1, reward: 0, weapon: null, label: '' };
+    if (m.type === 'weapon') {
+      if (!guns[m.weapon] || owned.indexOf(m.weapon) === -1) return null;
+      out.weapon = m.weapon;
+    }
+    var t = parseInt(m.target, 10);
+    out.target = m.type === 'noBreach' ? 1 : Math.max(1, Math.min(killCap(DD.State.day), isNaN(t) ? 10 : t));
+    if (m.type === 'combo') out.target = Math.min(out.target, Math.max(3, Math.round(killCap(DD.State.day) / 2)));
+    var r = parseInt(m.reward, 10);
+    out.reward = Math.max(0, Math.min(MAX_REWARD, isNaN(r) ? 50 : r));
+    var lbl = sanitize(m.label || '', 30);
+    // 라벨에 숫자가 있는데 목표와 다르면 우리 문구로
+    var nums = lbl.match(/\d+/g);
+    if (!lbl || (nums && out.type !== 'noBreach' && nums.indexOf(String(out.target)) === -1)) lbl = missionLabel(out);
+    out.label = lbl;
+    return out;
+  }
 
   var AI = {
     init: function () {
       var self = this;
-      this._pending = null;
-      this._cardTimer = 0;
-      this._cardVisible = false;
       this._lastNight = -1;
-      this._lastGoDay = -1;
-      this._lastGoKills = -1;
-      this._lastGoHp = -1;
-      this._lastGoHouse = -1;
-      this._lastGoHeart = -1;
-      this._lastGoCoins = -1;
-      this._lastGoTurretKills = -1;
-      this._lastGoWeapon = '';
-      this._lastGoBoss = false;
-      this._lastGoExp = -1;
-      this._lastGoWeapons = '';
-      this._lastGoMaxHp = -1;
-      this._lastGoHouseMax = -1;
-      this._lastGoHeartMax = -1;
-      this._lastGoAccuracy = -1;
-      this._lastGoCombo = -1;
-      this._lastGoTurrets = -1;
-      this._lastGoHp = -1;
-      this._lastGoHouse = -1;
-      this._lastGoHeart = -1;
-      this._lastGoCoins = -1;
-      this._lastGoTurretKills = -1;
-      this._lastGoWeapon = '';
-      this._lastGoBoss = false;
-      this._lastGoExp = -1;
-      this._lastGoWeapons = '';
-      this._lastGoMaxHp = -1;
-      this._lastGoHouseMax = -1;
-      this._lastGoHeartMax = -1;
-      this._lastGoAccuracy = -1;
-      this._lastGoCombo = -1;
-      this._lastGoTurrets = -1;
-
-      DD.Bus.on('night:end', function (p) {
-        self.onNightEnd(p);
-      });
-      DD.Bus.on('game:over', function (p) {
-        self.onGameOver(p);
-      });
-      DD.Bus.on('ai:missionDone', function (p) {
-        self.onMissionDone(p);
-      });
-      DD.Bus.on('day:start', function () {
-        self.onDayStart();
+      this._goSent = false;
+      this._weaponKills = 0;
+      this._doneThisNight = false;
+      DD.Bus.on('night:end', function (p) { self.onNightEnd(p || {}); });
+      DD.Bus.on('game:over', function (p) { self.onGameOver(p || {}); });
+      DD.Bus.on('day:start', function () { self._goSent = false; });
+      DD.Bus.on('night:start', function () { self._weaponKills = 0; self._doneThisNight = false; });
+      DD.Bus.on('zombie:killed', function (p) {
+        var m = DD.State.mission;
+        if (p && p.by !== 'turret' && m && m.type === 'weapon' && DD.State.weapon === m.weapon) self._weaponKills++;
       });
     },
 
     onNightEnd: function (p) {
-      var day = p.day;
-      if (this._lastNight === day) {
-        return;
-      }
-      this._lastNight = day;
-      this.requestBriefing();
-    },
-
-    onGameOver: function (p) {
-      var day = p.day;
-      var kills = p.kills;
-      var hp = DD.State.hp;
-      var houseHp = DD.State.houseHp;
-      var heartHp = DD.State.heartHp;
-      var coins = DD.State.coins;
-      var turretKills = DD.State.stats.killsTurret;
-      var weapon = DD.State.weapon;
-      var boss = this._isBossNight(day);
-      var exp = DD.State.expansion;
-      var weapons = this._weaponsKey();
-      var maxHp = DD.State.maxHp;
-      var houseMax = DD.State.houseMaxHp;
-      var heartMax = DD.State.heartMaxHp;
-      var accuracy = this._accuracy();
-      var combo = DD.State.stats.bestCombo;
-      var turrets = DD.State.turrets.length;
-
-      if (
-        this._lastGoDay === day &&
-        this._lastGoKills === kills &&
-        this._lastGoHp === hp &&
-        this._lastGoHouse === houseHp &&
-        this._lastGoHeart === heartHp &&
-        this._lastGoCoins === coins &&
-        this._lastGoTurretKills === turretKills &&
-        this._lastGoWeapon === weapon &&
-        this._lastGoBoss === boss &&
-        this._lastGoExp === exp &&
-        this._lastGoWeapons === weapons &&
-        this._lastGoMaxHp === maxHp &&
-        this._lastGoHouseMax === houseMax &&
-        this._lastGoHeartMax === heartMax &&
-        this._lastGoAccuracy === accuracy &&
-        this._lastGoCombo === combo &&
-        this._lastGoTurrets === turrets
-      ) {
-        return;
-      }
-
-      this._lastGoDay = day;
-      this._lastGoKills = kills;
-      this._lastGoHp = hp;
-      this._lastGoHouse = houseHp;
-      this._lastGoHeart = heartHp;
-      this._lastGoCoins = coins;
-      this._lastGoTurretKills = turretKills;
-      this._lastGoWeapon = weapon;
-      this._lastGoBoss = boss;
-      this._lastGoExp = exp;
-      this._lastGoWeapons = weapons;
-      this._lastGoMaxHp = maxHp;
-      this._lastGoHouseMax = houseMax;
-      this._lastGoHeartMax = heartMax;
-      this._lastGoAccuracy = accuracy;
-      this._lastGoCombo = combo;
-      this._lastGoTurrets = turrets;
-
-      this.requestGameOver();
-    },
-
-    onDayStart: function () {
-      this._lastNight = -1;
-      this._lastGoDay = -1;
-      this._lastGoKills = -1;
-      this._lastGoHp = -1;
-      this._lastGoHouse = -1;
-      this._lastGoHeart = -1;
-      this._lastGoCoins = -1;
-      this._lastGoTurretKills = -1;
-      this._lastGoWeapon = '';
-      this._lastGoBoss = false;
-      this._lastGoExp = -1;
-      this._lastGoWeapons = '';
-      this._lastGoMaxHp = -1;
-      this._lastGoHouseMax = -1;
-      this._lastGoHeartMax = -1;
-      this._lastGoAccuracy = -1;
-      this._lastGoCombo = -1;
-      this._lastGoTurrets = -1;
-    },
-
-    onMissionDone: function (p) {
-      var reward = p.reward || 0;
-      if (reward > 0) {
-        DD.Economy.add(reward);
-      }
-      this._toast('미션 달성! +' + reward + ' 코인');
-      DD.State.mission = null;
-      this._updateMissionDisplay();
-    },
-
-    requestBriefing: function () {
-      var self = this;
-      var payload = this._buildPayload('briefing');
-      this._pending = 'briefing';
-      this._fetch(API_URL, payload, function (ok, data) {
-        self._pending = null;
-        if (ok && data) {
-          self._applyResponse(data, 'briefing');
-        } else {
-          self._applyFallback('briefing', payload);
-        }
-      });
-    },
-
-    requestGameOver: function () {
-      var self = this;
-      var payload = this._buildPayload('gameover');
-      this._pending = 'gameover';
-      this._fetch(API_URL, payload, function (ok, data) {
-        self._pending = null;
-        if (ok && data) {
-          self._applyResponse(data, 'gameover');
-        } else {
-          self._applyFallback('gameover', payload);
-        }
-      });
-    },
-
-    checkMission: function () {
+      var day = p.day || DD.State.day;
+      // 무피해 미션은 밤이 끝날 때 판정
       var m = DD.State.mission;
-      if (!m || !m.type || m.type === 'none') {
+      if (m && m.type === 'noBreach' && !this._doneThisNight) {
+        if ((DD.State.stats.breaches || 0) === 0) this._complete(m);
+        else DD.State.mission = null;
+      } else if (m && !this._doneThisNight) {
+        DD.State.mission = null; // 못 이룬 미션은 밤과 함께 끝
+      }
+      if (this._lastNight === day) return;
+      this._lastNight = day;
+      this.request('briefing');
+    },
+
+    onGameOver: function () {
+      if (this._goSent) return;
+      this._goSent = true;
+      DD.State.mission = null;
+      this.request('gameover');
+    },
+
+    request: function (kind) {
+      var self = this;
+      var payload = this._buildPayload(kind);
+      this._fetch(payload, function (ok, data) {
+        var card = ok ? self._fromServer(data, kind) : null;
+        if (!card || !card.message) card = self._fallback(kind, payload);
+        if (kind === 'briefing' && card.mission) DD.State.mission = card.mission;
+        card.kind = kind;
+        DD.Bus.emit('ai:briefing', card);
+      });
+    },
+
+    _fromServer: function (data, kind) {
+      if (!data || typeof data !== 'object') return null;
+      var card = {
+        title: sanitize(data.title || '', 20) || (kind === 'gameover' ? '수고했어요!' : '오늘 밤도 무사히!'),
+        message: sanitize(data.message || '', 110),
+        tip: sanitize(data.tip || '', 80),
+        mission: kind === 'briefing' ? cleanMission(data.mission) : null
+      };
+      if (kind === 'briefing' && !card.mission) card.mission = this._fallbackMission(DD.State.day);
+      return card;
+    },
+
+    _complete: function (m) {
+      if (this._doneThisNight) return;
+      this._doneThisNight = true;
+      var reward = Math.max(0, Math.min(MAX_REWARD, m.reward || 0));
+      if (reward > 0 && DD.Economy && DD.Economy.add) DD.Economy.add(reward);
+      DD.State.mission = null;
+      DD.Bus.emit('ai:missionDone', { reward: reward, type: m.type });
+    },
+
+    _progress: function (m) {
+      var s = DD.State, st = s.stats || {};
+      if (m.type === 'kills') return s.kills || 0;
+      if (m.type === 'combo') return st.bestCombo || 0;
+      if (m.type === 'turretKills') return st.killsTurret || 0;
+      if (m.type === 'weapon') return this._weaponKills;
+      if (m.type === 'noBreach') return (st.breaches || 0) === 0 ? 0 : -1;
+      return 0;
+    },
+
+    _progT: 0,
+    update: function (dt) {
+      if (DD.State.state !== 'night') return;
+      var m = DD.State.mission;
+      if (!m || !m.type || m.type === 'none' || this._doneThisNight) return;
+      var p = this._progress(m);
+      if (m.type === 'noBreach') {
+        if (p < 0) { DD.State.mission = null; DD.Bus.emit('toast', { text: '🎯 미션 실패: 벽이 뚫렸어요', duration: 2500 }); }
         return;
       }
-      var target = m.target || 0;
-      var reward = m.reward || 0;
-      var done = false;
-
-      if (m.type === 'kills') {
-        done = DD.State.kills >= target;
-      } else if (m.type === 'noBreach') {
-        done = DD.State.stats.breaches === 0;
-      } else if (m.type === 'combo') {
-        done = DD.State.stats.bestCombo >= target;
-      } else if (m.type === 'weapon') {
-        done = this._weaponKills(m.weapon) >= target;
-      } else if (m.type === 'turretKills') {
-        done = DD.State.stats.killsTurret >= target;
-      }
-
-      if (done) {
-        DD.Bus.emit('ai:missionDone', { reward: reward });
-      } else {
-        this._emitProgress(m);
+      if (p >= m.target) { this._complete(m); return; }
+      this._progT -= dt || 0;
+      if (this._progT <= 0) {
+        this._progT = 0.25;
+        DD.Bus.emit('ai:missionProgress', { type: m.type, progress: Math.min(p, m.target), target: m.target });
       }
     },
 
-    update: function (dt) {
-      if (this._cardVisible) {
-        this._cardTimer -= dt;
-        if (this._cardTimer <= 0) {
-          this._hideCard();
-        }
-      }
-      if (DD.State.state === 'night') {
-        this.checkMission();
-      }
-    },
+    // 예전 이름 호환
+    checkMission: function () { this.update(0); },
 
     _buildPayload: function (kind) {
-      var s = DD.State;
-      var kills = s.stats.killsPlayer;
-      var turretKills = s.stats.killsTurret;
-      var accuracy = this._accuracy();
-      var combo = s.stats.bestCombo;
-      var turrets = s.turrets.length;
-      var boss = this._isBossNight(s.day);
-      var weapons = s.inv.guns.slice();
+      var s = DD.State, st = s.stats || {};
+      var shots = st.shots || 0, hits = st.hits || 0;
+      var d = null;
+      try { d = DD.Data.days(s.day); } catch (e) { d = null; }
       return {
         kind: kind,
         day: s.day,
-        hp: s.hp,
-        maxHp: s.maxHp,
-        houseHp: s.houseHp,
-        houseMaxHp: s.houseMaxHp,
-        heartHp: s.heartHp,
-        coins: s.coins,
-        kills: kills,
-        turretKills: turretKills,
-        accuracy: accuracy,
-        combo: combo,
-        turrets: turrets,
-        expansion: s.expansion,
+        hp: Math.round(s.hp),
+        maxHp: Math.round(s.maxHp),
+        houseHp: Math.round(s.houseHp),
+        houseMaxHp: Math.max(1, Math.round(s.houseMaxHp)),
+        heartHp: Math.round(s.heartHp),
+        coins: Math.round(s.coins),
+        kills: st.killsPlayer || 0,
+        turretKills: st.killsTurret || 0,
+        accuracy: shots > 0 ? Math.max(0, Math.min(100, Math.round(hits / shots * 100))) : 0,
+        combo: st.bestCombo || 0,
+        turrets: (s.turrets || []).length,
+        expansion: s.expansion || 0,
         weapon: s.weapon,
-        weapons: weapons,
-        boss: boss
+        weapons: ((s.inv && s.inv.guns) || ['g_pistol']).slice(),
+        boss: !!(d && d.boss)
       };
     },
 
-    _accuracy: function () {
-      var shots = DD.State.stats.shots || 0;
-      var hits = DD.State.stats.hits || 0;
-      if (shots <= 0) {
-        return 0;
-      }
-      var acc = Math.round((hits / shots) * 100);
-      if (acc < 0) acc = 0;
-      if (acc > 100) acc = 100;
-      return acc;
-    },
-
-    _isBossNight: function (day) {
-      var d = DD.Data.days(day);
-      return !!(d && d.boss);
-    },
-
-    _weaponsKey: function () {
-      var guns = DD.State.inv.guns || [];
-      return guns.join(',');
-    },
-
-    _weaponKills: function (weaponId) {
-      if (!weaponId) {
-        return 0;
-      }
-      var kills = 0;
-      var zombies = DD.State.zombies || [];
-      for (var i = 0; i < zombies.length; i++) {
-        var z = zombies[i];
-        if (z && z.killedBy === weaponId) {
-          kills++;
-        }
-      }
-      return kills;
-    },
-
-    _fetch: function (url, payload, cb) {
-      var self = this;
-      var controller = null;
-      var timer = null;
-      var done = false;
-
+    _fetch: function (payload, cb) {
+      var done = false, controller = null, timer = null;
       function finish(ok, data) {
         if (done) return;
         done = true;
-        if (timer) clearTimeout(timer);
-        if (controller) {
-          try { controller.abort(); } catch (e) {}
-        }
+        clearTimeout(timer);
         cb(ok, data);
       }
-
-      try {
-        controller = new AbortController();
-      } catch (e) {
-        controller = null;
-      }
-
+      try { controller = new AbortController(); } catch (e) { controller = null; }
       timer = setTimeout(function () {
+        try { if (controller) controller.abort(); } catch (e) { }
         finish(false, null);
       }, TIMEOUT_MS);
-
-      var opts = {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      };
-      if (controller) {
-        opts.signal = controller.signal;
+      if (typeof fetch !== 'function' || (navigator && navigator.onLine === false)) { finish(false, null); return; }
+      var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) };
+      if (controller) opts.signal = controller.signal;
+      try {
+        fetch(API_URL, opts)
+          .then(function (res) { return res && res.ok ? res.json() : null; })
+          .then(function (data) { finish(!!(data && typeof data === 'object'), data); })
+          .catch(function () { finish(false, null); });
+      } catch (e) {
+        finish(false, null);
       }
-
-      fetch(url, opts)
-        .then(function (res) {
-          if (res.status === 429) {
-            finish(false, null);
-            return null;
-          }
-          if (!res.ok) {
-            finish(false, null);
-            return null;
-          }
-          return res.json();
-        })
-        .then(function (data) {
-          if (data && typeof data === 'object') {
-            finish(true, data);
-          } else {
-            finish(false, null);
-          }
-        })
-        .catch(function () {
-          finish(false, null);
-        });
     },
 
-    _applyResponse: function (data, kind) {
-      var title = data.title || '';
-      var message = data.message || '';
-      var tip = data.tip || '';
-      var mission = data.mission || null;
-
-      if (kind === 'briefing' && mission && mission.type && mission.type !== 'none') {
-        DD.State.mission = mission;
-        this._updateMissionDisplay();
-      } else if (kind === 'gameover') {
-        DD.State.mission = null;
-        this._updateMissionDisplay();
-      }
-
-      this._showCard(title, message, tip, mission);
-      DD.Bus.emit('ai:briefing', {
-        title: title,
-        message: message,
-        tip: tip,
-        mission: mission
-      });
+    _fallbackMission: function (day) {
+      var target = Math.min(killCap(day), 10 + 4 * day);
+      var m = { type: 'kills', target: target, reward: Math.min(40 + 15 * day, MAX_REWARD), weapon: null, label: '' };
+      m.label = missionLabel(m);
+      return m;
     },
 
-    _applyFallback: function (kind, payload) {
-      var day = payload.day;
-      var kills = payload.kills;
-      var houseHp = payload.houseHp;
-      var heartHp = payload.heartHp;
-      var coins = payload.coins;
-      var turretKills = payload.turretKills;
-      var weapon = payload.weapon;
-      var boss = payload.boss;
-      var exp = payload.expansion;
-      var weapons = payload.weapons;
-      var maxHp = payload.maxHp;
-      var houseMax = payload.houseMaxHp;
-      var heartMax = payload.heartMaxHp;
-      var accuracy = payload.accuracy;
-      var combo = payload.combo;
-      var turrets = payload.turrets;
-
-      var title, message, tip, mission;
-
+    _fallback: function (kind, p) {
+      var guns = (DD.Data && DD.Data.guns) || {};
+      var turrets = (DD.Data && DD.Data.turrets) || {};
       if (kind === 'gameover') {
-        title = '다음에는 꼭 지켜!';
-        message = this._goMessage(day, kills, houseHp, heartHp, coins, turretKills, weapon, boss, exp, weapons, maxHp, houseMax, heartMax, accuracy, combo, turrets);
-        tip = this._goTip(day, kills, houseHp, heartHp, coins, turretKills, weapon, boss, exp, weapons, maxHp, houseMax, heartMax, accuracy, combo, turrets);
-        mission = null;
-      } else {
-        title = this._briefTitle(day, kills, houseHp, heartHp, coins, turretKills, weapon, boss, exp, weapons, maxHp, houseMax, heartMax, accuracy, combo, turrets);
-        message = this._briefMessage(day, kills, houseHp, heartHp, coins, turretKills, weapon, boss, exp, weapons, maxHp, houseMax, heartMax, accuracy, combo, turrets);
-        tip = this._briefTip(day, kills, houseHp, heartHp, coins, turretKills, weapon, boss, exp, weapons, maxHp, houseMax, heartMax, accuracy, combo, turrets);
-        mission = this._briefMission(day, kills, houseHp, heartHp, coins, turretKills, weapon, boss, exp, weapons, maxHp, houseMax, heartMax, accuracy, combo, turrets);
+        var tip = p.turrets < 2 ? '낮마다 터렛을 늘리면 밤이 훨씬 편해져요.'
+          : (p.houseHp < p.houseMaxHp * 0.5 ? '낮에 벽을 수리·강화해 두면 금고까지 오기 어려워요.' : '금고 근처 좀비를 먼저 잡아 보세요.');
+        return {
+          title: '다음엔 꼭 지켜요!',
+          message: p.day + '일차 밤까지 버텼어요. 좀비 ' + p.kills + '마리를 직접 잡았어요.',
+          tip: tip, mission: null
+        };
       }
-
-      if (kind === 'briefing' && mission && mission.type && mission.type !== 'none') {
-        DD.State.mission = mission;
-        this._updateMissionDisplay();
+      var title = p.boss ? '보스 밤을 버텼어요!' : (p.day === 1 ? '첫 밤, 잘 버텼어요!' : '오늘 밤도 무사히!');
+      var msg = p.day + '일차 밤에 ' + p.kills + '마리를 잡았어요.' + (p.turretKills > 0 ? ' 터렛이 ' + p.turretKills + '마리를 도왔어요.' : '');
+      var tipTxt;
+      // 다음 날 열리는/살 수 있는 것을 실제 데이터로 추천
+      var nextDay = p.day + 1, cheap = null;
+      for (var id in turrets) {
+        if (!turrets.hasOwnProperty(id)) continue;
+        var t = turrets[id];
+        if ((t.unlockDay || 1) <= nextDay && (!cheap || t.price < turrets[cheap].price)) cheap = id;
       }
-
-      this._showCard(title, message, tip, mission);
-      DD.Bus.emit('ai:briefing', {
-        title: title,
-        message: message,
-        tip: tip,
-        mission: mission
-      });
-    },
-
-    _briefTitle: function (day, kills, houseHp, heartHp, coins, turretKills, weapon, boss, exp, weapons, maxHp, houseMax, heartMax, accuracy, combo, turrets) {
-      if (boss) {
-        return '보스 밤, 잘 버텼군!';
+      var weak = 0, segs = DD.State.segments || [];
+      for (var si = 0; si < segs.length; si++) if (segs[si].broken || segs[si].hp < segs[si].maxHp * 0.5) weak++;
+      if (weak > 0) tipTxt = '벽·문·창문 ' + weak + '곳이 약해요. 🏠 집 관리 → 🧱 수리에서 고치세요 (좀비는 약한 곳으로 들어와요).';
+      else if (p.houseHp < p.houseMaxHp * 0.5) tipTxt = '벽이 많이 상했어요. 🏠 집 관리에서 수리부터 해요.';
+      else if (p.turrets < 2 && cheap) tipTxt = (p.turrets >= 1 ? '터렛을 하나 더! 「' : '터렛 「') + turrets[cheap].name + '」(' + fmt(turrets[cheap].price) + '코인)' + (p.turrets >= 1 ? '을 빈 설치대에 두면 두 방향을 지켜요.' : '을 설치하면 밤이 편해져요.');
+      else if (p.accuracy > 0 && p.accuracy < 40) tipTxt = '좀비 머리 쪽을 조준하고, 가까이 올 때 쏘면 잘 맞아요.';
+      else {
+        var newGun = null;
+        for (var g in guns) if (guns.hasOwnProperty(g) && guns[g].unlockDay === nextDay) newGun = g;
+        tipTxt = newGun ? '오늘 「' + guns[newGun].name + '」(' + fmt(guns[newGun].price) + '코인)이 열렸어요.' : '콤보를 이어 가면 보너스 코인이 쌓여요.';
       }
-      if (day === 1) {
-        return '첫 밤, 잘 버텼군!';
-      }
-      if (kills >= 20) {
-        return '오늘은 꽤 많이 잡았어!';
-      }
-      if (houseHp < houseMax * 0.5) {
-        return '집이 좀 많이 다쳤군...';
-      }
-      return '오늘 밤도 잘 지켰어!';
-    },
-
-    _briefMessage: function (day, kills, houseHp, heartHp, coins, turretKills, weapon, boss, exp, weapons, maxHp, houseMax, heartMax, accuracy, combo, turrets) {
-      var parts = [];
-      parts.push('오늘 ' + kills + '마리를 처치했어.');
-      if (turretKills > 0) {
-        parts.push('터렛이 ' + turretKills + '마리를 도와줬지.');
-      }
-      if (houseHp < houseMax * 0.5) {
-        parts.push('집 내구도가 많이 줄었으니 수리해.');
-      }
-      if (boss) {
-        parts.push('보스 밤이었으니 더 힘들었겠지.');
-      }
-      return parts.join(' ');
-    },
-
-    _briefTip: function (day, kills, houseHp, heartHp, coins, turretKills, weapon, boss, exp, weapons, maxHp, houseMax, heartMax, accuracy, combo, turrets) {
-      if (turrets < 2) {
-        return '터렛을 지붕에 설치하면 사거리가 길어져.';
-      }
-      if (accuracy < 50) {
-        return '조준경 파츠가 명중률을 올려줘.';
-      }
-      if (houseHp < houseMax * 0.5) {
-        return '낮에 벽을 수리하면 밤이 편해져.';
-      }
-      if (boss) {
-        return '빙결 터렛이 보스를 정지시킬 수 있어.';
-      }
-      return '콤보를 유지하면 보너스 코인이 많아져.';
-    },
-
-    _briefMission: function (day, kills, houseHp, heartHp, coins, turretKills, weapon, boss, exp, weapons, maxHp, houseMax, heartMax, accuracy, combo, turrets) {
-      var target = 10 + 4 * day;
-      var reward = Math.min(40 + 15 * day, MAX_REWARD);
-      var label = '내일 밤 ' + target + '마리 처치';
-      return {
-        type: 'kills',
-        target: target,
-        reward: reward,
-        weapon: null,
-        label: label
-      };
-    },
-
-    _goMessage: function (day, kills, houseHp, heartHp, coins, turretKills, weapon, boss, exp, weapons, maxHp, houseMax, heartMax, accuracy, combo, turrets) {
-      var parts = [];
-      parts.push(day + '일차까지 버텼어.');
-      if (kills > 0) {
-        parts.push('오늘 ' + kills + '마리를 잡았지.');
-      }
-      if (houseHp <= 0) {
-        parts.push('집이 무너졌어...');
-      }
-      if (heartHp <= 0) {
-        parts.push('금고까지 깨졌구나.');
-      }
-      return parts.join(' ');
-    },
-
-    _goTip: function (day, kills, houseHp, heartHp, coins, turretKills, weapon, boss, exp, weapons, maxHp, houseMax, heartMax, accuracy, combo, turrets) {
-      if (turrets < 2) {
-        return '터렛을 더 설치하면 밤이 훨씬 편해져.';
-      }
-      if (houseHp < houseMax * 0.5) {
-        return '낮에 수리를 충분히 해두면 밤이 안전해.';
-      }
-      return '다음에는 더 강한 무기로 도전해봐!';
-    },
-
-    _showCard: function (title, message, tip, mission) {
-      var card = document.getElementById('ai-card');
-      if (!card) {
-        return;
-      }
-      var titleEl = card.querySelector('.ai-title');
-      var msgEl = card.querySelector('.ai-message');
-      var tipEl = card.querySelector('.ai-tip');
-      var missionEl = card.querySelector('.ai-mission');
-
-      if (titleEl) titleEl.textContent = title;
-      if (msgEl) msgEl.textContent = message;
-      if (tipEl) tipEl.textContent = tip;
-
-      if (missionEl) {
-        if (mission && mission.label) {
-          missionEl.textContent = mission.label;
-          missionEl.style.display = '';
-        } else {
-          missionEl.textContent = '';
-          missionEl.style.display = 'none';
-        }
-      }
-
-      card.style.display = 'block';
-      this._cardVisible = true;
-      this._cardTimer = CARD_MS / 1000;
-    },
-
-    _hideCard: function () {
-      var card = document.getElementById('ai-card');
-      if (card) {
-        card.style.display = 'none';
-      }
-      this._cardVisible = false;
-      this._cardTimer = 0;
-    },
-
-    _toast: function (text) {
-      DD.Bus.emit('toast', { text: text, duration: 3 });
-    },
-
-    _updateMissionDisplay: function () {
-      var el = document.getElementById('mission-display');
-      if (!el) {
-        return;
-      }
-      var m = DD.State.mission;
-      if (m && m.label) {
-        el.textContent = m.label;
-        el.style.display = '';
-      } else {
-        el.textContent = '';
-        el.style.display = 'none';
-      }
-    },
-
-    _emitProgress: function (m) {
-      var progress = 0;
-      var target = m.target || 1;
-      if (m.type === 'kills') {
-        progress = Math.min(DD.State.kills, target);
-      } else if (m.type === 'noBreach') {
-        progress = DD.State.stats.breaches === 0 ? 1 : 0;
-      } else if (m.type === 'combo') {
-        progress = Math.min(DD.State.stats.bestCombo, target);
-      } else if (m.type === 'weapon') {
-        progress = Math.min(this._weaponKills(m.weapon), target);
-      } else if (m.type === 'turretKills') {
-        progress = Math.min(DD.State.stats.killsTurret, target);
-      }
-      DD.Bus.emit('ai:missionProgress', {
-        type: m.type,
-        progress: progress,
-        target: target
-      });
+      return { title: title, message: msg, tip: tipTxt, mission: this._fallbackMission(p.day + 1) };
     }
   };
 
-  window.DD = window.DD || {};
-  window.DD.AI = AI;
+  AI.sanitize = sanitize;
+  AI.cleanMission = cleanMission;
+  DD.AI = AI;
 })();

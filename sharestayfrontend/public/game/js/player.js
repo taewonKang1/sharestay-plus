@@ -18,18 +18,33 @@
   var HEAL_PER_SEC = 5.0;
   var INTERACT_RANGE = 1.2;
   var MAX_HP = 100;
+  var GUIDE_DURATION = 20.0;
+
+  var ACCEL = 14.0;        // 가속(부드러운 출발/정지)
+  var DASH_SPEED = 9.0;
+  var CORNER_NUDGE = 0.22; // 모서리에 걸릴 때 옆으로 밀어 주는 최대 거리
 
   var bob = 0;
   var bobPhase = 0;
+  var velX = 0;
+  var velY = 0;
+  var moveAmt = 0;         // 0..1 (무기 흔들림·퍼짐에 사용)
+  var sprinting = false;
+  var dashDirX = 0;
+  var dashDirY = 0;
+  var wasDashing = false;
   var hurtT = 0;
   var dashT = 0;
   var dashCd = 0;
   var dead = false;
   var healAcc = 0;
   var interactHeld = false;
-  var lastInteract = null;
   var lastMove = { x: 0, y: 0 };
   var lastLook = { dx: 0, dy: 0 };
+  var guideActive = false;
+  var guideTimer = 0;
+  var guideDone = false;
+  var guideDoorOutside = null;
 
   function clamp(v, a, b) {
     if (v < a) {
@@ -65,41 +80,251 @@
     return map.isSolid(x, y, 'player');
   }
 
-  function moveAxis(axis, amount) {
-    if (amount === 0) {
-      return;
-    }
-    var px = DD.State.px;
-    var py = DD.State.py;
-    var nx = px;
-    var ny = py;
-    if (axis === 'x') {
-      nx = px + amount;
-    } else {
-      ny = py + amount;
-    }
-    var minX = Math.floor(nx - RADIUS);
-    var maxX = Math.floor(nx + RADIUS);
-    var minY = Math.floor(ny - RADIUS);
-    var maxY = Math.floor(ny + RADIUS);
-    var blocked = false;
+  function blockedAt(x, y) {
+    var minX = Math.floor(x - RADIUS);
+    var maxX = Math.floor(x + RADIUS);
+    var minY = Math.floor(y - RADIUS);
+    var maxY = Math.floor(y + RADIUS);
     for (var cx = minX; cx <= maxX; cx++) {
       for (var cy = minY; cy <= maxY; cy++) {
         if (solidAt(cx, cy)) {
-          blocked = true;
-          break;
+          return true;
         }
       }
-      if (blocked) {
-        break;
+    }
+    return false;
+  }
+
+  // 한 축 이동: 막히면 벽에 딱 붙이고, 모서리에 살짝 걸린 경우 옆으로 밀어 미끄러지게
+  function moveAxis(axis, amount) {
+    if (amount === 0) {
+      return true;
+    }
+    var px = DD.State.px;
+    var py = DD.State.py;
+    var nx = axis === 'x' ? px + amount : px;
+    var ny = axis === 'y' ? py + amount : py;
+    if (!blockedAt(nx, ny)) {
+      DD.State.px = nx;
+      DD.State.py = ny;
+      return true;
+    }
+    // 모서리 보정: 수직 방향으로 조금 옮기면 지나갈 수 있으면 옮김
+    var step = Math.min(Math.abs(amount), 0.06);
+    for (var k = 1; k <= 4; k++) {
+      var off = CORNER_NUDGE * k / 4;
+      for (var sgn = -1; sgn <= 1; sgn += 2) {
+        var tx = axis === 'x' ? nx : px + sgn * off;
+        var ty = axis === 'y' ? ny : py + sgn * off;
+        var sx = axis === 'x' ? px : px + sgn * off;
+        var sy = axis === 'y' ? py : py + sgn * off;
+        if (!blockedAt(sx, sy) && !blockedAt(tx, ty)) {
+          // 옆으로는 조금씩만(순간이동 느낌 없게)
+          if (axis === 'x') {
+            DD.State.py = py + sgn * Math.min(off, step);
+          } else {
+            DD.State.px = px + sgn * Math.min(off, step);
+          }
+          return false;
+        }
       }
     }
-    if (!blocked) {
-      if (axis === 'x') {
-        DD.State.px = nx;
+    // 벽에 딱 붙이기(틈 없이)
+    var dir = amount > 0 ? 1 : -1;
+    var lo = 0;
+    var hi = Math.abs(amount);
+    for (var it = 0; it < 6; it++) {
+      var mid = (lo + hi) / 2;
+      var mx = axis === 'x' ? px + dir * mid : px;
+      var my = axis === 'y' ? py + dir * mid : py;
+      if (blockedAt(mx, my)) {
+        hi = mid;
       } else {
-        DD.State.py = ny;
+        lo = mid;
       }
+    }
+    if (axis === 'x') {
+      DD.State.px = px + dir * lo;
+    } else {
+      DD.State.py = py + dir * lo;
+    }
+    return false;
+  }
+
+  // 끼임 탈출(터렛이 발밑에 놓이거나 위치가 벽 안으로 바뀐 경우)
+  function unstick() {
+    var px = DD.State.px;
+    var py = DD.State.py;
+    if (!blockedAt(px, py)) {
+      return;
+    }
+    for (var r = 1; r <= 6; r++) {
+      for (var a = 0; a < 16; a++) {
+        var ang = a / 16 * Math.PI * 2;
+        var tx = px + Math.cos(ang) * r * 0.25;
+        var ty = py + Math.sin(ang) * r * 0.25;
+        if (!blockedAt(tx, ty)) {
+          DD.State.px = tx;
+          DD.State.py = ty;
+          return;
+        }
+      }
+    }
+  }
+
+  function isInsideHouse(x, y) {
+    var stage = DD.Maps.stages[DD.State.expansion];
+    var grid = stage.grid;
+    var cx = Math.floor(x);
+    var cy = Math.floor(y);
+    if (cy < 0 || cy >= grid.length || cx < 0 || cx >= grid[0].length) {
+      return false;
+    }
+    var ch = grid[cy][cx];
+    return ch === 'i' || ch === 'P' || ch === 'H';
+  }
+
+  function isOutsideFloor(ch) {
+    return ch === '.' || ch === ',' || ch === 'S';
+  }
+
+  // 가장 가까운 문 바로 바깥(마당) 칸. 터렛·벽으로 막힌 칸은 건너뜀.
+  function findDoorOutside(fromX, fromY) {
+    var stage = DD.Maps.stages[DD.State.expansion];
+    if (!stage) {
+      return null;
+    }
+    var grid = stage.grid;
+    var segments = stage.segments || [];
+    var best = null;
+    var bestD = Infinity;
+    if (fromX === undefined) {
+      fromX = DD.State.px;
+      fromY = DD.State.py;
+    }
+    for (var i = 0; i < segments.length; i++) {
+      var seg = segments[i];
+      if (seg.type !== 'door') {
+        continue;
+      }
+      var cells = seg.cells || [];
+      for (var j = 0; j < cells.length; j++) {
+        var dx = cells[j][0];
+        var dy = cells[j][1];
+        var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        for (var k = 0; k < dirs.length; k++) {
+          var nx = dx + dirs[k][0];
+          var ny = dy + dirs[k][1];
+          if (ny < 0 || ny >= grid.length || nx < 0 || nx >= grid[0].length) {
+            continue;
+          }
+          if (!isOutsideFloor(grid[ny][nx])) {
+            continue;
+          }
+          // 한 칸 더 바깥(1.5칸)에 세워 문에 끼지 않게
+          var ox = nx + dirs[k][0];
+          var oy = ny + dirs[k][1];
+          var tx = nx + 0.5;
+          var ty = ny + 0.5;
+          if (oy >= 0 && oy < grid.length && ox >= 0 && ox < grid[0].length && isOutsideFloor(grid[oy][ox])) {
+            tx += dirs[k][0] * 0.5;
+            ty += dirs[k][1] * 0.5;
+          }
+          if (blockedAt(tx, ty)) {
+            continue;
+          }
+          var d = dist(fromX, fromY, dx + 0.5, dy + 0.5);
+          if (d < bestD) {
+            bestD = d;
+            best = { x: tx, y: ty, doorX: dx + 0.5, doorY: dy + 0.5 };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  function onNightStart() {
+    if (dead && DD.State.hp > 0) {
+      dead = false;
+    }
+    velX = 0;
+    velY = 0;
+    if (isInsideHouse(DD.State.px, DD.State.py)) {
+      var outside = findDoorOutside();
+      if (outside) {
+        DD.State.px = outside.x;
+        DD.State.py = outside.y;
+        // 문에서 바깥쪽을 바라봄(좀비가 오는 쪽)
+        DD.State.dir = Math.atan2(outside.y - outside.doorY, outside.x - outside.doorX);
+        DD.Bus.emit('toast', { text: '🚪 문 밖 마당에서 밤을 맞습니다', duration: 2200 });
+      }
+    }
+    unstick();
+
+    if (DD.State.day === 1) {
+      guideActive = true;
+      guideTimer = GUIDE_DURATION;
+      guideDone = false;
+      guideDoorOutside = findDoorOutside();
+    } else {
+      guideActive = false;
+      guideTimer = 0;
+      guideDone = false;
+      guideDoorOutside = null;
+      DD.State.guideTarget = null;
+    }
+  }
+
+  function onDayStart() {
+    if (dead && DD.State.hp > 0) {
+      dead = false;
+    }
+    velX = 0;
+    velY = 0;
+    guideActive = false;
+    DD.State.guideTarget = null;
+  }
+
+  function onZombieHit() {
+    if (guideActive && !guideDone) {
+      guideDone = true;
+      guideActive = false;
+      DD.State.guideTarget = null;
+    }
+  }
+
+  function updateGuide(dt) {
+    if (!guideActive) {
+      return;
+    }
+    guideTimer -= dt;
+    if (guideTimer <= 0) {
+      guideActive = false;
+      guideDone = true;
+      DD.State.guideTarget = null;
+      return;
+    }
+
+    var zombies = DD.State.zombies || [];
+    var best = null;
+    var bestD = Infinity;
+    for (var i = 0; i < zombies.length; i++) {
+      var z = zombies[i];
+      if (z.state === 'dying') {
+        continue;
+      }
+      var d = dist(DD.State.px, DD.State.py, z.x, z.y);
+      if (d < bestD) {
+        bestD = d;
+        best = z;
+      }
+    }
+
+    if (best) {
+      DD.State.guideTarget = { x: best.x, y: best.y };
+    } else if (guideDoorOutside) {
+      DD.State.guideTarget = { x: guideDoorOutside.x, y: guideDoorOutside.y };
     }
   }
 
@@ -110,16 +335,14 @@
     lastMove = move;
     lastLook = look;
 
-    var dx = look.dx || 0;
-    if (dx !== 0) {
-      DD.State.dir += dx * LOOK_SENS;
+    var ldx = look.dx || 0;
+    if (ldx !== 0) {
+      DD.State.dir += ldx * LOOK_SENS;
     }
-
     var turn = look.turn || 0;
     if (turn !== 0) {
       DD.State.dir += turn * TURN_SPEED * dt;
     }
-
     DD.State.dir = normalizeAngle(DD.State.dir);
 
     var mx = move.x || 0;
@@ -128,10 +351,12 @@
     if (len > 1) {
       mx = mx / len;
       my = my / len;
+      len = 1;
     }
 
     var speed = BASE_SPEED;
-    if (input.run()) {
+    sprinting = !!(input.run && input.run()) && len > 0.1 && my < 0.3;
+    if (sprinting) {
       speed = speed * RUN_MUL;
     }
     var stats = null;
@@ -141,49 +366,68 @@
     if (stats && stats.move) {
       speed = speed * (1 + stats.move);
     }
-    if (dashT > 0) {
-      speed = speed * DASH_MUL;
-    }
 
     var dir = DD.State.dir;
     var fwdX = Math.cos(dir);
     var fwdY = Math.sin(dir);
     var rightX = -Math.sin(dir);
     var rightY = Math.cos(dir);
-    var vx = (fwdX * (-my) + rightX * mx) * speed * dt;
-    var vy = (fwdY * (-my) + rightY * mx) * speed * dt;
+    var tvx = (fwdX * (-my) + rightX * mx) * speed;
+    var tvy = (fwdY * (-my) + rightY * mx) * speed;
 
-    moveAxis('x', vx);
-    moveAxis('y', vy);
-
-    var moving = (mx !== 0 || my !== 0) && dashT <= 0;
-    if (moving) {
-      bobPhase += dt * 10;
-      bob = Math.sin(bobPhase) * 0.05;
-    } else {
-      bobPhase += dt * 2;
-      bob = Math.sin(bobPhase) * 0.01;
+    // 대시(스페이스): 입력 모듈의 대시 상태를 따름 — 이동 방향(없으면 앞)으로 짧게 돌진
+    var ds = input.getDashState ? input.getDashState() : null;
+    var dashing = !!(ds && ds.active);
+    if (dashing && !wasDashing) {
+      var l2 = Math.sqrt(tvx * tvx + tvy * tvy);
+      if (l2 > 0.01) {
+        dashDirX = tvx / l2;
+        dashDirY = tvy / l2;
+      } else {
+        dashDirX = fwdX;
+        dashDirY = fwdY;
+      }
+      if (DD.Audio && DD.Audio.play) {
+        DD.Audio.play('dash');
+      }
     }
+    wasDashing = dashing;
+    dashT = dashing ? 0.1 : 0;
+
+    if (dashing) {
+      velX = dashDirX * DASH_SPEED;
+      velY = dashDirY * DASH_SPEED;
+    } else {
+      var k = 1 - Math.exp(-ACCEL * dt);
+      velX += (tvx - velX) * k;
+      velY += (tvy - velY) * k;
+      if (len === 0 && Math.abs(velX) < 0.02 && Math.abs(velY) < 0.02) {
+        velX = 0;
+        velY = 0;
+      }
+    }
+
+    // 큰 dt 에서 벽 통과 방지: 0.2 칸씩 나눠 이동
+    var sx = velX * dt;
+    var sy = velY * dt;
+    var steps = Math.max(1, Math.ceil(Math.max(Math.abs(sx), Math.abs(sy)) / 0.2));
+    for (var i = 0; i < steps; i++) {
+      if (!moveAxis('x', sx / steps)) {
+        velX *= 0.5;
+      }
+      if (!moveAxis('y', sy / steps)) {
+        velY *= 0.5;
+      }
+    }
+
+    var spd = Math.sqrt(velX * velX + velY * velY);
+    moveAmt = clamp(spd / BASE_SPEED, 0, 1.5);
+    bobPhase += dt * (4 + 7 * clamp(spd / BASE_SPEED, 0, 1.6));
+    bob = Math.sin(bobPhase) * 0.05 * clamp(moveAmt, 0, 1);
   }
 
   function updateDash(dt) {
-    if (dashT > 0) {
-      dashT -= dt;
-      if (dashT < 0) {
-        dashT = 0;
-      }
-    }
-    if (dashCd > 0) {
-      dashCd -= dt;
-      if (dashCd < 0) {
-        dashCd = 0;
-      }
-    }
-    var input = DD.Input;
-    if (input.dash() && dashCd <= 0 && dashT <= 0) {
-      dashT = DASH_TIME;
-      dashCd = DASH_CD;
-    }
+    // 대시는 updateMovement 에서 처리(Input.getDashState)
   }
 
   function updateHeal(dt) {
@@ -243,6 +487,12 @@
     return best;
   }
 
+  function segHp(id) {
+    var segs = DD.State.segments || [];
+    for (var i = 0; i < segs.length; i++) if (segs[i].id === id) return segs[i].hp;
+    return 0;
+  }
+
   function updateInteract(dt) {
     var input = DD.Input;
     var held = input.isInteracting();
@@ -252,9 +502,16 @@
         if (target.kind === 'mount') {
           DD.Bus.emit('mount:select', { mountId: target.id });
         } else if (target.kind === 'segment') {
+          var cost = DD.House.getRepairCost ? DD.House.getRepairCost(target.id) : 0;
+          var before = segHp(target.id);
           DD.House.repairSegment(target.id);
-          DD.Bus.emit('toast', { text: '수리 완료', duration: 1.5 });
+          if (segHp(target.id) > before) {
+            DD.Bus.emit('toast', { text: '🔧 수리 완료' + (cost > 0 ? ' (-' + cost + '코인)' : ''), duration: 1500 });
+            if (DD.Audio && DD.Audio.play) { try { DD.Audio.play('purchase'); } catch (e) { } }
+          }
         }
+      } else {
+        DD.Bus.emit('toast', { text: 'E: 가까이에 고칠 벽·설치대가 없어요', duration: 1400 });
       }
     }
     interactHeld = held;
@@ -279,16 +536,22 @@
     if (DD.State.state === 'shop' || DD.State.state === 'house') {
       return;
     }
+    if (dead && DD.State.hp > 0) {
+      // 새 게임 등으로 체력이 채워졌는데 쓰러짐 표시가 남은 경우
+      dead = false;
+    }
     if (dead) {
       updateHurt(dt);
       return;
     }
 
+    unstick();
     updateMovement(dt);
     updateDash(dt);
     updateHeal(dt);
     updateInteract(dt);
     updateHurt(dt);
+    updateGuide(dt);
   }
 
   function init() {
@@ -307,11 +570,48 @@
     dashCd = 0;
     healAcc = 0;
     interactHeld = false;
-    lastInteract = null;
+    lastMove = { x: 0, y: 0 };
+    lastLook = { dx: 0, dy: 0 };
+    guideActive = false;
+    guideTimer = 0;
+    guideDone = false;
+    guideDoorOutside = null;
+    DD.State.guideTarget = null;
   }
 
-  function takeDamage(dmg) {
-    if (dead) {
+  // 공격한 좀비 방향 추정(가장 가까운 공격 중 좀비)
+  function attackerAngle(src) {
+    if (src && typeof src.x === 'number') {
+      return Math.atan2(src.y - DD.State.py, src.x - DD.State.px);
+    }
+    var zs = DD.State.zombies || [];
+    var best = null;
+    var bestD = 3.0;
+    for (var i = 0; i < zs.length; i++) {
+      var z = zs[i];
+      if (!z || z.state === 'dying') {
+        continue;
+      }
+      var d = dist(DD.State.px, DD.State.py, z.x, z.y);
+      if (z.state === 'attack') {
+        d -= 0.5;
+      }
+      if (d < bestD) {
+        bestD = d;
+        best = z;
+      }
+    }
+    if (!best) {
+      return null;
+    }
+    return Math.atan2(best.y - DD.State.py, best.x - DD.State.px);
+  }
+
+  function takeDamage(dmg, src) {
+    if (dead || DD.State.hp <= 0) {
+      return;
+    }
+    if (!(dmg > 0)) {
       return;
     }
     DD.State.hp -= dmg;
@@ -319,7 +619,14 @@
       DD.State.hp = 0;
     }
     hurtT = 0.5;
-    DD.Bus.emit('player:hurt', { damage: dmg, source: 'zombie' });
+    var ang = attackerAngle(src);
+    DD.Bus.emit('player:hurt', {
+      damage: dmg,
+      source: (src && src.kind) || 'zombie',
+      angle: ang,
+      x: DD.State.px,
+      y: DD.State.py
+    });
     if (DD.State.hp <= 0) {
       Player.die();
     }
@@ -344,13 +651,31 @@
     DD.Bus.emit('player:down', {});
   }
 
+  // 쓰러졌을 때만 부활(알림·소리). 쓰러지지 않았으면 체력만 채움.
   function revive() {
+    var wasDead = dead || DD.State.hp <= 0;
     dead = false;
     DD.State.hp = DD.State.maxHp;
-    DD.State.px = DD.Maps.stages[DD.State.expansion].playerStart[0] + 0.5;
-    DD.State.py = DD.Maps.stages[DD.State.expansion].playerStart[1] + 0.5;
-    DD.State.dir = DD.Maps.stages[DD.State.expansion].playerStart[2];
+    velX = 0;
+    velY = 0;
+    if (!wasDead) {
+      return false;
+    }
+    var stage = DD.Maps.stages[DD.State.expansion];
+    var start = stage.playerStart;
+    DD.State.px = start[0] + 0.5;
+    DD.State.py = start[1] + 0.5;
+    DD.State.dir = start[2];
+    unstick();
+    // 밤에 부활하면 집 안(안전)에서 가장 가까운 문을 바라보게
+    if (DD.State.phase === 'night') {
+      var door = findDoorOutside(DD.State.px, DD.State.py);
+      if (door) {
+        DD.State.dir = Math.atan2(door.doorY - DD.State.py, door.doorX - DD.State.px);
+      }
+    }
     DD.Bus.emit('player:revive', {});
+    return true;
   }
 
   Player.init = init;
@@ -359,6 +684,22 @@
   Player.heal = heal;
   Player.die = die;
   Player.revive = revive;
+  Player.isDead = function () {
+    return dead;
+  };
+  Player.moveFrac = function () {
+    return clamp(moveAmt, 0, 1);
+  };
+  Player.bobPhase = function () {
+    return bobPhase;
+  };
+  Player.isSprinting = function () {
+    return sprinting;
+  };
+  Player.isDashing = function () {
+    return wasDashing;
+  };
+  Player.findDoorOutside = findDoorOutside;
 
   DD.State.bob = 0;
   DD.State.hurtT = 0;
@@ -378,6 +719,10 @@
       hurtT = v;
     }
   });
+
+  DD.Bus.on('night:start', onNightStart);
+  DD.Bus.on('day:start', onDayStart);
+  DD.Bus.on('zombie:hit', onZombieHit);
 
   DD.Player = Player;
 })();

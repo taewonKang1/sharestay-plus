@@ -18,8 +18,30 @@
     return Math.round(n).toLocaleString('ko-KR');
   }
 
+  function dataOf(id) {
+    var D = DD().Data;
+    var tables = ['guns', 'ammo', 'mags', 'parts', 'turrets', 'traps', 'decor', 'expansions', 'reinforce', 'mounts'];
+    for (var i = 0; i < tables.length; i++) {
+      var t = D[tables[i]];
+      if (t && t[id]) return t[id];
+    }
+    return null;
+  }
+
+  // 해금 일차: 데이터의 unlockDay, 없으면 Data.unlocks 표에서 찾기
+  function unlockOf(id, d) {
+    if (d && typeof d.unlockDay === 'number') return d.unlockDay;
+    var U = DD().Data.unlocks || {};
+    for (var k in U) {
+      if (U.hasOwnProperty(k) && U[k] && U[k].indexOf(id) !== -1) return parseInt(k, 10) || 1;
+    }
+    return 1;
+  }
+
   function iconKey(id) {
     if (!id) return 'icon';
+    var d = dataOf(id);
+    if (d && d.icon) return d.icon;
     if (id.indexOf('g_') === 0) return 'weapon_' + id;
     if (id.indexOf('t_') === 0) return 'turret_' + id;
     return 'icon_' + id;
@@ -53,7 +75,7 @@
 
   function toast(text) {
     try {
-      DD().Bus.emit('toast', { text: text, duration: 2.2 });
+      DD().Bus.emit('toast', { text: text, duration: 2200 });
     } catch (e) {}
   }
 
@@ -127,9 +149,40 @@
     return a ? a.guns : null;
   }
 
+  // 어떤 총의 기본 탄(guns[].ammo)이면 일반 예비탄으로 취급 (예: a_rocket 은 splash 효과가 있어도 바나나 캐논의 기본 탄)
+  function isPrimaryAmmo(id) {
+    var G = DD().Data.guns || {};
+    for (var k in G) {
+      if (G.hasOwnProperty(k) && G[k].ammo === id) return true;
+    }
+    return false;
+  }
+
   function isSpecialAmmo(id) {
     var a = DD().Data.ammo && DD().Data.ammo[id];
-    return !!(a && a.effect);
+    return !!(a && a.effect) && !isPrimaryAmmo(id);
+  }
+
+  function gunNamesFor(ammoId) {
+    var a = DD().Data.ammo && DD().Data.ammo[ammoId];
+    if (!a || !a.guns || a.guns === 'all') return '';
+    var out = [];
+    for (var i = 0; i < a.guns.length; i++) {
+      var g = DD().Data.guns[a.guns[i]];
+      if (g) out.push(g.name);
+    }
+    return out.join('·');
+  }
+
+  function giveAmmo(id, n) {
+    var W = DD().Weapons;
+    if (W && typeof W.addAmmo === 'function') {
+      try { W.addAmmo(id, n); return; } catch (e) {}
+    }
+    addAmmo(id, n);
+    var S = DD().State;
+    var gd = DD().Data.guns[S.weapon];
+    if (gd && gd.ammo === id && S.weapon !== 'g_pistol') S.reserve = inv().ammo[id] || 0;
   }
 
   function isNormalAmmo(id) {
@@ -220,16 +273,31 @@
     if (!canAfford(price)) return { ok: false, reason: '코인이 부족해요' };
     spend(price);
     addGun(id);
-    if (g.guns.length === 1) S.weapon = id;
+    // 구매 시 기본 탄약 1팩 포함 (탄 없는 총을 사는 일이 없게)
+    var extra = '';
+    if (d && d.ammo && d.ammo !== 'a_pistol') {
+      var ad = DD().Data.ammo && DD().Data.ammo[d.ammo];
+      var pn = ad ? (ad.packSize || 10) : 10;
+      giveAmmo(d.ammo, pn);
+      extra = ' (탄 ' + pn + '발 포함)';
+    }
+    var W = DD().Weapons;
+    if (W && typeof W.equipNow === 'function') {
+      try { W.equipNow(id); } catch (e) { S.weapon = id; }
+    } else if (W && typeof W.switchTo === 'function') {
+      try { W.switchTo(id); } catch (e) { S.weapon = id; }
+    }
     emitInv();
     try { DD().Bus.emit('purchase', { id: id, type: 'gun', price: price }); } catch (e) {}
-    toast(d ? d.name + ' 구매! ' + fmt(price) + '코인' : '구매!');
-    return { ok: true };
+    var slot = g.guns.indexOf(id) + 1;
+    toast(d ? d.name + ' 구매!' + extra : '구매!');
+    return { ok: true, msg: (d ? d.name : id) + ' 구매! 지금 손에 들었어요' + (slot > 0 ? ' (' + slot + '번 키)' : '') + extra };
   }
 
   function buyAmmo(id) {
     var d = DD().Data.ammo && DD().Data.ammo[id];
-    if (!d) return { ok: false, reason: '이미 가졌어요' };
+    if (!d) return { ok: false, reason: '없는 상품이에요' };
+    if (id === 'a_pistol') return { ok: false, reason: '권총탄은 무제한이에요' };
     var price = d.price || 0;
     if (!canAfford(price)) return { ok: false, reason: '코인이 부족해요' };
     spend(price);
@@ -238,12 +306,12 @@
       addSpecial(id, n);
       autoLoadSpecial(id);
     } else {
-      addAmmo(id, n);
+      giveAmmo(id, n);
     }
     emitInv();
     try { DD().Bus.emit('purchase', { id: id, type: 'ammo', price: price }); } catch (e) {}
     toast(d.name + ' +' + n + '발');
-    return { ok: true };
+    return { ok: true, msg: d.name + ' +' + n + '발' };
   }
 
   function buyMag(id) {
@@ -276,16 +344,102 @@
     return { ok: true };
   }
 
-  function buyTurret(id) {
+  function stageMounts() {
+    var S = DD().State;
+    var st = DD().Maps && DD().Maps.stages && DD().Maps.stages[S.expansion || 0];
+    return (st && st.mounts) || [];
+  }
+
+  function mountTaken(mountId) {
+    var arr = DD().State.turrets || [];
+    for (var i = 0; i < arr.length; i++) if (arr[i].mountId === mountId) return true;
+    return false;
+  }
+
+  // 비어 있는 설치대 중 보너스가 가장 좋은 곳 (사거리+피해 우선)
+  // 밤에 서는 곳(앞문 밖 마당) — 첫 터렛은 여기서 보이는 설치대에 둔다(산 것이 눈에 보이게)
+  function frontSpot() {
+    var S = DD().State;
+    var st = DD().Maps && DD().Maps.stages && DD().Maps.stages[S.expansion || 0];
+    var ps = st && st.playerStart;
+    if (!ps) return null;
+    var P = DD().Player, o = null;
+    try { o = P && P.findDoorOutside ? P.findDoorOutside(ps[0] + 0.5, ps[1] + 0.5) : null; } catch (e) { o = null; }
+    return o ? { x: o.x, y: o.y } : { x: ps[0] + 0.5, y: ps[1] + 4 };
+  }
+
+  function bestEmptyMount() {
+    var ms = stageMounts();
+    var best = null, bestScore = -1e9;
+    var first = (DD().State.turrets || []).length === 0;
+    var fs = first ? frontSpot() : null;
+    for (var i = 0; i < ms.length; i++) {
+      if (mountTaken(ms[i].id)) continue;
+      var md = DD().Data.mounts && DD().Data.mounts[ms[i].type];
+      var b = (md && md.bonus) || {};
+      var sc = (b.range || 0) + (b.dmgMul || 0) * 10 + (b.rofMul || 0) * 8 + (b.rotMul || 0) * 2;
+      if (fs) sc -= Math.sqrt((ms[i].x + 0.5 - fs.x) * (ms[i].x + 0.5 - fs.x) + (ms[i].y + 0.5 - fs.y) * (ms[i].y + 0.5 - fs.y)) * 10;
+      if (sc > bestScore) { bestScore = sc; best = ms[i]; }
+    }
+    return best;
+  }
+
+  function emptyMountCount() {
+    var ms = stageMounts(), n = 0;
+    for (var i = 0; i < ms.length; i++) if (!mountTaken(ms[i].id)) n++;
+    return n;
+  }
+
+  // 집(금고) 기준 방향 이름: '동쪽 ', '북서쪽 '
+  function mountDir(m) {
+    var S = DD().State;
+    var st = DD().Maps && DD().Maps.stages && DD().Maps.stages[S.expansion || 0];
+    var h = (st && st.heart) || [15, 15];
+    var dx = m.x - h[0], dy = m.y - h[1], ns = '', ew = '';
+    if (dy <= -2) ns = '북'; else if (dy >= 2) ns = '남';
+    if (dx <= -2) ew = '서'; else if (dx >= 2) ew = '동';
+    return (ns || ew) ? ns + ew + '쪽 ' : '';
+  }
+
+  function mountName(m) {
+    var md = m && DD().Data.mounts && DD().Data.mounts[m.type];
+    return md ? md.name : (m ? m.id : '');
+  }
+
+  // 터렛을 사서 설치대에 바로 설치 (mountId 없으면 가장 좋은 빈 설치대)
+  function placeTurret(id, mountId) {
+    var S = DD().State;
+    if (S.phase === 'night') return { ok: false, reason: '밤에는 설치할 수 없어요' };
     var d = DD().Data.turrets && DD().Data.turrets[id];
-    var price = d ? d.price : 0;
+    if (!d) return { ok: false, reason: '없는 터렛이에요' };
+    if ((d.unlockDay || 1) > S.day) return { ok: false, reason: (d.unlockDay || 1) + '일차에 열려요' };
+    var m = null;
+    if (mountId) {
+      var ms = stageMounts();
+      for (var i = 0; i < ms.length; i++) if (ms[i].id === mountId) m = ms[i];
+      if (!m) return { ok: false, reason: '설치대를 찾을 수 없어요' };
+      if (mountTaken(mountId)) return { ok: false, reason: '이미 터렛이 있어요' };
+    } else {
+      m = bestEmptyMount();
+      if (!m) return { ok: false, reason: '빈 설치대가 없어요 (증축하면 늘어나요)' };
+    }
+    var price = d.price || 0;
     if (!canAfford(price)) return { ok: false, reason: '코인이 부족해요' };
+    var T = DD().Turrets;
+    var placed = false;
+    try { placed = !!(T && T.place(id, m.id)); } catch (e) { placed = false; }
+    if (!placed) return { ok: false, reason: '설치하지 못했어요' };
     spend(price);
     addTurretOwned(id);
     emitInv();
     try { DD().Bus.emit('purchase', { id: id, type: 'turret', price: price }); } catch (e) {}
-    toast(d ? d.name + ' 구매! 설치대에서 배치하세요' : '구매!');
-    return { ok: true };
+    var msg = d.name + ' → ' + mountDir(m) + mountName(m) + '에 설치!';
+    toast(msg);
+    return { ok: true, msg: msg, mountId: m.id };
+  }
+
+  function buyTurret(id) {
+    return placeTurret(id, null);
   }
 
   function buyHouse(id) {
@@ -294,11 +448,14 @@
     if (id.indexOf('x') === 0) {
       var st = parseInt(id.slice(1), 10);
       if (S.expansion >= st) return { ok: false, reason: '이미 가졌어요' };
+      if (st !== S.expansion + 1) return { ok: false, reason: '이전 단계 증축 먼저' };
       var ex = D.expansions && D.expansions[id];
       var price = ex ? ex.price : 0;
+      if (ex && unlockOf(id, ex) > S.day) return { ok: false, reason: unlockOf(id, ex) + '일차에 열려요' };
       if (!canAfford(price)) return { ok: false, reason: '코인이 부족해요' };
-      spend(price);
+      // House.expand 가 코인을 직접 차감한다 (여기서 또 빼면 이중 차감)
       try { DD().House.expand(st); } catch (e) {}
+      if (S.expansion < st) return { ok: false, reason: '증축하지 못했어요' };
       emitInv();
       try { DD().Bus.emit('purchase', { id: id, type: 'house', price: price }); } catch (e) {}
       toast(ex ? ex.name + ' 증축! ' + fmt(price) + '코인' : '증축!');
@@ -309,11 +466,13 @@
       var cur = order.indexOf(S.reinforce);
       var next = order.indexOf(id);
       if (next <= cur) return { ok: false, reason: '이미 가졌어요' };
+      if (next !== cur + 1) return { ok: false, reason: '이전 단계 강화 먼저' };
       var rf = D.reinforce && D.reinforce[id];
       var price2 = rf ? rf.price : 0;
       if (!canAfford(price2)) return { ok: false, reason: '코인이 부족해요' };
-      spend(price2);
+      // House.reinforce 가 코인을 직접 차감한다
       try { DD().House.reinforce(id); } catch (e) {}
+      if (S.reinforce !== id) return { ok: false, reason: '강화하지 못했어요' };
       emitInv();
       try { DD().Bus.emit('purchase', { id: id, type: 'house', price: price2 }); } catch (e) {}
       toast(rf ? rf.name + ' 강화! ' + fmt(price2) + '코인' : '강화!');
@@ -346,6 +505,7 @@
   function buyTrap(id) {
     var d = DD().Data.traps && DD().Data.traps[id];
     var price = d ? d.price : 0;
+    if ((DD().State.traps || []).length >= 6) return { ok: false, reason: '함정은 6개까지예요' };
     if (!canAfford(price)) return { ok: false, reason: '코인이 부족해요' };
     spend(price);
     placeTrap(id);
@@ -370,6 +530,8 @@
   function buy(id) {
     var S = DD().State;
     if (S.phase === 'night') return { ok: false, reason: '밤에는 상점이 닫혀요' };
+    var dd = dataOf(id);
+    if (dd && unlockOf(id, dd) > (S.day || 1)) return { ok: false, reason: unlockOf(id, dd) + '일차에 열려요' };
     if (id.indexOf('g_') === 0) return buyGun(id);
     if (id.indexOf('a_') === 0) return buyAmmo(id);
     if (id.indexOf('m_') === 0) return buyMag(id);
@@ -381,13 +543,16 @@
     return { ok: false, reason: '이미 가졌어요' };
   }
 
-  function makeItem(id, tab, price, locked, owned, canBuy, reason, name, desc, unlockDay) {
+  var KIND_KO = { pistol: '권총', smg: '기관단총', shotgun: '샷건', assault: '돌격소총', sniper: '저격총', rocket: '바나나 캐논' };
+  var SLOT_KO = { optic: '조준', grip: '손잡이', stock: '개머리판', muzzle: '총구', mech: '장전' };
+
+  function makeItem(id, tab, price, locked, owned, canBuy, reason, name, desc, unlockDay, icon) {
     return {
       id: id,
       tab: tab,
       name: name,
       desc: desc,
-      icon: iconKey(id),
+      icon: icon || iconKey(id),
       price: price,
       locked: locked,
       owned: owned,
@@ -407,11 +572,11 @@
       var id = ids[i];
       var d = D.guns[id];
       var price = d.price || 0;
-      var unlockDay = d.unlockDay || 1;
+      var unlockDay = unlockOf(id, d);
       var locked = unlockDay > S.day;
       var owned = g.guns.indexOf(id) !== -1;
       var canBuy = !locked && !owned && canAfford(price);
-      var reason = locked ? '아직 잠겨 있어요' : (owned ? '이미 가졌어요' : (canAfford(price) ? '' : '코인이 부족해요'));
+      var reason = locked ? unlockDay + '일차에 열려요' : (owned ? '이미 가졌어요' : (canAfford(price) ? '' : '코인이 부족해요'));
       out.push(makeItem(id, 'guns', price, locked, owned, canBuy, reason, d.name,
         '피해 ' + d.dmg + ' · 연사 ' + d.rof + ' · 탄창 ' + d.mag, unlockDay));
     }
@@ -428,21 +593,36 @@
       var id = ids[i];
       var d = D.ammo[id];
       var price = d.price || 0;
-      var unlockDay = d.unlockDay || 1;
-      var locked = unlockDay > S.day;
+      var unlockDay = unlockOf(id, d);
+      var guns = d.guns;
+      var usedByOwned = false;
+      if (guns === 'all') {
+        usedByOwned = (g.guns || []).length > 0;
+      } else if (guns && guns.length) {
+        for (var k = 0; k < guns.length; k++) {
+          if ((g.guns || []).indexOf(guns[k]) !== -1) { usedByOwned = true; break; }
+        }
+      }
+      if (id === 'a_pistol') continue;
+      var locked = guns === 'all' ? unlockDay > S.day : !usedByOwned;
       var owned = false;
       if (isSpecialAmmo(id)) owned = (g.special[id] || 0) > 0;
       else owned = (g.ammo[id] || 0) > 0;
       var canBuy = !locked && canAfford(price);
-      var reason = locked ? '아직 잠겨 있어요' : (canAfford(price) ? '' : '코인이 부족해요');
+      var reason = locked ? (guns === 'all' ? unlockDay + '일차에 열려요' : '필요: ' + gunNamesFor(id)) : (canAfford(price) ? '' : '코인이 부족해요');
+      var have = isSpecialAmmo(id) ? (g.special[id] || 0) : (g.ammo[id] || 0);
       var desc = '10발 ' + fmt(price) + '코인';
+      if (d.packSize && d.packSize !== 10) desc = d.packSize + '발 ' + fmt(price) + '코인';
       if (d.effect) {
         if (d.effect.slow) desc += ' · 느려짐';
         else if (d.effect.freeze) desc += ' · 정지';
         else if (d.effect.pierce) desc += ' · 관통';
         else if (d.effect.splash) desc += ' · 폭발';
       }
-      out.push(makeItem(id, 'ammo', price, locked, owned, canBuy, reason, d.name, desc, unlockDay));
+      if (have > 0 && have !== Infinity) desc += ' · 보유 ' + fmt(have) + '발';
+      var it = makeItem(id, 'ammo', price, locked, false, canBuy, reason, d.name, desc, unlockDay);
+      it.consumable = true;
+      out.push(it);
     }
     return out;
   }
@@ -457,26 +637,27 @@
       var id = mids[i];
       var d = D.mags[id];
       var price = d.price || 0;
-      var unlockDay = d.unlockDay || 1;
+      var unlockDay = unlockOf(id, d);
       var locked = unlockDay > S.day;
       var owned = g.magsOwned.indexOf(id) !== -1;
       var canBuy = !locked && !owned && canAfford(price);
-      var reason = locked ? '아직 잠겨 있어요' : (owned ? '이미 가졌어요' : (canAfford(price) ? '' : '코인이 부족해요'));
+      var reason = locked ? unlockDay + '일차에 열려요' : (owned ? '이미 가졌어요' : (canAfford(price) ? '' : '코인이 부족해요'));
+      var fam = (d.families || []).map(function (f) { return KIND_KO[f] || f; }).join('·');
       out.push(makeItem(id, 'gear', price, locked, owned, canBuy, reason, d.name,
-        '탄창 +용량 · 자동 장착', unlockDay));
+        (fam ? fam + ' ' : '') + '탄창 ' + (d.capMul ? d.capMul + '배' : '확장') + ' · 자동 장착', unlockDay));
     }
     var pids = Object.keys(D.parts || {});
     for (var j = 0; j < pids.length; j++) {
       var pid = pids[j];
       var pd = D.parts[pid];
       var pprice = pd.price || 0;
-      var punlock = pd.unlockDay || 1;
+      var punlock = unlockOf(pid, pd);
       var plocked = punlock > S.day;
       var powned = g.partsOwned.indexOf(pid) !== -1;
       var pcan = !plocked && !powned && canAfford(pprice);
-      var preason = plocked ? '아직 잠겨 있어요' : (powned ? '이미 가졌어요' : (canAfford(pprice) ? '' : '코인이 부족해요'));
+      var preason = plocked ? punlock + '일차에 열려요' : (powned ? '이미 가졌어요' : (canAfford(pprice) ? '' : '코인이 부족해요'));
       out.push(makeItem(pid, 'gear', pprice, plocked, powned, pcan, preason, pd.name,
-        '슬롯 ' + pd.slot + ' · 자동 장착', punlock));
+        (pd.desc ? pd.desc.split(',').slice(0, 2).join(',').replace(/^[^.]*\.\s*/, '') : (SLOT_KO[pd.slot] || pd.slot) + ' 파츠') + ' · 자동 장착', punlock));
     }
     return out;
   }
@@ -490,13 +671,17 @@
       var id = ids[i];
       var d = D.turrets[id];
       var price = d.price || 0;
-      var unlockDay = d.unlockDay || 1;
+      var unlockDay = unlockOf(id, d);
       var locked = unlockDay > S.day;
       var owned = false;
       var canBuy = !locked && canAfford(price);
-      var reason = locked ? '아직 잠겨 있어요' : (canAfford(price) ? '' : '코인이 부족해요');
-      out.push(makeItem(id, 'turrets', price, locked, owned, canBuy, reason, d.name,
-        '사거리 ' + d.range + ' · 피해 ' + d.dmg + ' · 자동 배치', unlockDay));
+      var reason = locked ? unlockDay + '일차에 열려요' : (canAfford(price) ? '' : '코인이 부족해요');
+      var free = emptyMountCount();
+      if (!locked && free <= 0) { canBuy = false; reason = '빈 설치대 없음 (증축하면 늘어나요)'; }
+      var it2 = makeItem(id, 'turrets', price, locked, owned, canBuy, reason, d.name,
+        '사거리 ' + d.range + ' · 피해 ' + d.dmg + ' · 사면 빈 설치대에 자동 설치', unlockDay);
+      it2.consumable = true;
+      out.push(it2);
     }
     return out;
   }
@@ -511,13 +696,16 @@
       var id = xids[i];
       var d = D.expansions[id];
       var price = d.price || 0;
-      var unlockDay = d.unlockDay || 1;
+      var unlockDay = unlockOf(id, d);
       var locked = unlockDay > S.day;
-      var owned = S.expansion >= parseInt(id.slice(1), 10);
+      var stg = parseInt(id.slice(1), 10);
+      var owned = S.expansion >= stg;
+      if (!owned && !locked && stg > S.expansion + 1) locked = true;
       var canBuy = !locked && !owned && canAfford(price);
-      var reason = locked ? '아직 잠겨 있어요' : (owned ? '이미 가졌어요' : (canAfford(price) ? '' : '코인이 부족해요'));
+      var reason = locked ? (unlockDay > S.day ? unlockDay + '일차에 열려요' : '이전 단계 증축 먼저') : (owned ? '이미 가졌어요' : (canAfford(price) ? '' : '코인이 부족해요'));
+      var icon = d.icon || 'icon_expand';
       out.push(makeItem(id, 'house', price, locked, owned, canBuy, reason, d.name,
-        '슬롯 ' + d.slots + ' · 구간 ' + d.segments + ' · 심장 ' + d.heartHp, unlockDay));
+        '터렛 설치대 ' + d.slots + '곳 · 금고 체력 ' + d.heartHp, unlockDay, icon));
     }
 
     var rids = Object.keys(D.reinforce || {});
@@ -525,53 +713,30 @@
       var rid = rids[j];
       var rd = D.reinforce[rid];
       var rprice = rd.price || 0;
-      var runlock = rd.unlockDay || 1;
+      var runlock = unlockOf(rid, rd);
       var rlocked = runlock > S.day;
-      var rowned = S.reinforce === rid;
+      var rorder = ['r_wood', 'r_brick', 'r_steel', 'r_titanium'];
+      var rowned = rorder.indexOf(rid) <= rorder.indexOf(S.reinforce);
+      if (!rowned && !rlocked && rorder.indexOf(rid) > rorder.indexOf(S.reinforce) + 1) rlocked = true;
       var rcan = !rlocked && !rowned && canAfford(rprice);
-      var rreason = rlocked ? '아직 잠겨 있어요' : (rowned ? '이미 가졌어요' : (canAfford(rprice) ? '' : '코인이 부족해요'));
+      var rreason = rlocked ? (runlock > S.day ? runlock + '일차에 열려요' : '이전 단계 강화 먼저') : (rowned ? '이미 가졌어요' : (canAfford(rprice) ? '' : '코인이 부족해요'));
       out.push(makeItem(rid, 'house', rprice, rlocked, rowned, rcan, rreason, rd.name,
-        '벽 ' + rd.wallHp + ' · 문 ' + rd.doorHp + ' · 창 ' + rd.windowHp, runlock));
+        '내구도: 벽 ' + rd.wallHp + ' · 문 ' + rd.doorHp + ' · 창 ' + rd.windowHp, runlock));
     }
-
-    var repairOwned = false;
-    try {
-      var segs = S.segments || [];
-      for (var k = 0; k < segs.length; k++) {
-        if (DD().House.getRepairCost(segs[k].id) > 0) { repairOwned = false; break; }
-      }
-      if (segs.length === 0) repairOwned = true;
-    } catch (e) {}
-    var repairCan = !repairOwned && true;
-    var repairReason = repairOwned ? '이미 가졌어요' : '';
-    out.push(makeItem('repair', 'house', 0, false, repairOwned, repairCan, repairReason, '집 수리',
-      '모든 외벽 구간을 최대 내구도로 회복', 1));
 
     var tids = Object.keys(D.traps || {});
     for (var m = 0; m < tids.length; m++) {
       var tid = tids[m];
       var td = D.traps[tid];
       var tprice = td.price || 0;
-      var tunlock = td.unlockDay || 1;
+      var tunlock = unlockOf(tid, td);
       var tlocked = tunlock > S.day;
       var tcan = !tlocked && canAfford(tprice);
-      var treason = tlocked ? '아직 잠겨 있어요' : (canAfford(tprice) ? '' : '코인이 부족해요');
-      out.push(makeItem(tid, 'house', tprice, tlocked, false, tcan, treason, td.name,
-        '플레이어 앞 칸에 자동 설치', tunlock));
-    }
-
-    var mids = Object.keys(D.mounts || {});
-    for (var n = 0; n < mids.length; n++) {
-      var mid = mids[n];
-      var md = D.mounts[mid];
-      var mprice = md.price || 0;
-      var munlock = md.unlockDay || 1;
-      var mlocked = munlock > S.day;
-      var mowned = false;
-      var mcan = !mlocked && canAfford(mprice);
-      var mreason = mlocked ? '아직 잠겨 있어요' : (canAfford(mprice) ? '' : '코인이 부족해요');
-      out.push(makeItem(mid, 'house', mprice, mlocked, mowned, mcan, mreason, md.name,
-        '터렛 설치대 · 슬롯 ' + md.slots, munlock));
+      var treason = tlocked ? tunlock + '일차에 열려요' : (canAfford(tprice) ? '' : '코인이 부족해요');
+      var it3 = makeItem(tid, 'house', tprice, tlocked, false, tcan, treason, td.name,
+        (td.desc ? td.desc.split(',')[0] + ' · ' : '') + '내 앞 칸에 설치', tunlock);
+      it3.consumable = true;
+      out.push(it3);
     }
 
     return out;
@@ -586,11 +751,11 @@
       var id = ids[i];
       var d = D.decor[id];
       var price = d.price || 0;
-      var unlockDay = d.unlockDay || 1;
+      var unlockDay = unlockOf(id, d);
       var locked = unlockDay > S.day;
       var owned = hasDecor(id);
       var canBuy = !locked && !owned && canAfford(price);
-      var reason = locked ? '아직 잠겨 있어요' : (owned ? '이미 가졌어요' : (canAfford(price) ? '' : '코인이 부족해요'));
+      var reason = locked ? unlockDay + '일차에 열려요' : (owned ? '이미 가졌어요' : (canAfford(price) ? '' : '코인이 부족해요'));
       var desc = '장식';
       if (d.bonus) {
         if (d.bonus.vision) desc = '밤 시야 +20%';
@@ -743,6 +908,11 @@
     spend: spend,
     add: add,
     getShopItems: getShopItems,
+    placeTurret: placeTurret,
+    bestEmptyMount: bestEmptyMount,
+    emptyMountCount: emptyMountCount,
+    mountName: mountName,
+    dataOf: dataOf,
     buy: buy,
     getInventory: getInventory,
     equipWeapon: equipWeapon,

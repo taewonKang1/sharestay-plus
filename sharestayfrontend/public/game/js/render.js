@@ -1,1153 +1,2023 @@
 (function () {
     'use strict';
 
+    // ============================================================
+    // Zombie House — render.js (레이캐스터 + 픽셀 버퍼 스프라이트)
+    // 모든 3D 장면(바닥·천장·하늘·벽·울타리/창문·좀비·터렛·입자)을
+    // 하나의 픽셀 버퍼에 그린다. 픽셀마다 깊이(zpix)를 써서
+    //  - 좀비가 벽/울타리 살 뒤에 있으면 그 부분만 가려지고
+    //  - 땅에서 솟아오를 때 땅 아래 부분은 자연스럽게 잘린다.
+    // 밤 어둡기·안개·등불·총구 불빛은 픽셀 단위 조명으로 처리 → 사각형 덮개 없음.
+    // ============================================================
+
     var DD = window.DD = window.DD || {};
     var S = DD.State;
-    var W = 480;
-    var H = 270;
-    var TEX = 64;
-    var MAXD = 24;
-    var FOG_START = 6;
-    var FOG_END = 12;
-    var FOGA = 0.9;
-    var NIGHT = [0.35, 0.42, 0.75];
-    var DAY = [1.0, 1.0, 1.0];
-    var FOV = 0.66;
-    var PLANE = Math.tan(FOV / 2);
-    var SKY_W = 512;
-    var SKY_H = 128;
 
-    var cv, ctx, imgData, buf, buf32;
-    var zbuf = new Float32Array(W);
-    var texCache = {};
-    var texDataCache = {};
-    var skyData = null;
-    var phaseT = 0;
-    var lastPhase = '';
-    var weaponAnim = { recoil: 0, bob: 0, switchT: 0, fireT: 0 };
-    var hurtT = 0;
+    var H = 360, W = 640;
+    var FOCAL = H;                 // 세로 1칸(벽 높이 1) = 화면 높이 H (거리 1에서)
+    var PLANE = W / (2 * FOCAL);   // 가로/세로 픽셀 비율이 같도록
+    var POSZ = 0.5;                // 눈높이
+    var MAXD = 40;
+    var MAXL = 4;                  // 한 열에서 겹쳐 그릴 반투명 층(울타리·창문) 최대 수
+    var GW = 32, GH = 32;
+    var SKY_W = 4096, SKY_H = 320;
+    var LUTN = 41 * 16;            // 거리 0..40 을 1/16 단위
+    var TAU = Math.PI * 2;
+
+    var cv = null, ctx = null, imgData = null, buf8 = null, buf32 = null;
+    var zpix = null;               // 픽셀 깊이
+    var wTop = null, wBot = null;  // 열마다 불투명 벽이 차지한 행 범위
+    var zcol = null;               // 열마다 불투명 벽까지 거리
+    var colU = null;               // 열마다 하늘 파노라마 오프셋
+    var skyRow = null;             // 행마다 하늘 텍스처 행
+    var layD, layU, layK, laySide, layCell, layIn, layN; // 열별 반투명 층
+
+    // 격자 (매 프레임 다시 만듦 — 32x32)
+    var K_OUT = 0, K_ROAD = 1, K_SPAWN = 2, K_GRASS = 3, K_FLOOR = 4, K_HEART = 5, K_RUBBLE = 6;
+    var K_WALL = 10, K_DOOR = 11, K_WIN = 12, K_FENCE = 13, K_TREE = 14, K_IWALL = 15;
+    var G = new Uint8Array(GW * GH);
+    var GSEG = new Int16Array(GW * GH);
+    var INDOOR = new Uint8Array(32);   // 실내 판정 (천장 + 따뜻한 조명)
+    INDOOR[K_FLOOR] = 1; INDOOR[K_HEART] = 1;
+    var CEIL = new Uint8Array(32);
+    CEIL[K_FLOOR] = 1; CEIL[K_HEART] = 1; CEIL[K_WALL] = 1; CEIL[K_DOOR] = 1; CEIL[K_WIN] = 1; CEIL[K_IWALL] = 1;
+
+    // 조명 LUT (거리별 곱셈 계수와 안개 더하기) — 실외/실내
+    var LO = new Float32Array(LUTN * 6), LI = new Float32Array(LUTN * 6);
+    var nightT = 0;                // 0 낮 .. 1 밤 (전환 2초)
+    var lamps = [];                // {x,y}
+    var muzzleT = 0;
+
+    // 상태/애니메이션
+    var phaseT = 10, lastPhase = '';
+    var weaponAnim = { recoil: 0, bob: 0, switchT: 0, fireT: 0, moveAmt: 0 };
+    var lastPX = 0, lastPY = 0;
     var downT = 0;
     var segFlash = {};
     var heartFlash = 0;
-    var lampOn = false;
-    var lampX = 0;
-    var lampY = 0;
-    var lampR = 4;
-    var sprList = [];
-    var heartPos = null;
     var turretFlash = {};
+    var damageIndicators = [];
+    var parts = [];                // 렌더 전용 입자
+    var decals = [];               // 바닥 자국(좀비 잔해, 흙 더미)
+    var facing = {};               // 좀비 id → {x,y,flip}
+    var hpBars = [];
+    var tintCache = {};
+    var time = 0;
+    var menuCam = 0;
+    var shakeT = 0;
 
-    function clamp(v, a, b) {
-        return v < a ? a : (v > b ? b : v);
+    var texCache = {};             // key → {lv:[{w,h,d}], src}
+    var sprCache = {};             // key → sprite info
+    var procCache = {};
+    var skyNight = null, skyDay = null;
+    var warmQueue = null;
+
+    function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function normAng(a) { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; }
+
+    // ------------------------------------------------------------------
+    // 픽셀 자료 만들기
+    // ------------------------------------------------------------------
+    function canvasOf(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+    function pixelsOfCanvas(c) {
+        var g = c.getContext('2d');
+        var data;
+        try { data = g.getImageData(0, 0, c.width, c.height).data; }
+        catch (e) { data = new Uint8ClampedArray(c.width * c.height * 4); }
+        return new Uint32Array(data.buffer.slice(0));
     }
 
-    function lerp(a, b, t) {
-        return a + (b - a) * t;
+    function imageToCanvas(img, w, h) {
+        var c = canvasOf(w, h);
+        var g = c.getContext('2d');
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
+        try { g.drawImage(img, 0, 0, w, h); } catch (e) { }
+        return c;
     }
 
-    function getTex(key) {
+    // 알파 가중 평균으로 절반 크기 (투명 가장자리의 검은 테 방지)
+    function mipDown(L) {
+        var w2 = Math.max(1, L.w >> 1), h2 = Math.max(1, L.h >> 1);
+        var d = L.d, o = new Uint32Array(w2 * h2), w = L.w;
+        for (var y = 0; y < h2; y++) {
+            for (var x = 0; x < w2; x++) {
+                var i0 = (y * 2) * w + x * 2, i1 = i0 + 1, i2 = i0 + w, i3 = i2 + 1;
+                var sa = 0, sr = 0, sg = 0, sb = 0, c, a;
+                c = d[i0]; a = c >>> 24; sa += a; sr += (c & 255) * a; sg += ((c >>> 8) & 255) * a; sb += ((c >>> 16) & 255) * a;
+                c = d[i1]; a = c >>> 24; sa += a; sr += (c & 255) * a; sg += ((c >>> 8) & 255) * a; sb += ((c >>> 16) & 255) * a;
+                c = d[i2]; a = c >>> 24; sa += a; sr += (c & 255) * a; sg += ((c >>> 8) & 255) * a; sb += ((c >>> 16) & 255) * a;
+                c = d[i3]; a = c >>> 24; sa += a; sr += (c & 255) * a; sg += ((c >>> 8) & 255) * a; sb += ((c >>> 16) & 255) * a;
+                if (sa === 0) { o[y * w2 + x] = 0; continue; }
+                o[y * w2 + x] = (((sa >> 2) << 24) | (((sb / sa) | 0) << 16) | (((sg / sa) | 0) << 8) | ((sr / sa) | 0)) >>> 0;
+            }
+        }
+        return { w: w2, h: h2, d: o };
+    }
+
+    function buildMips(d, w, h, minSize) {
+        var lv = [{ w: w, h: h, d: d }];
+        minSize = minSize || 8;
+        while (lv[lv.length - 1].w > minSize && lv[lv.length - 1].h > minSize) lv.push(mipDown(lv[lv.length - 1]));
+        return lv;
+    }
+
+    function isRealImage(img) {
+        return !!(img && typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement && img.naturalWidth > 0);
+    }
+
+    // 벽/바닥 텍스처: 2의 거듭제곱 정사각형으로 맞춤
+    function getTex(key, size, mod) {
+        var img = DD.Assets && DD.Assets.get ? DD.Assets.get(key) : null;
         var c = texCache[key];
+        if (c && (c.src === img || !isRealImage(img))) return c;
+        size = size || 256;
+        var cnv = imageToCanvas(img, size, size);
+        if (mod) mod(cnv.getContext('2d'), size, size);
+        var d = pixelsOfCanvas(cnv);
+        // 벽/바닥은 불투명
+        for (var i = 0; i < d.length; i++) d[i] = (d[i] | 0xff000000) >>> 0;
+        c = { lv: buildMips(d, size, size, 4), src: img };
+        texCache[key] = c;
+        return c;
+    }
+
+    function procTex(name, w, h, draw, opaque) {
+        var c = procCache[name];
         if (c) return c;
-        var img = DD.Assets.get(key);
-        var tc = document.createElement('canvas');
-        tc.width = TEX;
-        tc.height = TEX;
-        var tctx = tc.getContext('2d');
-        tctx.imageSmoothingEnabled = false;
-        if (img) {
-            tctx.drawImage(img, 0, 0, TEX, TEX);
-        } else {
-            drawFallback(tctx, key);
+        var cnv = canvasOf(w, h);
+        var g = cnv.getContext('2d');
+        draw(g, w, h);
+        var d = pixelsOfCanvas(cnv);
+        if (opaque) for (var i = 0; i < d.length; i++) d[i] = (d[i] | 0xff000000) >>> 0;
+        c = { lv: buildMips(d, w, h, 4), canvas: cnv };
+        procCache[name] = c;
+        return c;
+    }
+
+    // 스프라이트: 불투명 영역 상자(bbox) + 가장자리(rim) 마스크
+    function makeSpriteInfo(d, w, h, src) {
+        var x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (var y = 0; y < h; y++) {
+            var row = y * w;
+            for (var x = 0; x < w; x++) {
+                if ((d[row + x] >>> 24) > 40) {
+                    if (x < x0) x0 = x; if (x > x1) x1 = x;
+                    if (y < y0) y0 = y; if (y > y1) y1 = y;
+                }
+            }
         }
-        texCache[key] = tc;
-        return tc;
+        if (x1 < 0) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; }
+        var lv = buildMips(d, w, h, 8);
+        var rims = [];
+        for (var l = 0; l < lv.length; l++) {
+            var L = lv[l], m = new Uint8Array(L.w * L.h), ld = L.d, lw = L.w, lh = L.h;
+            for (var yy = 0; yy < lh; yy++) {
+                for (var xx = 0; xx < lw; xx++) {
+                    var i = yy * lw + xx;
+                    if ((ld[i] >>> 24) < 128) continue;
+                    var edge = (xx === 0 || yy === 0 || xx === lw - 1 || yy === lh - 1) ||
+                        (ld[i - 1] >>> 24) < 128 || (ld[i + 1] >>> 24) < 128 ||
+                        (ld[i - lw] >>> 24) < 128 || (ld[i + lw] >>> 24) < 128;
+                    if (edge) m[i] = 1;
+                }
+            }
+            rims.push(m);
+        }
+        return { lv: lv, rim: rims, w: w, h: h, bx0: x0, by0: y0, bx1: x1 + 1, by1: y1 + 1, src: src };
     }
 
-    function getTexData(key) {
-        var d = texDataCache[key];
-        if (d) return d;
-        var tc = getTex(key);
-        var tctx = tc.getContext('2d');
-        var data = tctx.getImageData(0, 0, TEX, TEX).data;
-        texDataCache[key] = data;
-        return data;
+    function getSpr(key) {
+        var img = DD.Assets && DD.Assets.get ? DD.Assets.get(key) : null;
+        var c = sprCache[key];
+        if (c && (c.src === img || !isRealImage(img))) return c;
+        var w = (img && (img.naturalWidth || img.width)) || 64, h = (img && (img.naturalHeight || img.height)) || 64;
+        var cnv = imageToCanvas(img, w, h);
+        c = makeSpriteInfo(pixelsOfCanvas(cnv), w, h, img);
+        sprCache[key] = c;
+        return c;
     }
 
-    function drawFallback(ctx2, key) {
-        var w = TEX, h = TEX;
-        var colors = {
-            tex_wood: '#8B5A2B', tex_brick: '#B22222', tex_steel: '#708090',
-            tex_titanium: '#C0C0C0', tex_door: '#654321', tex_window: '#87CEEB',
-            tex_barricade: '#8B4513', tex_grass: '#228B22', tex_road: '#555555',
-            tex_fence: '#8B4513', tex_floor: '#D2B48C', tex_ceiling: '#F5F5DC',
-            tex_tree: '#228B22', sky: '#87CEEB', coin: '#FFD700',
-            projectile_slime: '#32CD32', projectile_grenade: '#FF4500',
-            icon: '#32CD32', icon_heart: '#FF0000'
-        };
-        var col = colors[key] || '#888888';
-        ctx2.fillStyle = col;
-        ctx2.fillRect(0, 0, w, h);
-        if (key === 'tex_wood') {
-            ctx2.strokeStyle = '#6B4226';
+    function procSpr(name, w, h, draw) {
+        var c = sprCache['#' + name];
+        if (c) return c;
+        var cnv = canvasOf(w, h);
+        draw(cnv.getContext('2d'), w, h);
+        c = makeSpriteInfo(pixelsOfCanvas(cnv), w, h, null);
+        sprCache['#' + name] = c;
+        return c;
+    }
+
+    // ------------------------------------------------------------------
+    // 절차 텍스처 (울타리, 창문, 지붕 띠, 바리케이드, 금, 천장, 잔해)
+    // ------------------------------------------------------------------
+    function texFence() {
+        return procTex('fence', 128, 128, function (g, w, h) {
+            g.clearRect(0, 0, w, h);
+            // 가로대 2개
+            function rail(y) {
+                g.fillStyle = '#2b2f36'; g.fillRect(0, y - 1, w, 10);
+                g.fillStyle = '#e9edf2'; g.fillRect(0, y, w, 8);
+                g.fillStyle = '#c4cbd6'; g.fillRect(0, y + 6, w, 2);
+            }
+            rail(74); rail(106);
+            // 말뚝 4개 (끝이 뾰족)
             for (var i = 0; i < 4; i++) {
-                ctx2.beginPath();
-                ctx2.moveTo(0, i * 16 + 8);
-                ctx2.lineTo(w, i * 16 + 8);
-                ctx2.stroke();
+                var x = i * 32 + 6, pw = 20, top = 46;
+                g.fillStyle = '#2b2f36';
+                g.beginPath(); g.moveTo(x - 1, h); g.lineTo(x - 1, top + 9); g.lineTo(x + pw / 2, top - 2); g.lineTo(x + pw + 1, top + 9); g.lineTo(x + pw + 1, h); g.closePath(); g.fill();
+                var gr = g.createLinearGradient(x, 0, x + pw, 0);
+                gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.7, '#e8ecf1'); gr.addColorStop(1, '#b9c2cf');
+                g.fillStyle = gr;
+                g.beginPath(); g.moveTo(x + 1, h); g.lineTo(x + 1, top + 10); g.lineTo(x + pw / 2, top + 1); g.lineTo(x + pw - 1, top + 10); g.lineTo(x + pw - 1, h); g.closePath(); g.fill();
+                g.fillStyle = 'rgba(120,130,145,0.55)'; g.fillRect(x + pw - 5, top + 10, 3, h - top - 10);
+                g.fillStyle = '#6b7380'; g.fillRect(x + pw / 2 - 1, 78, 2, 2); g.fillRect(x + pw / 2 - 1, 110, 2, 2);
             }
-        } else if (key === 'tex_brick') {
-            ctx2.strokeStyle = '#8B0000';
-            for (var j = 0; j < 8; j++) {
-                ctx2.beginPath();
-                ctx2.moveTo(0, j * 8);
-                ctx2.lineTo(w, j * 8);
-                ctx2.stroke();
-            }
-            for (var k = 0; k < 4; k++) {
-                ctx2.beginPath();
-                ctx2.moveTo(k * 16 + 8, 0);
-                ctx2.lineTo(k * 16 + 8, h);
-                ctx2.stroke();
-            }
-        } else if (key === 'tex_steel') {
-            ctx2.fillStyle = '#555555';
-            for (var m = 0; m < 4; m++) {
-                for (var n = 0; n < 4; n++) {
-                    ctx2.beginPath();
-                    ctx2.arc(m * 16 + 8, n * 16 + 8, 2, 0, Math.PI * 2);
-                    ctx2.fill();
+        });
+    }
+
+    function texWindow() {
+        return procTex('window', 128, 128, function (g, w, h) {
+            g.clearRect(0, 0, w, h);
+            var wood = DD.Assets.get('tex_wood');
+            // 액자틀
+            g.save();
+            g.beginPath(); g.rect(0, 0, w, h); g.rect(14, 14, w - 28, h - 28); g.clip('evenodd');
+            try { g.drawImage(wood, 0, 0, w, h); } catch (e) { g.fillStyle = '#8a5a2b'; g.fillRect(0, 0, w, h); }
+            g.fillStyle = 'rgba(70,40,15,0.35)'; g.fillRect(0, 0, w, h);
+            g.restore();
+            g.strokeStyle = '#3a2410'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, w - 3, h - 3); g.strokeRect(13.5, 13.5, w - 27, h - 27);
+            // 유리 (반투명)
+            var gr = g.createLinearGradient(0, 14, 0, h - 14);
+            gr.addColorStop(0, 'rgba(150,200,240,0.30)'); gr.addColorStop(1, 'rgba(70,110,160,0.22)');
+            g.fillStyle = gr; g.fillRect(15, 15, w - 30, h - 30);
+            g.strokeStyle = 'rgba(255,255,255,0.28)'; g.lineWidth = 2;
+            g.beginPath(); g.moveTo(24, 50); g.lineTo(46, 24); g.moveTo(30, 58); g.lineTo(54, 30); g.stroke();
+            g.beginPath(); g.moveTo(74, 104); g.lineTo(98, 78); g.stroke();
+            // 창살 십자
+            g.fillStyle = '#5a3a1a'; g.fillRect(w / 2 - 4, 14, 8, h - 28); g.fillRect(14, h / 2 - 4, w - 28, 8);
+            g.fillStyle = '#7a5230'; g.fillRect(w / 2 - 2, 14, 3, h - 28); g.fillRect(14, h / 2 - 2, w - 28, 3);
+            // 창턱
+            g.fillStyle = '#4a2e14'; g.fillRect(0, h - 10, w, 10);
+        });
+    }
+
+    function texRoofBand() {
+        return procTex('roof', 128, 64, function (g, w, h) {
+            g.fillStyle = '#5b2a22'; g.fillRect(0, 0, w, h);
+            for (var r = 0; r < 4; r++) {
+                var y = r * 14 + 4;
+                for (var i = -1; i < 9; i++) {
+                    var x = i * 16 + (r % 2 ? 8 : 0);
+                    var gr = g.createLinearGradient(0, y, 0, y + 14);
+                    gr.addColorStop(0, '#b5513f'); gr.addColorStop(1, '#7c3328');
+                    g.fillStyle = gr;
+                    g.beginPath(); g.moveTo(x + 1, y); g.lineTo(x + 15, y); g.lineTo(x + 15, y + 9); g.quadraticCurveTo(x + 8, y + 15, x + 1, y + 9); g.closePath(); g.fill();
+                    g.fillStyle = 'rgba(255,220,200,0.25)'; g.fillRect(x + 2, y + 1, 12, 2);
                 }
             }
-        } else if (key === 'tex_titanium') {
-            ctx2.strokeStyle = '#A0A0A0';
-            for (var p = 0; p < 4; p++) {
-                ctx2.beginPath();
-                ctx2.moveTo(p * 16, 0);
-                ctx2.lineTo(p * 16, h);
-                ctx2.stroke();
+            // 처마 홈통
+            g.fillStyle = '#e7e2d6'; g.fillRect(0, h - 8, w, 6);
+            g.fillStyle = '#a49c8c'; g.fillRect(0, h - 3, w, 3);
+        }, true);
+    }
+
+    function texBarricade() {
+        return procTex('barricade', 128, 128, function (g, w, h) {
+            g.clearRect(0, 0, w, h);
+            var wood = DD.Assets.get('tex_wood');
+            function plank(x, y, len, ang, wd) {
+                g.save(); g.translate(x, y); g.rotate(ang);
+                g.fillStyle = '#2a1708'; g.fillRect(-len / 2 - 2, -wd / 2 - 2, len + 4, wd + 4);
+                try { g.drawImage(wood, 0, 0, 120, 30, -len / 2, -wd / 2, len, wd); } catch (e) { g.fillStyle = '#9a6a3a'; g.fillRect(-len / 2, -wd / 2, len, wd); }
+                g.fillStyle = 'rgba(110,60,20,0.35)'; g.fillRect(-len / 2, -wd / 2, len, wd);
+                g.fillStyle = 'rgba(255,230,190,0.35)'; g.fillRect(-len / 2, -wd / 2, len, 3);
+                g.fillStyle = '#c9c9c9'; g.fillRect(-len / 2 + 6, -2, 4, 4); g.fillRect(len / 2 - 10, -2, 4, 4);
+                g.restore();
             }
-        } else if (key === 'tex_door') {
-            ctx2.fillStyle = '#4A2F1A';
-            ctx2.fillRect(8, 8, w - 16, h - 16);
-            ctx2.fillStyle = '#FFD700';
-            ctx2.beginPath();
-            ctx2.arc(w - 16, h / 2, 3, 0, Math.PI * 2);
-            ctx2.fill();
-        } else if (key === 'tex_window') {
-            ctx2.fillStyle = '#4169E1';
-            ctx2.fillRect(4, 4, w - 8, h - 8);
-            ctx2.strokeStyle = '#FFFFFF';
-            ctx2.strokeRect(4, 4, w - 8, h - 8);
-            ctx2.beginPath();
-            ctx2.moveTo(w / 2, 4);
-            ctx2.lineTo(w / 2, h - 4);
-            ctx2.stroke();
-            ctx2.beginPath();
-            ctx2.moveTo(4, h / 2);
-            ctx2.lineTo(w - 4, h / 2);
-            ctx2.stroke();
-        } else if (key === 'tex_barricade') {
-            ctx2.fillStyle = '#654321';
-            for (var q = 0; q < 3; q++) {
-                ctx2.fillRect(0, q * 21 + 2, w, 17);
+            plank(64, 34, 140, -0.08, 22);
+            plank(64, 96, 140, 0.06, 22);
+            plank(64, 64, 170, 0.78, 20);
+        });
+    }
+
+    function crackMasks() {
+        if (procCache.cracks) return procCache.cracks;
+        var out = [];
+        var seed = 7;
+        function rnd() { seed = (seed * 16807) % 2147483647; return (seed & 0xffff) / 65536; }
+        var cnv = canvasOf(128, 128), g = cnv.getContext('2d');
+        g.clearRect(0, 0, 128, 128);
+        g.strokeStyle = '#000'; g.lineCap = 'round';
+        for (var lvl = 1; lvl <= 3; lvl++) {
+            var n = lvl === 1 ? 3 : (lvl === 2 ? 4 : 6);
+            for (var k = 0; k < n; k++) {
+                var x = 20 + rnd() * 88, y = 10 + rnd() * 100;
+                g.lineWidth = lvl === 3 ? 2.2 : 1.4;
+                g.beginPath(); g.moveTo(x, y);
+                var a = rnd() * TAU;
+                for (var s = 0; s < 7; s++) {
+                    a += (rnd() - 0.5) * 1.4;
+                    x += Math.cos(a) * 9; y += Math.sin(a) * 9;
+                    g.lineTo(x, y);
+                    if (rnd() < 0.3) { g.moveTo(x, y); }
+                }
+                g.stroke();
             }
-        } else if (key === 'tex_grass') {
-            ctx2.fillStyle = '#006400';
-            for (var r = 0; r < 20; r++) {
-                var gx = Math.random() * w;
-                var gy = Math.random() * h;
-                ctx2.fillRect(gx, gy, 2, 4);
-            }
-        } else if (key === 'tex_road') {
-            ctx2.fillStyle = '#333333';
-            for (var s = 0; s < 10; s++) {
-                var rx = Math.random() * w;
-                var ry = Math.random() * h;
-                ctx2.fillRect(rx, ry, 4, 2);
-            }
-        } else if (key === 'tex_fence') {
-            ctx2.fillStyle = '#654321';
-            for (var t = 0; t < 4; t++) {
-                ctx2.fillRect(t * 16 + 4, 0, 8, h);
-            }
-        } else if (key === 'tex_floor') {
-            ctx2.fillStyle = '#C19A6B';
-            for (var u = 0; u < 4; u++) {
-                for (var v = 0; v < 4; v++) {
-                    ctx2.fillRect(u * 16 + 1, v * 16 + 1, 14, 14);
+            if (lvl === 3) {
+                // 구멍
+                for (var hcount = 0; hcount < 3; hcount++) {
+                    var hx = 25 + rnd() * 78, hy = 25 + rnd() * 78, hs = 0.55;
+                    g.fillStyle = '#000';
+                    g.beginPath();
+                    for (var p = 0; p < 9; p++) {
+                        var aa = p / 9 * TAU, rr = (6 + rnd() * 7) * hs;
+                        if (p === 0) g.moveTo(hx + Math.cos(aa) * rr, hy + Math.sin(aa) * rr); else g.lineTo(hx + Math.cos(aa) * rr, hy + Math.sin(aa) * rr);
+                    }
+                    g.closePath(); g.fill();
                 }
             }
-        } else if (key === 'tex_ceiling') {
-            ctx2.fillStyle = '#E8E8D0';
-            for (var w2 = 0; w2 < 4; w2++) {
-                for (var x2 = 0; x2 < 4; x2++) {
-                    ctx2.fillRect(w2 * 16 + 1, x2 * 16 + 1, 14, 14);
+            var d = pixelsOfCanvas(cnv), m = new Uint8Array(128 * 128);
+            for (var i = 0; i < m.length; i++) m[i] = d[i] >>> 24;
+            out[lvl] = m;
+        }
+        procCache.cracks = out;
+        return out;
+    }
+
+    function texCeiling() {
+        return procTex('ceiling', 128, 128, function (g, w, h) {
+            var img = DD.Assets && DD.Assets.get ? DD.Assets.get('tex_ceiling') : null;
+            try { g.drawImage(img, 0, 0, w, h); } catch (e) { g.fillStyle = '#efe8d6'; g.fillRect(0, 0, w, h); }
+            // 가장자리 들보 (칸 경계마다)
+            g.fillStyle = '#6b4526'; g.fillRect(0, 0, w, 7); g.fillRect(0, 0, 7, h);
+            g.fillStyle = '#8a5d35'; g.fillRect(0, 1, w, 3); g.fillRect(1, 0, 3, h);
+            g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(7, 7, w - 7, 4); g.fillRect(7, 7, 4, h - 7);
+            // 가운데 조명
+            var gr = g.createRadialGradient(68, 68, 2, 68, 68, 26);
+            gr.addColorStop(0, '#fffbe6'); gr.addColorStop(0.35, '#ffe9a8'); gr.addColorStop(1, 'rgba(255,233,168,0)');
+            g.fillStyle = gr; g.fillRect(36, 36, 64, 64);
+            g.fillStyle = '#d8d2c2'; g.beginPath(); g.arc(68, 68, 9, 0, TAU); g.fill();
+            g.fillStyle = '#fffdf2'; g.beginPath(); g.arc(68, 68, 6, 0, TAU); g.fill();
+        }, true);
+    }
+
+    function texInterior() {
+        return procTex('iwall', 128, 128, function (g, w, h) {
+            g.fillStyle = '#e9dcc0'; g.fillRect(0, 0, w, h);
+            for (var i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#e2d2b2' : '#efe3c8'; g.fillRect(i * 16, 0, 16, h); }
+            g.fillStyle = 'rgba(160,120,80,0.25)';
+            for (var y = 10; y < 90; y += 20) for (var x = 4; x < w; x += 16) { g.beginPath(); g.arc(x + 4, y + ((x / 16) % 2) * 10, 2, 0, TAU); g.fill(); }
+            g.fillStyle = '#7a5532'; g.fillRect(0, 96, w, 32);
+            g.fillStyle = '#946a42'; g.fillRect(0, 98, w, 4);
+            g.fillStyle = '#5a3c20'; g.fillRect(0, 124, w, 4);
+        }, true);
+    }
+
+    function texTree() {
+        return procTex('tree', 128, 128, function (g, w, h) {
+            g.fillStyle = '#1f4d23'; g.fillRect(0, 0, w, h);
+            for (var i = 0; i < 70; i++) {
+                var x = (i * 37) % w, y = (i * 53) % h;
+                g.fillStyle = i % 3 ? '#2f6e2f' : '#3f8a3a';
+                g.beginPath(); g.arc(x, y, 10, 0, TAU); g.fill();
+            }
+        }, true);
+    }
+
+    function sprRubble() {
+        return procSpr('rubble', 128, 64, function (g, w, h) {
+            g.clearRect(0, 0, w, h);
+            var cols = ['#7b5a3a', '#94704a', '#5e4128', '#a37b52', '#6f6a62', '#8c867c'];
+            var seed = 3;
+            function rnd() { seed = (seed * 16807) % 2147483647; return (seed & 0xffff) / 65536; }
+            g.fillStyle = 'rgba(40,30,20,0.9)';
+            g.beginPath(); g.ellipse(64, 58, 60, 7, 0, 0, TAU); g.fill();
+            for (var i = 0; i < 26; i++) {
+                var x = 10 + rnd() * 108, y = 30 + rnd() * 28, bw = 10 + rnd() * 26, bh = 5 + rnd() * 7;
+                y = Math.min(y, 60 - bh / 2) - Math.max(0, 24 - Math.abs(x - 64) * 0.4) * rnd();
+                g.save(); g.translate(x, y); g.rotate((rnd() - 0.5) * 1.6);
+                g.fillStyle = '#21160c'; g.fillRect(-bw / 2 - 1, -bh / 2 - 1, bw + 2, bh + 2);
+                g.fillStyle = cols[(rnd() * cols.length) | 0]; g.fillRect(-bw / 2, -bh / 2, bw, bh);
+                g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(-bw / 2, -bh / 2, bw, 2);
+                g.restore();
+            }
+        });
+    }
+
+    function sprLampGlow() {
+        return procSpr('flare', 64, 64, function (g, w, h) {
+            var gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+            gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(0.25, 'rgba(255,220,140,0.85)'); gr.addColorStop(1, 'rgba(255,180,80,0)');
+            g.fillStyle = gr; g.fillRect(0, 0, w, h);
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // 하늘 (360° 파노라마, 가로로 끊김 없이 이어짐)
+    // ------------------------------------------------------------------
+    function wrapDraw(g, x, fn) { fn(x); fn(x - SKY_W); fn(x + SKY_W); }
+
+    function periodicNoise(x, seeds) {
+        var v = 0;
+        for (var i = 0; i < seeds.length; i++) v += Math.sin(x * TAU * seeds[i][0] / SKY_W + seeds[i][1]) * seeds[i][2];
+        return v;
+    }
+
+    function drawSkyline(g, color, baseY, amp, roofs) {
+        g.fillStyle = color;
+        g.beginPath(); g.moveTo(0, SKY_H);
+        var seeds = [[3, 0.4, 0.5], [7, 1.3, 0.3], [13, 2.1, 0.2], [29, 0.7, 0.12], [61, 2.9, 0.06]];
+        for (var x = 0; x <= SKY_W; x += 4) {
+            var n = periodicNoise(x, seeds);
+            g.lineTo(x, baseY - amp * (0.55 + n));
+        }
+        g.lineTo(SKY_W, SKY_H); g.closePath(); g.fill();
+        if (roofs) {
+            // 먼 집 지붕 실루엣
+            for (var i = 0; i < 26; i++) {
+                var hx = (i * 157 + (i * i * 37) % 90) % SKY_W, hw = 40 + (i * 23) % 50, hh = 16 + (i * 13) % 20;
+                wrapDraw(g, hx, function (xx) {
+                    g.fillRect(xx, baseY - hh, hw, hh + 40);
+                    g.beginPath(); g.moveTo(xx - 6, baseY - hh); g.lineTo(xx + hw / 2, baseY - hh - 16); g.lineTo(xx + hw + 6, baseY - hh); g.closePath(); g.fill();
+                });
+                if (roofs === 'lit' && i % 2 === 0) {
+                    g.fillStyle = 'rgba(255,214,120,0.9)';
+                    wrapDraw(g, hx, function (xx) { g.fillRect(xx + 8, baseY - hh + 6, 5, 5); if (hw > 60) g.fillRect(xx + hw - 16, baseY - hh + 6, 5, 5); });
+                    g.fillStyle = color;
                 }
             }
-        } else if (key === 'tex_tree') {
-            ctx2.fillStyle = '#228B22';
-            ctx2.beginPath();
-            ctx2.arc(w / 2, h / 2, w / 2 - 2, 0, Math.PI * 2);
-            ctx2.fill();
-            ctx2.fillStyle = '#8B4513';
-            ctx2.fillRect(w / 2 - 4, h / 2, 8, h / 2);
-        } else if (key === 'sky') {
-            var grad = ctx2.createLinearGradient(0, 0, 0, h);
-            grad.addColorStop(0, '#87CEEB');
-            grad.addColorStop(1, '#E0F6FF');
-            ctx2.fillStyle = grad;
-            ctx2.fillRect(0, 0, w, h);
-            ctx2.fillStyle = '#FFFFFF';
-            for (var y2 = 0; y2 < 5; y2++) {
-                var cx = Math.random() * w;
-                var cy = Math.random() * h * 0.5;
-                ctx2.beginPath();
-                ctx2.arc(cx, cy, 10, 0, Math.PI * 2);
-                ctx2.fill();
-            }
-        } else if (key === 'coin') {
-            ctx2.fillStyle = '#FFD700';
-            ctx2.beginPath();
-            ctx2.arc(w / 2, h / 2, w / 2 - 4, 0, Math.PI * 2);
-            ctx2.fill();
-            ctx2.fillStyle = '#FFA500';
-            ctx2.beginPath();
-            ctx2.arc(w / 2, h / 2, w / 4, 0, Math.PI * 2);
-            ctx2.fill();
-        } else if (key === 'projectile_slime') {
-            ctx2.fillStyle = '#32CD32';
-            ctx2.beginPath();
-            ctx2.arc(w / 2, h / 2, w / 2 - 4, 0, Math.PI * 2);
-            ctx2.fill();
-        } else if (key === 'projectile_grenade') {
-            ctx2.fillStyle = '#FF4500';
-            ctx2.beginPath();
-            ctx2.arc(w / 2, h / 2, w / 2 - 4, 0, Math.PI * 2);
-            ctx2.fill();
-        } else if (key === 'icon_heart') {
-            ctx2.fillStyle = '#FF0000';
-            ctx2.beginPath();
-            ctx2.moveTo(w / 2, h - 8);
-            ctx2.bezierCurveTo(w / 2 - 20, h / 2, w / 2 - 20, 8, w / 2, 16);
-            ctx2.bezierCurveTo(w / 2 + 20, 8, w / 2 + 20, h / 2, w / 2, h - 8);
-            ctx2.fill();
         }
     }
 
-    function getSkyData() {
-        if (skyData) return skyData;
-        var isNight = S.phase === 'night';
-        var tc = document.createElement('canvas');
-        tc.width = SKY_W;
-        tc.height = SKY_H;
-        var tctx = tc.getContext('2d');
-        tctx.imageSmoothingEnabled = false;
-
-        if (isNight) {
-            var img = DD.Assets.get('sky');
-            if (img) {
-                tctx.drawImage(img, 0, 0, SKY_W, SKY_H);
-            } else {
-                var grad = tctx.createLinearGradient(0, 0, 0, SKY_H);
-                grad.addColorStop(0, '#0B1026');
-                grad.addColorStop(1, '#1B2238');
-                tctx.fillStyle = grad;
-                tctx.fillRect(0, 0, SKY_W, SKY_H);
-                tctx.fillStyle = '#FFFFFF';
-                for (var i = 0; i < 50; i++) {
-                    var sx = Math.random() * SKY_W;
-                    var sy = Math.random() * SKY_H * 0.6;
-                    tctx.fillRect(sx, sy, 1, 1);
-                }
-                tctx.fillStyle = '#FFFFE0';
-                tctx.beginPath();
-                tctx.arc(SKY_W * 0.8, SKY_H * 0.2, 10, 0, Math.PI * 2);
-                tctx.fill();
-            }
-        } else {
-            var gradDay = tctx.createLinearGradient(0, 0, 0, SKY_H);
-            gradDay.addColorStop(0, '#6EC6FF');
-            gradDay.addColorStop(1, '#CDEFFF');
-            tctx.fillStyle = gradDay;
-            tctx.fillRect(0, 0, SKY_W, SKY_H);
-            
-            tctx.fillStyle = '#FFFFFF';
-            var cloudSeeds = [
-                [50, 20, 15], [150, 40, 20], [250, 10, 12], 
-                [350, 30, 18], [450, 50, 14], [100, 60, 10]
-            ];
-            for (var c = 0; c < cloudSeeds.length; c++) {
-                var cs = cloudSeeds[c];
-                tctx.beginPath();
-                tctx.arc(cs[0], cs[1], cs[2], 0, Math.PI * 2);
-                tctx.fill();
-                tctx.beginPath();
-                tctx.arc(cs[0] + cs[2] * 0.8, cs[1] + 2, cs[2] * 0.8, 0, Math.PI * 2);
-                tctx.fill();
-                tctx.beginPath();
-                tctx.arc(cs[0] - cs[2] * 0.8, cs[1] + 2, cs[2] * 0.8, 0, Math.PI * 2);
-                tctx.fill();
-            }
+    function buildSkyNight() {
+        var c = canvasOf(SKY_W, SKY_H), g = c.getContext('2d');
+        var gr = g.createLinearGradient(0, 0, 0, SKY_H);
+        gr.addColorStop(0, '#04061a'); gr.addColorStop(0.55, '#121a44'); gr.addColorStop(0.92, '#26315f'); gr.addColorStop(1, '#2a3566');
+        g.fillStyle = gr; g.fillRect(0, 0, SKY_W, SKY_H);
+        var seed = 11;
+        function rnd() { seed = (seed * 16807) % 2147483647; return (seed & 0xffff) / 65536; }
+        for (var i = 0; i < 900; i++) {
+            var sx = rnd() * SKY_W, sy = rnd() * SKY_H * 0.9, b = rnd();
+            g.fillStyle = 'rgba(255,255,' + (220 + (b * 35 | 0)) + ',' + (0.35 + b * 0.65) + ')';
+            g.fillRect(sx | 0, sy | 0, b > 0.93 ? 2 : 1, b > 0.93 ? 2 : 1);
         }
-        skyData = tctx.getImageData(0, 0, SKY_W, SKY_H).data;
-        return skyData;
+        // 달 (부드러운 빛무리)
+        var mxp = SKY_W * 0.12, myp = 150, mr = 26;
+        wrapDraw(g, mxp, function (x) {
+            var halo = g.createRadialGradient(x, myp, mr * 0.9, x, myp, mr * 3.2);
+            halo.addColorStop(0, 'rgba(255,250,215,0.32)'); halo.addColorStop(0.5, 'rgba(220,225,255,0.08)'); halo.addColorStop(1, 'rgba(200,210,255,0)');
+            g.fillStyle = halo; g.beginPath(); g.arc(x, myp, mr * 3.2, 0, TAU); g.fill();
+            var body = g.createRadialGradient(x - 8, myp - 8, 4, x, myp, mr);
+            body.addColorStop(0, '#fffbe8'); body.addColorStop(1, '#f1e2a6');
+            g.fillStyle = body; g.beginPath(); g.arc(x, myp, mr, 0, TAU); g.fill();
+            g.fillStyle = 'rgba(200,180,120,0.35)';
+            g.beginPath(); g.arc(x + 9, myp - 6, 6, 0, TAU); g.fill();
+            g.beginPath(); g.arc(x - 10, myp + 9, 4, 0, TAU); g.fill();
+            g.beginPath(); g.arc(x + 4, myp + 13, 3, 0, TAU); g.fill();
+        });
+        // 얇은 구름
+        for (var k = 0; k < 10; k++) {
+            var cx = (k * 397 + 900) % SKY_W, cy = 120 + (k * 37) % 130, cw = 260 + (k * 53) % 220;
+            wrapDraw(g, cx, function (x) {
+                g.save(); g.translate(x, cy); g.scale(1, 0.12);
+                var cg = g.createRadialGradient(0, 0, 0, 0, 0, cw / 2);
+                cg.addColorStop(0, 'rgba(70,82,135,0.55)'); cg.addColorStop(1, 'rgba(70,82,135,0)');
+                g.fillStyle = cg; g.beginPath(); g.arc(0, 0, cw / 2, 0, TAU); g.fill(); g.restore();
+            });
+        }
+        drawSkyline(g, '#141b3a', SKY_H - 14, 18, false);
+        drawSkyline(g, '#0b1028', SKY_H - 4, 12, 'lit');
+        return pixelsOfCanvas(c);
     }
 
-    function getSprite(key) {
-        var img = DD.Assets.get(key);
-        if (img) return img;
-        var tc = document.createElement('canvas');
-        tc.width = 64;
-        tc.height = 64;
-        var tctx = tc.getContext('2d');
-        tctx.imageSmoothingEnabled = false;
-        drawSpriteFallback(tctx, key);
-        return tc;
+    function buildSkyDay() {
+        var c = canvasOf(SKY_W, SKY_H), g = c.getContext('2d');
+        var gr = g.createLinearGradient(0, 0, 0, SKY_H);
+        gr.addColorStop(0, '#3f97e8'); gr.addColorStop(0.6, '#86c4f5'); gr.addColorStop(1, '#cfe7fb');
+        g.fillStyle = gr; g.fillRect(0, 0, SKY_W, SKY_H);
+        // 해
+        var sx = SKY_W * 0.62, sy = 130;
+        wrapDraw(g, sx, function (x) {
+            var halo = g.createRadialGradient(x, sy, 10, x, sy, 120);
+            halo.addColorStop(0, 'rgba(255,250,210,0.85)'); halo.addColorStop(1, 'rgba(255,250,210,0)');
+            g.fillStyle = halo; g.beginPath(); g.arc(x, sy, 120, 0, TAU); g.fill();
+            g.fillStyle = '#fffbe0'; g.beginPath(); g.arc(x, sy, 20, 0, TAU); g.fill();
+        });
+        // 뭉게구름
+        var seed = 5;
+        function rnd() { seed = (seed * 16807) % 2147483647; return (seed & 0xffff) / 65536; }
+        for (var k = 0; k < 22; k++) {
+            var cx = rnd() * SKY_W, cy = 90 + rnd() * 150, s = 0.6 + rnd() * 0.9;
+            wrapDraw(g, cx, function (x) {
+                var blobs = [[0, 0, 26], [24, 6, 20], [-24, 6, 20], [12, -12, 18], [-10, -10, 16], [40, 12, 14], [-40, 12, 14]];
+                g.fillStyle = 'rgba(160,190,220,0.55)';
+                for (var b = 0; b < blobs.length; b++) { g.beginPath(); g.arc(x + blobs[b][0] * s, cy + 6 * s + blobs[b][1] * s, blobs[b][2] * s, 0, TAU); g.fill(); }
+                g.fillStyle = '#ffffff';
+                for (var b2 = 0; b2 < blobs.length; b2++) { g.beginPath(); g.arc(x + blobs[b2][0] * s, cy + blobs[b2][1] * s, blobs[b2][2] * s, 0, TAU); g.fill(); }
+            });
+        }
+        drawSkyline(g, '#9cc3d8', SKY_H - 14, 20, false);
+        drawSkyline(g, '#7fa9bf', SKY_H - 4, 12, true);
+        return pixelsOfCanvas(c);
     }
 
-    function drawSpriteFallback(ctx2, key) {
-        var w = 64, h = 64;
-        var base = key.split('_')[0];
-        var id = key.split('_')[1] || '';
-        var isHit = key.indexOf('_hit') !== -1;
-        var col = '#32CD32';
-        if (base === 'zombie') {
-            if (id === 'z_runner') col = '#FF4500';
-            else if (id === 'z_tank') col = '#8B4513';
-            else if (id === 'z_splatter') col = '#FFD700';
-            else if (id === 'z_remote') col = '#808080';
-            else if (id === 'z_sparkle') col = '#FF69B4';
-        } else if (base === 'boss') {
-            if (id === 'z_boss_grant') col = '#32CD32';
-            else if (id === 'z_boss_demon') col = '#FF4500';
-            else if (id === 'z_boss_hybrid') col = '#FF69B4';
-        } else if (base === 'turret') {
-            if (id === 't_minigun') col = '#708090';
-            else if (id === 't_shotgun') col = '#FF8C00';
-            else if (id === 't_freeze') col = '#87CEEB';
-            else if (id === 't_rocket') col = '#FF4500';
-            else if (id === 't_tesla') col = '#9932CC';
-            else if (id === 't_sniper') col = '#9932CC';
-            else if (id === 't_sticky') col = '#32CD32';
-        } else if (base === 'weapon') {
-            if (id === 'g_pistol') col = '#32CD32';
-            else if (id === 'g_smg') col = '#FFD700';
-            else if (id === 'g_shotgun') col = '#FF8C00';
-            else if (id === 'g_assault') col = '#4169E1';
-            else if (id === 'g_sniper') col = '#9932CC';
-            else if (id === 'g_rocket') col = '#FF4500';
-        } else if (base === 'icon') {
-            if (id === 'heart') col = '#FF0000';
-            else col = '#FFD700';
-        }
-        ctx2.fillStyle = col;
-        if (base === 'zombie' || base === 'boss') {
-            ctx2.beginPath();
-            ctx2.arc(w / 2, h / 2, w / 2 - 4, 0, Math.PI * 2);
-            ctx2.fill();
-            if (isHit) {
-                ctx2.fillStyle = '#FF0000';
-                ctx2.beginPath();
-                ctx2.arc(w / 2, h / 2, w / 4, 0, Math.PI * 2);
-                ctx2.fill();
-            }
-        } else if (base === 'turret') {
-            ctx2.beginPath();
-            ctx2.arc(w / 2, h / 2, w / 2 - 8, 0, Math.PI * 2);
-            ctx2.fill();
-            ctx2.fillStyle = '#000000';
-            ctx2.fillRect(w / 2 - 2, h / 2 - 10, 4, 10);
-        } else if (base === 'weapon') {
-            ctx2.fillRect(w / 4, h / 2 - 4, w / 2, 8);
-            if (key.indexOf('_fire') !== -1) {
-                ctx2.fillStyle = '#FFFF00';
-                ctx2.beginPath();
-                ctx2.arc(w * 0.75, h / 2, 4, 0, Math.PI * 2);
-                ctx2.fill();
-            }
-        } else if (base === 'icon') {
-            ctx2.beginPath();
-            ctx2.arc(w / 2, h / 2, w / 2 - 4, 0, Math.PI * 2);
-            ctx2.fill();
-        }
-    }
-
+    // ------------------------------------------------------------------
+    // 초기화 / 크기
+    // ------------------------------------------------------------------
     function init() {
         cv = document.getElementById('game-canvas');
         if (!cv) return;
-        cv.width = W;
-        cv.height = H;
         ctx = cv.getContext('2d');
-        ctx.imageSmoothingEnabled = false;
-        imgData = ctx.createImageData(W, H);
-        buf = imgData.data;
-        buf32 = new Uint32Array(buf.buffer);
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+        window.addEventListener('orientationchange', function () { setTimeout(resizeCanvas, 120); });
+
         DD.Bus.on('segment:hit', onSegHit);
         DD.Bus.on('segment:broken', onSegBroken);
-        DD.Bus.on('heart:hit', onHeartHit);
-        DD.Bus.on('player:hurt', onPlayerHurt);
-        DD.Bus.on('player:down', onPlayerDown);
-        DD.Bus.on('weapon:fired', onWeaponFired);
-        DD.Bus.on('weapon:switch', onWeaponSwitch);
-        DD.Bus.on('phase:tick', onPhaseTick);
-        DD.Bus.on('night:start', onNightStart);
-        DD.Bus.on('day:start', onDayStart);
-        DD.Bus.on('game:over', onGameOver);
-        DD.Bus.on('game:ending', onEnding);
-        DD.Bus.on('turret:fired', onTurretFired);
+        DD.Bus.on('heart:hit', function () { heartFlash = 0.15; addDamageIndicatorAt(heartXY()[0], heartXY()[1], true); });
+        DD.Bus.on('player:down', function () { downT = 999; });
+        DD.Bus.on('player:revive', function () { downT = 0; });
+        DD.Bus.on('weapon:fired', function () { weaponAnim.fireT = 0.08; weaponAnim.recoil = 1; muzzleT = 0.07; });
+        DD.Bus.on('weapon:switch', function () { weaponAnim.switchT = 0.3; });
+        DD.Bus.on('night:start', function () { phaseT = 0; lastPhase = 'night'; });
+        DD.Bus.on('day:start', function () { phaseT = 0; lastPhase = 'day'; decals.length = 0; });
+        DD.Bus.on('game:over', function () { downT = 999; });
+        DD.Bus.on('turret:fired', function (p) { if (p) turretFlash[p.tid] = 0.08; });
+        DD.Bus.on('zombie:spawn', onZombieSpawn);
+        DD.Bus.on('zombie:hit', onZombieHit);
+        DD.Bus.on('zombie:killed', onZombieKilled);
+        DD.Bus.on('weapon:hit', function (p) { if (p && p.x != null) burst(p.x, p.y, 0.55, 3, [120, 220, 90], 1.2, 0.05); });
+        DD.Bus.on('map:loaded', function () { facing = {}; });
+        DD.Bus.on('boss:slam', function (p) {
+            if (!p) return;
+            shakeT = Math.max(shakeT, 0.45);
+            burst(p.x, p.y, 0.05, 26, [110, 86, 60], 3.5, 0.08);
+            burst(p.x, p.y, 0.1, 10, [150, 140, 120], 1.5, 0.6, true);
+            decals.push({ x: p.x, y: p.y, r: Math.min(2.5, p.r || 1.5) * 0.6, t: 0, life: 4, cr: 40, cg: 30, cb: 20, a: 0.6 });
+        });
+        DD.Bus.on('zombie:splat', function (p) {
+            if (!p) return;
+            burst(p.x, p.y, 0.4, 30, [150, 230, 60], 3.0, 0.08);
+            decals.push({ x: p.x, y: p.y, r: Math.min(2, p.r || 1.2) * 0.8, t: 0, life: 6, cr: 110, cg: 200, cb: 40, a: 0.55 });
+        });
+        DD.Bus.on('zombie:spit', function (p) { if (p) burst(p.x, p.y, 0.6, 5, [120, 230, 90], 1.0, 0.05); });
+        DD.Bus.on('weapon:fired', function (p) { if (p && (p.gid === 'g_rocket' || p.gid === 'g_shotgun')) shakeT = Math.max(shakeT, p.gid === 'g_rocket' ? 0.2 : 0.1); });
+    }
+
+    function resizeCanvas() {
+        var iw = window.innerWidth || 1280, ih = window.innerHeight || 720;
+        var aspect = iw / Math.max(1, ih);
+        var nh = 360;
+        var nw = Math.round(nh * aspect);
+        if (nw < 400) nw = 400;
+        if (nw > 960) nw = 960;
+        setResolution(nw, nh);
+    }
+
+    function setResolution(w, h) {
+        W = w | 0; H = h | 0;
+        FOCAL = H;
+        PLANE = W / (2 * FOCAL);
+        if (!cv) return;
+        cv.width = W; cv.height = H;
+        if (!ctx) ctx = cv.getContext('2d');
+        imgData = ctx.createImageData(W, H);
+        buf8 = imgData.data;
+        buf32 = new Uint32Array(buf8.buffer);
+        buf32.fill(0xff000000);
+        zpix = new Float32Array(W * H);
+        wTop = new Int32Array(W); wBot = new Int32Array(W);
+        zcol = new Float32Array(W);
+        colU = new Float32Array(W);
+        layD = new Float32Array(W * MAXL); layU = new Float32Array(W * MAXL);
+        layK = new Uint8Array(W * MAXL); laySide = new Uint8Array(W * MAXL);
+        layCell = new Int16Array(W * MAXL); layIn = new Uint8Array(W * MAXL); layN = new Uint8Array(W);
+        for (var x = 0; x < W; x++) colU[x] = Math.atan((2 * (x + 0.5) / W - 1) * PLANE) / TAU * SKY_W;
+        skyRow = new Int32Array(H);
+        var half = H / 2;
+        // 가로·세로 같은 각도 비율 (달이 찌그러지지 않게)
+        for (var y = 0; y < H; y++) {
+            var a = Math.atan((half - (y + 0.5)) / FOCAL);
+            skyRow[y] = clamp((SKY_H - 1 - a * SKY_W / TAU) | 0, 0, SKY_H - 1);
+        }
+        ctx.imageSmoothingEnabled = false;
+        tintCache = {};
+    }
+
+    // ------------------------------------------------------------------
+    // 이벤트 → 효과
+    // ------------------------------------------------------------------
+    function segById(id) {
+        var a = S.segments || [];
+        for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i];
+        return null;
+    }
+    function segCenter(seg) {
+        var cx = 0, cy = 0, n = seg.cells.length || 1;
+        for (var j = 0; j < seg.cells.length; j++) { cx += seg.cells[j][0] + 0.5; cy += seg.cells[j][1] + 0.5; }
+        return [cx / n, cy / n];
+    }
+    function heartXY() {
+        var h = DD.Map && DD.Map.getHeart ? DD.Map.getHeart() : [15, 15];
+        return [h[0] + 0.5, h[1] + 0.5];
     }
 
     function onSegHit(p) {
-        segFlash[p.id] = 0.1;
+        if (!p) return;
+        segFlash[p.id] = 0.12;
+        var seg = segById(p.id);
+        if (!seg) return;
+        var c = nearestSegCell(seg);
+        burst(c[0], c[1], 0.5, 4, [150, 105, 60], 1.6, 0.05);
+        addDamageIndicatorAt(c[0], c[1], false);
     }
-
     function onSegBroken(p) {
-        segFlash[p.id] = 0.1;
-    }
-
-    function onHeartHit(p) {
-        heartFlash = 0.1;
-    }
-
-    function onPlayerHurt(p) {
-        hurtT = 0.2;
-    }
-
-    function onPlayerDown(p) {
-        downT = 999;
-    }
-
-    function onWeaponFired(p) {
-        weaponAnim.fireT = 0.1;
-        weaponAnim.recoil = 1;
-    }
-
-    function onWeaponSwitch(p) {
-        weaponAnim.switchT = 0.3;
-    }
-
-    function onPhaseTick(p) {
-    }
-
-    function onNightStart(p) {
-        lastPhase = 'night';
-        phaseT = 0;
-        skyData = null;
-    }
-
-    function onDayStart(p) {
-        lastPhase = 'day';
-        phaseT = 0;
-        skyData = null;
-    }
-
-    function onGameOver(p) {
-        downT = 999;
-    }
-
-    function onEnding(p) {
-    }
-
-    function onTurretFired(p) {
-        turretFlash[p.tid] = 0.06;
-    }
-
-    function update(dt) {
-        if (S.state === 'menu' || S.state === 'gameover' || S.state === 'ending') return;
-        phaseT += dt;
-        if (S.phase !== lastPhase) {
-            phaseT = 0;
-            lastPhase = S.phase;
-            skyData = null;
+        if (!p) return;
+        segFlash[p.id] = 0.2;
+        var seg = segById(p.id);
+        if (!seg) return;
+        for (var j = 0; j < seg.cells.length; j++) {
+            var cx = seg.cells[j][0] + 0.5, cy = seg.cells[j][1] + 0.5;
+            burst(cx, cy, 0.5, 14, [140, 100, 60], 2.6, 0.07);
+            burst(cx, cy, 0.4, 6, [170, 165, 155], 1.2, 0.5, true);
         }
-        weaponAnim.recoil = Math.max(0, weaponAnim.recoil - dt * 5);
-        weaponAnim.fireT = Math.max(0, weaponAnim.fireT - dt);
-        weaponAnim.switchT = Math.max(0, weaponAnim.switchT - dt);
-        weaponAnim.bob += dt * 8;
-        hurtT = Math.max(0, hurtT - dt);
-        if (S.state !== 'gameover' && S.state !== 'ending') {
-            downT = Math.max(0, downT - dt);
-        }
-        for (var k in segFlash) {
-            segFlash[k] -= dt;
-            if (segFlash[k] <= 0) delete segFlash[k];
-        }
-        for (var tk in turretFlash) {
-            turretFlash[tk] -= dt;
-            if (turretFlash[tk] <= 0) delete turretFlash[tk];
-        }
-        heartFlash = Math.max(0, heartFlash - dt);
-        updateLamps();
+        var c = segCenter(seg);
+        addDamageIndicatorAt(c[0], c[1], true);
     }
-
-    function updateLamps() {
-        lampOn = false;
-        if (S.decor && S.decor.length) {
-            for (var i = 0; i < S.decor.length; i++) {
-                if (S.decor[i].did === 'd_lamp') {
-                    lampOn = true;
-                    lampX = S.decor[i].x;
-                    lampY = S.decor[i].y;
-                    lampR = 4;
-                    break;
-                }
+    // 좀비가 때리는 칸: 좀비와 가장 가까운 구간 칸
+    function nearestSegCell(seg) {
+        var zs = S.zombies || [], best = null, bd = 1e9;
+        for (var j = 0; j < seg.cells.length; j++) {
+            var cx = seg.cells[j][0] + 0.5, cy = seg.cells[j][1] + 0.5;
+            for (var i = 0; i < zs.length; i++) {
+                var dx = zs[i].x - cx, dy = zs[i].y - cy, d = dx * dx + dy * dy;
+                if (d < bd) { bd = d; best = [cx, cy]; }
             }
         }
+        return best || segCenter(seg);
+    }
+
+    function onZombieSpawn(p) {
+        if (!p) return;
+        burst(p.x, p.y, 0.05, 10, [96, 72, 44], 1.4, 0.06);
+        decals.push({ x: p.x, y: p.y, r: 0.42, t: 0, life: 3.0, cr: 50, cg: 36, cb: 22, a: 0.75 });
+    }
+    function zombieById(id) {
+        var zs = S.zombies || [];
+        for (var i = 0; i < zs.length; i++) if (zs[i].id === id) return zs[i];
+        return null;
+    }
+    function onZombieHit(p) {
+        if (!p) return;
+        var z = zombieById(p.id);
+        if (!z) return;
+        burst(z.x, z.y, zombieHeight(z) * 0.6, 4, [110, 200, 80], 1.5, 0.05);
+    }
+    function onZombieKilled(p) {
+        if (!p) return;
+        var big = p.type && p.type.indexOf('z_boss') === 0;
+        burst(p.x, p.y, 0.45, big ? 40 : 18, [95, 190, 70], big ? 3.2 : 2.2, 0.07);
+        burst(p.x, p.y, 0.3, big ? 12 : 5, [190, 200, 180], 0.8, 0.4, true);
+        decals.push({ x: p.x, y: p.y, r: big ? 0.9 : 0.45, t: 0, life: 7, cr: 60, cg: 120, cb: 40, a: 0.7 });
+    }
+
+    // 입자 터뜨리기: (x,y,높이z) 에서 n 개, 색, 속도, 크기; puff=연기(위로 떠오르며 커짐)
+    function burst(x, y, z, n, col, spd, size, puff) {
+        if (parts.length > 400) return;
+        for (var i = 0; i < n; i++) {
+            var a = Math.random() * TAU, s = spd * (0.3 + Math.random() * 0.7);
+            parts.push({
+                x: x, y: y, z: z,
+                vx: Math.cos(a) * s * (puff ? 0.25 : 0.5), vy: Math.sin(a) * s * (puff ? 0.25 : 0.5),
+                vz: puff ? 0.3 + Math.random() * 0.3 : 0.6 + Math.random() * s * 0.8,
+                life: puff ? 0.9 + Math.random() * 0.5 : 0.45 + Math.random() * 0.4,
+                t: 0, r: col[0], g: col[1], b: col[2],
+                size: size * (puff ? 0.6 + Math.random() * 0.4 : 0.6 + Math.random() * 0.7),
+                puff: !!puff, add: false
+            });
+        }
+    }
+
+    function addDamageIndicatorAt(x, y, strong) {
+        var angle = Math.atan2(y - S.py, x - S.px);
+        for (var k = 0; k < damageIndicators.length; k++) {
+            if (Math.abs(normAng(angle - damageIndicators[k].angle)) < 0.45) {
+                damageIndicators[k].time = 1.6; damageIndicators[k].angle = angle;
+                damageIndicators[k].strong = damageIndicators[k].strong || strong;
+                damageIndicators[k].x = x; damageIndicators[k].y = y;
+                return;
+            }
+        }
+        if (damageIndicators.length < 6) damageIndicators.push({ angle: angle, time: 1.6, strong: strong, x: x, y: y });
+    }
+
+    // ------------------------------------------------------------------
+    // 갱신
+    // ------------------------------------------------------------------
+    function update(dt) {
+        time += dt;
+        phaseT += dt;
+        if (S.phase && S.phase !== lastPhase) { phaseT = 0; lastPhase = S.phase; }
+        weaponAnim.recoil = Math.max(0, weaponAnim.recoil - dt * 6);
+        weaponAnim.fireT = Math.max(0, weaponAnim.fireT - dt);
+        weaponAnim.switchT = Math.max(0, weaponAnim.switchT - dt);
+        var mv = Math.sqrt((S.px - lastPX) * (S.px - lastPX) + (S.py - lastPY) * (S.py - lastPY));
+        lastPX = S.px; lastPY = S.py;
+        var moving = dt > 0 && mv / dt > 0.5 && mv < 1;
+        weaponAnim.moveAmt = lerp(weaponAnim.moveAmt, moving ? 1 : 0, Math.min(1, dt * 8));
+        weaponAnim.bob += dt * 9 * weaponAnim.moveAmt;
+        muzzleT = Math.max(0, muzzleT - dt);
+        shakeT = Math.max(0, shakeT - dt);
+        if (S.state !== 'gameover' && S.state !== 'ending' && downT < 900) downT = Math.max(0, downT - dt);
+        if (S.state === 'day' && downT > 900 && (S.hp || 0) > 0) downT = 0;
+        var k;
+        for (k in segFlash) { segFlash[k] -= dt; if (segFlash[k] <= 0) delete segFlash[k]; }
+        for (k in turretFlash) { turretFlash[k] -= dt; if (turretFlash[k] <= 0) delete turretFlash[k]; }
+        heartFlash = Math.max(0, heartFlash - dt);
+        for (var i = damageIndicators.length - 1; i >= 0; i--) {
+            damageIndicators[i].time -= dt;
+            if (damageIndicators[i].time <= 0) damageIndicators.splice(i, 1);
+        }
+        for (var p = parts.length - 1; p >= 0; p--) {
+            var q = parts[p];
+            q.t += dt;
+            if (q.t >= q.life) { parts.splice(p, 1); continue; }
+            q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
+            if (q.puff) { q.vz *= (1 - dt * 1.5); }
+            else {
+                q.vz -= 6 * dt;
+                if (q.z < 0.02) { q.z = 0.02; q.vz = -q.vz * 0.3; q.vx *= 0.6; q.vy *= 0.6; }
+            }
+        }
+        for (var d = decals.length - 1; d >= 0; d--) {
+            decals[d].t += dt;
+            if (decals[d].t >= decals[d].life) decals.splice(d, 1);
+        }
+        lamps.length = 0;
+        var dec = S.decor || [];
+        for (var j = 0; j < dec.length; j++) {
+            if (dec[j].did === 'd_lamp') lamps.push({ x: cpos(dec[j].x), y: cpos(dec[j].y) });
+        }
+    }
+
+    function cpos(v) { return (v === (v | 0)) ? v + 0.5 : v; }
+
+    // ------------------------------------------------------------------
+    // 조명
+    // ------------------------------------------------------------------
+    function buildLUT() {
+        var nt = nightT;
+        var mz = muzzleT > 0 ? (muzzleT / 0.07) : 0;
+        for (var i = 0; i < LUTN; i++) {
+            var d = i / 16;
+            // 실외
+            var dayL = 1.0, dayFog = clamp((d - 11) / 26, 0, 0.6);
+            var nl = 0.24 + 0.62 * Math.exp(-d * d / 26);
+            var nightFog = clamp((d - 5) / 15, 0, 0.88);
+            var L = lerp(dayL, nl, nt), fog = lerp(dayFog, nightFog, nt);
+            var tr = lerp(1.04, 0.74, nt), tg = lerp(1.02, 0.84, nt), tb = lerp(0.97, 1.12, nt);
+            var fr = lerp(198, 34, nt), fg = lerp(222, 42, nt), fb = lerp(244, 82, nt);
+            var flash = mz * Math.max(0, 1 - d / 5) * 0.9;
+            var o = i * 6;
+            LO[o] = (L * tr + flash) * (1 - fog); LO[o + 1] = (L * tg + flash * 0.8) * (1 - fog); LO[o + 2] = (L * tb + flash * 0.45) * (1 - fog);
+            LO[o + 3] = fr * fog; LO[o + 4] = fg * fog; LO[o + 5] = fb * fog;
+            // 실내 (밤엔 따뜻한 전등)
+            var iL = lerp(0.95, 0.86, nt), ifog = lerp(clamp((d - 14) / 30, 0, 0.3), clamp((d - 12) / 20, 0, 0.5), nt);
+            var ir = lerp(1.0, 1.08, nt), ig = lerp(0.98, 0.93, nt), ib = lerp(0.94, 0.76, nt);
+            LI[o] = (iL * ir + flash) * (1 - ifog); LI[o + 1] = (iL * ig + flash * 0.8) * (1 - ifog); LI[o + 2] = (iL * ib + flash * 0.45) * (1 - ifog);
+            LI[o + 3] = fr * ifog; LI[o + 4] = fg * ifog; LI[o + 5] = fb * ifog;
+        }
+    }
+
+    var LAMP_R = 3.8, LAMP_R2 = LAMP_R * LAMP_R;
+    var LAMP_KR = 0.55, LAMP_KG = 0.42, LAMP_KB = 0.2;
+    // 등불 밝기 (밤만): 0..1
+    function lampAt(x, y) {
+        if (nightT <= 0.01 || !lamps.length) return 0;
+        var best = 0;
+        for (var i = 0; i < lamps.length; i++) {
+            var dx = x - lamps[i].x, dy = y - lamps[i].y, d2 = dx * dx + dy * dy;
+            if (d2 < LAMP_R2) { var v = 1 - d2 / LAMP_R2; v *= v; if (v > best) best = v; }
+        }
+        return best * nightT;
+    }
+
+    // ------------------------------------------------------------------
+    // 격자
+    // ------------------------------------------------------------------
+    function buildGrid() {
+        var map = DD.Map;
+        var segs = S.segments || [];
+        GSEG.fill(-1);
+        for (var s = 0; s < segs.length; s++) {
+            var c = segs[s].cells || [];
+            for (var j = 0; j < c.length; j++) {
+                var cx = c[j][0], cy = c[j][1];
+                if (cx >= 0 && cy >= 0 && cx < GW && cy < GH) GSEG[cy * GW + cx] = s;
+            }
+        }
+        for (var y = 0; y < GH; y++) {
+            for (var x = 0; x < GW; x++) {
+                var ch = map.cell(x, y), k;
+                switch (ch) {
+                    case ',': k = K_ROAD; break;
+                    case 'S': k = K_SPAWN; break;
+                    case '.': k = K_GRASS; break;
+                    case 'i': case 'P': k = K_FLOOR; break;
+                    case 'H': k = K_HEART; break;
+                    case 'W': k = K_WALL; break;
+                    case 'D': k = K_DOOR; break;
+                    case 'N': k = K_WIN; break;
+                    case 'F': k = K_FENCE; break;
+                    case 'T': k = K_TREE; break;
+                    case 'I': k = K_IWALL; break;
+                    default: k = K_GRASS;
+                }
+                var si = GSEG[y * GW + x];
+                if (si >= 0 && segs[si].broken && k < 10) k = K_RUBBLE;
+                G[y * GW + x] = k;
+            }
+        }
+    }
+
+    function wallTexFor(k) {
+        if (k === K_WALL) {
+            var r = S.reinforce || 'r_wood';
+            if (r === 'r_brick') return getTex('tex_brick');
+            if (r === 'r_steel') return getTex('tex_steel');
+            if (r === 'r_titanium') return getTex('tex_titanium');
+            return getTex('tex_wood');
+        }
+        if (k === K_DOOR) return getTex('tex_door');
+        if (k === K_IWALL) return texInterior();
+        if (k === K_TREE) return texTree();
+        if (k === K_FENCE) return texFence();
+        if (k === K_WIN) return texWindow();
+        return getTex('tex_wood');
+    }
+
+    function crackLevel(seg) {
+        if (!seg || seg.broken || !seg.maxHp) return 0;
+        var r = seg.hp / seg.maxHp;
+        if (r < 0.25) return 3;
+        if (r < 0.5) return 2;
+        if (r < 0.75) return 1;
+        return 0;
+    }
+
+    // ------------------------------------------------------------------
+    // 그리기
+    // ------------------------------------------------------------------
+    var cam = { x: 0, y: 0, dir: 0, dx: 1, dy: 0, plx: 0, ply: 1 };
+
+    function setCam(x, y, dir) {
+        cam.x = x; cam.y = y; cam.dir = dir;
+        cam.dx = Math.cos(dir); cam.dy = Math.sin(dir);
+        cam.plx = -cam.dy * PLANE; cam.ply = cam.dx * PLANE;
+    }
+
+    function mapReady() {
+        if (!DD.Map || !DD.Map.cell) return false;
+        var c = DD.Map.cell(1, 1);
+        return c !== '#' && c != null;
     }
 
     function draw() {
         if (!ctx) return;
-        if (S.state === 'menu') {
-            drawMenu();
+        if (!imgData || cv.width !== W) resizeCanvas();
+        warmUp();
+        var st = S.state;
+        if (!mapReady()) {
+            ctx.fillStyle = '#0b1026'; ctx.fillRect(0, 0, W, H);
             return;
         }
-        if (S.state === 'gameover') {
-            drawGameOver();
-            return;
-        }
-        if (S.state === 'ending') {
-            drawEnding();
-            return;
-        }
-        
-        var mapReady = false;
-        if (DD.Map && DD.Map.cell) {
-            var px = S.px;
-            var py = S.py;
-            var cx = Math.floor(px);
-            var cy = Math.floor(py);
-            var ch = DD.Map.cell(cx, cy);
-            if (ch !== undefined && ch !== null && ch !== '#') {
-                mapReady = true;
-            }
-            if (!mapReady && DD.Map.getStageIndex) {
-                var idx = DD.Map.getStageIndex();
-                if (idx !== null && idx !== undefined && idx >= 0) {
-                    mapReady = true;
-                }
-            }
+        var isMenu = (st === 'menu');
+        if (isMenu) {
+            menuCam += 1 / 60;
+            var a = menuCam * 0.12;
+            setCam(15.5 + Math.cos(a) * 9.5, 15.5 + Math.sin(a) * 9.5, a + Math.PI + 0.35);
+            nightT = 0.85;
+        } else {
+            setCam(S.px, S.py, S.dir || 0);
+            var fade = clamp(phaseT / 2, 0, 1);
+            nightT = (S.phase === 'night') ? fade : 1 - fade;
+            if (lastPhase === '' ) nightT = S.phase === 'night' ? 1 : 0;
         }
 
-        if (!mapReady) {
-            ctx.fillStyle = '#87CEEB';
+        buildGrid();
+        buildLUT();
+        castWalls();
+        drawFloorCeil();
+        drawLayers();
+        drawDecalsAndShadows();
+        drawSprites(isMenu);
+        drawParticles();
+
+        var vm = (DD.Weapons && DD.Weapons.getViewModel) ? safeVM() : null;
+        var shake = Math.max((vm && vm.shake) ? vm.shake : 0, Math.min(1, shakeT * 2.2));
+        var sx = shake ? Math.round((Math.random() * 2 - 1) * shake * 3) : 0;
+        var sy = shake ? Math.round((Math.random() * 2 - 1) * shake * 3) : 0;
+        ctx.putImageData(imgData, sx, sy);
+
+        if (isMenu) { drawVignette(0.55); return; }
+        drawHpBars();
+        drawVignette(0.25 + 0.3 * nightT);
+        if (st === 'gameover' || st === 'ending') {
+            ctx.fillStyle = st === 'gameover' ? 'rgba(60,0,0,0.45)' : 'rgba(0,0,0,0.35)';
             ctx.fillRect(0, 0, W, H);
             return;
         }
-
-        var px = S.px;
-        var py = S.py;
-        var dir = S.dir;
-        var dirX = Math.cos(dir);
-        var dirY = Math.sin(dir);
-        var planeX = -dirY * PLANE;
-        var planeY = dirX * PLANE;
-        var isNight = S.phase === 'night';
-        var fade = 1;
-        if (phaseT < 2) fade = phaseT / 2;
-        var rMul = lerp(DAY[0], NIGHT[0], isNight ? fade : 1 - fade);
-        var gMul = lerp(DAY[1], NIGHT[1], isNight ? fade : 1 - fade);
-        var bMul = lerp(DAY[2], NIGHT[2], isNight ? fade : 1 - fade);
-
-        drawFloorCeiling(px, py, dir, dirX, dirY, planeX, planeY, isNight, fade, rMul, gMul, bMul);
-        drawWalls(px, py, dirX, dirY, planeX, planeY, isNight, fade, rMul, gMul, bMul);
-        drawSprites(px, py, dirX, dirY, planeX, planeY, isNight, fade, rMul, gMul, bMul);
-        drawWeapon(isNight, fade);
-        drawCrosshair();
-        drawOverlays(isNight, fade);
-    }
-
-    function drawMenu() {
-        ctx.fillStyle = '#1B2238';
-        ctx.fillRect(0, 0, W, H);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '24px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('Zombie House', W / 2, H / 2 - 20);
-        ctx.font = '14px monospace';
-        ctx.fillText('My Home Defense', W / 2, H / 2 + 10);
-        ctx.textAlign = 'left';
-    }
-
-    function drawGameOver() {
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, W, H);
-        ctx.fillStyle = '#FF0000';
-        ctx.font = '28px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('GAME OVER', W / 2, H / 2);
-        ctx.textAlign = 'left';
-    }
-
-    function drawEnding() {
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, W, H);
-        ctx.fillStyle = '#FFD700';
-        ctx.font = '28px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('ENDING', W / 2, H / 2);
-        ctx.textAlign = 'left';
-    }
-
-    function drawFloorCeiling(px, py, dir, dirX, dirY, planeX, planeY, isNight, fade, rMul, gMul, bMul) {
-        var map = DD.Map;
-        var w = W;
-        var h = H;
-        var halfH = h / 2;
-        var posZ = 0.5;
-        
-        var roadD = getTexData('tex_road');
-        var grassD = getTexData('tex_grass');
-        var floorD = getTexData('tex_floor');
-        var ceilD = getTexData('tex_ceiling');
-        var skyD = getSkyData();
-        
-        for (var y = Math.floor(halfH) + 1; y < h; y++) {
-            var rowDist = (posZ * h) / (y - halfH);
-            var stepX = rowDist * 2 * planeX / w;
-            var stepY = rowDist * 2 * planeY / w;
-            var posX = px + rowDist * (dirX - planeX);
-            var posY = py + rowDist * (dirY - planeY);
-            
-            var fog = 1;
-            if (isNight) {
-                if (rowDist > FOG_START) {
-                    fog = 1 - ((rowDist - FOG_START) / (FOG_END - FOG_START)) * FOGA;
-                    if (fog < 0) fog = 0;
-                }
-                if (lampOn) {
-                    var dx = S.px - lampX;
-                    var dy = S.py - lampY;
-                    var d = Math.sqrt(dx * dx + dy * dy);
-                    if (d < lampR) {
-                        var lf = 1 - (d / lampR) * 0.5;
-                        if (lf > fog) fog = lf;
-                    }
-                }
-            }
-            
-            var rF = rMul * fog;
-            var gF = gMul * fog;
-            var bF = bMul * fog;
-            
-            for (var x = 0; x < w; x++) {
-                var cellX = Math.floor(posX);
-                var cellY = Math.floor(posY);
-                var ch = map.cell(cellX, cellY);
-                
-                var texD = null;
-                var isWall = false;
-                
-                switch (ch) {
-                    case ',':
-                    case 'S':
-                        texD = roadD;
-                        break;
-                    case '.':
-                        texD = grassD;
-                        break;
-                    case 'i':
-                    case 'P':
-                        texD = floorD;
-                        break;
-                    case 'W':
-                    case 'D':
-                    case 'N':
-                    case 'F':
-                    case 'T':
-                    case 'I':
-                    case 'H':
-                        isWall = true;
-                        texD = roadD;
-                        break;
-                    default:
-                        texD = roadD;
-                        break;
-                }
-                
-                if (texD) {
-                    var texX = Math.floor((posX - cellX) * TEX) & (TEX - 1);
-                    var texY = Math.floor((posY - cellY) * TEX) & (TEX - 1);
-                    var idx = (y * w + x) * 4;
-                    var tIdx = (texY * TEX + texX) * 4;
-                    buf[idx] = texD[tIdx] * rF;
-                    buf[idx + 1] = texD[tIdx + 1] * gF;
-                    buf[idx + 2] = texD[tIdx + 2] * bF;
-                    buf[idx + 3] = 255;
-                }
-                
-                posX += stepX;
-                posY += stepY;
-            }
-        }
-        
-        for (var yC = 0; yC < Math.ceil(halfH); yC++) {
-            var rowDistC = (posZ * h) / (halfH - yC);
-            var stepXC = rowDistC * 2 * planeX / w;
-            var stepYC = rowDistC * 2 * planeY / w;
-            var posXC = px + rowDistC * (dirX - planeX);
-            var posYC = py + rowDistC * (dirY - planeY);
-            
-            var fogC = 1;
-            if (isNight) {
-                if (rowDistC > FOG_START) {
-                    fogC = 1 - ((rowDistC - FOG_START) / (FOG_END - FOG_START)) * FOGA;
-                    if (fogC < 0) fogC = 0;
-                }
-                if (lampOn) {
-                    var dxC = S.px - lampX;
-                    var dyC = S.py - lampY;
-                    var dC = Math.sqrt(dxC * dxC + dyC * dyC);
-                    if (dC < lampR) {
-                        var lfC = 1 - (dC / lampR) * 0.5;
-                        if (lfC > fogC) fogC = lfC;
-                    }
-                }
-            }
-            
-            var rFC = rMul * fogC;
-            var gFC = gMul * fogC;
-            var bFC = bMul * fogC;
-            
-            for (var xC = 0; xC < w; xC++) {
-                var cellXC = Math.floor(posXC);
-                var cellYC = Math.floor(posYC);
-                var chC = map.cell(cellXC, cellYC);
-                
-                var isIndoor = (chC === 'i' || chC === 'P' || chC === 'I' || chC === 'H');
-                var idxC = (yC * w + xC) * 4;
-                
-                if (isIndoor) {
-                    var texCX = Math.floor((posXC - cellXC) * TEX) & (TEX - 1);
-                    var texCY = Math.floor((posYC - cellYC) * TEX) & (TEX - 1);
-                    var tIdxC = (texCY * TEX + texCX) * 4;
-                    buf[idxC] = ceilD[tIdxC] * rFC;
-                    buf[idxC + 1] = ceilD[tIdxC + 1] * gFC;
-                    buf[idxC + 2] = ceilD[tIdxC + 2] * bFC;
-                    buf[idxC + 3] = 255;
-                } else {
-                    var a = dir + Math.atan((2 * xC / w - 1) * PLANE);
-                    var u = ((a / (Math.PI * 2)) % 1 + 1) % 1;
-                    var skyX = Math.floor((u * 4) * SKY_W) % SKY_W;
-                    var skyY = Math.floor((yC / halfH) * SKY_H) % SKY_H;
-                    var sIdx = (skyY * SKY_W + skyX) * 4;
-                    buf[idxC] = skyD[sIdx] * rMul;
-                    buf[idxC + 1] = skyD[sIdx + 1] * gMul;
-                    buf[idxC + 2] = skyD[sIdx + 2] * bMul;
-                    buf[idxC + 3] = 255;
-                }
-                
-                posXC += stepXC;
-                posYC += stepYC;
-            }
-        }
-        
-        ctx.putImageData(imgData, 0, 0);
-    }
-
-    function getFog(dist, isNight, fade) {
-        if (!isNight) return 1;
-        var fog = 1;
-        if (dist > FOG_START) {
-            fog = 1 - ((dist - FOG_START) / (FOG_END - FOG_START)) * FOGA;
-            fog = Math.max(0, fog);
-        }
-        if (lampOn) {
-            var dx = S.px - lampX;
-            var dy = S.py - lampY;
-            var d = Math.sqrt(dx * dx + dy * dy);
-            if (d < lampR) {
-                fog = Math.max(fog, 1 - (d / lampR) * 0.5);
-            }
-        }
-        return fog;
-    }
-
-    function drawWalls(px, py, dirX, dirY, planeX, planeY, isNight, fade, rMul, gMul, bMul) {
-        var map = DD.Map;
-        var w = W;
-        var h = H;
-        var halfH = h / 2;
-        var posZ = 0.5;
-        for (var x = 0; x < w; x++) {
-            var cameraX = 2 * x / w - 1;
-            var rayDirX = dirX + planeX * cameraX;
-            var rayDirY = dirY + planeY * cameraX;
-            var res = map.castRay(px, py, Math.atan2(rayDirY, rayDirX), MAXD);
-            var dist = res.dist;
-            zbuf[x] = dist;
-            var perpDist = dist * Math.cos(Math.atan2(rayDirY, rayDirX) - S.dir);
-            if (perpDist < 0.01) perpDist = 0.01;
-            var lineH = Math.floor(h / perpDist);
-            var drawStart = Math.floor(-lineH / 2 + halfH);
-            var drawEnd = Math.floor(lineH / 2 + halfH);
-            var texKey = getWallTex(res.ch, res.side);
-            var tex = getTex(texKey);
-            var wallX = 0;
-            if (res.side === 0) wallX = py + dist * rayDirY;
-            else wallX = px + dist * rayDirX;
-            wallX -= Math.floor(wallX);
-            var texX = Math.floor(wallX * TEX);
-            if ((res.side === 0 && rayDirX > 0) || (res.side === 1 && rayDirY < 0)) texX = TEX - texX - 1;
-            var fog = getFog(perpDist, isNight, fade);
-            var segId = map.segmentAt(res.cellX, res.cellY);
-            var seg = null;
-            if (segId) {
-                for (var i = 0; i < S.segments.length; i++) {
-                    if (S.segments[i].id === segId) {
-                        seg = S.segments[i];
-                        break;
-                    }
-                }
-            }
-            var hpRatio = 1;
-            if (seg) hpRatio = seg.hp / seg.maxHp;
-            var flash = segFlash[segId] || 0;
-            
-            ctx.drawImage(tex, texX, 0, 1, TEX, x, drawStart, 1, lineH);
-            
-            var overlayAlpha = 0;
-            var overlayColor = '27, 34, 56';
-            if (isNight) {
-                var fogRatio = 0;
-                if (perpDist > FOG_START) {
-                    fogRatio = Math.min(1, (perpDist - FOG_START) / (FOG_END - FOG_START));
-                }
-                overlayAlpha = 0.62 + fogRatio * 0.3;
-                if (overlayAlpha > 0.92) overlayAlpha = 0.92;
-                if (lampOn) {
-                    var dx = S.px - lampX;
-                    var dy = S.py - lampY;
-                    var d = Math.sqrt(dx * dx + dy * dy);
-                    if (d < lampR) {
-                        overlayAlpha *= 0.5;
-                    }
-                }
-                overlayColor = '27, 34, 56';
-            } else {
-                var fogRatioDay = 0;
-                if (perpDist > FOG_START) {
-                    fogRatioDay = Math.min(1, (perpDist - FOG_START) / (FOG_END - FOG_START));
-                }
-                overlayAlpha = fogRatioDay * 0.25;
-                overlayColor = '207, 232, 255';
-            }
-            
-            if (overlayAlpha > 0) {
-                ctx.fillStyle = 'rgba(' + overlayColor + ',' + overlayAlpha + ')';
-                ctx.fillRect(x, drawStart, 1, lineH);
-            }
-            
-            if (flash > 0) {
-                ctx.fillStyle = 'rgba(255, 255, 255, ' + (flash * 10) + ')';
-                ctx.fillRect(x, drawStart, 1, lineH);
-            }
-
-            if (seg && hpRatio < 0.66) {
-                drawCracks(x, drawStart, drawEnd, lineH, hpRatio, fog);
-            }
-            if (seg && seg.barricade > 0) {
-                drawBarricade(x, drawStart, drawEnd, lineH, fog);
-            }
-        }
-    }
-
-    function getWallTex(ch, side) {
-        if (ch === 'W') {
-            var r = S.reinforce || 'r_wood';
-            if (r === 'r_wood') return 'tex_wood';
-            if (r === 'r_brick') return 'tex_brick';
-            if (r === 'r_steel') return 'tex_steel';
-            if (r === 'r_titanium') return 'tex_titanium';
-            return 'tex_wood';
-        }
-        if (ch === 'D') return 'tex_door';
-        if (ch === 'N') return 'tex_window';
-        if (ch === 'F') return 'tex_fence';
-        if (ch === 'T') return 'tex_tree';
-        if (ch === 'I') return 'tex_wood';
-        if (ch === 'H') return 'tex_wood';
-        return 'tex_wood';
-    }
-
-    function drawCracks(x, start, end, lineH, ratio, fog) {
-        var h = H;
-        var w = W;
-        var cracks = ratio < 0.33 ? 5 : 3;
-        for (var i = 0; i < cracks; i++) {
-            var cy = start + Math.floor(Math.random() * lineH);
-            if (cy < 0 || cy >= h) continue;
-            ctx.fillStyle = 'rgba(255, 215, 0, 0.8)';
-            ctx.fillRect(x, cy, 1, 1);
-        }
-    }
-
-    function drawBarricade(x, start, end, lineH, fog) {
-        var h = H;
-        var w = W;
-        var tex = getTex('tex_barricade');
-        ctx.drawImage(tex, 0, 0, TEX, TEX, x, start, 1, lineH);
-    }
-
-    function drawSprites(px, py, dirX, dirY, planeX, planeY, isNight, fade, rMul, gMul, bMul) {
-        sprList.length = 0;
-        var zombies = S.zombies || [];
-        for (var i = 0; i < zombies.length; i++) {
-            var z = zombies[i];
-            if (z.state === 'dying' && z.dyingT <= 0) continue;
-            var dx = z.x - px;
-            var dy = z.y - py;
-            var dist = Math.sqrt(dx * dx + dy * dy);
-            if (dist > MAXD) continue;
-            var size = 1;
-            if (z.type === 'z_boss_grant' || z.type === 'z_boss_hybrid') size = 1.6;
-            else if (z.type === 'z_tank') size = 1.2;
-            var key = 'zombie_' + z.type + '_' + z.frame;
-            if (z.hitFlash > 0) key = 'zombie_' + z.type + '_hit';
-            if (z.type.indexOf('z_boss') === 0) {
-                key = 'boss_' + z.type + '_' + z.frame;
-                if (z.hitFlash > 0) key = 'boss_' + z.type + '_hit';
-            }
-            sprList.push({ x: z.x, y: z.y, dist: dist, type: 'zombie', key: key, size: size, z: z });
-        }
-        var turrets = S.turrets || [];
-        for (var j = 0; j < turrets.length; j++) {
-            var t = turrets[j];
-            var dx2 = t.x - px;
-            var dy2 = t.y - py;
-            var dist2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
-            if (dist2 > MAXD) continue;
-            var key2 = 'turret_' + t.tid;
-            var yOffset = 0;
-            if (t.mountId === 'm_roof' || t.mountId === 'm_attic' || t.mountId === 'm_balcony') {
-                yOffset = 0.6;
-            } else if (t.mountId === 'm_window') {
-                yOffset = 0.25;
-            }
-            var flip = false;
-            if (t.targetId !== -1 && t.targetId !== undefined) {
-                var targetZ = null;
-                for (var zi = 0; zi < zombies.length; zi++) {
-                    if (zombies[zi].id === t.targetId) {
-                        targetZ = zombies[zi];
-                        break;
-                    }
-                }
-                if (targetZ) {
-                    var tx = targetZ.x - px;
-                    var ty = targetZ.y - py;
-                    var invDet = 1.0 / (planeX * dirY - dirX * planeY);
-                    var transformX = invDet * (dirY * tx - dirX * ty);
-                    if (transformX < 0) flip = true;
-                }
-            }
-            sprList.push({ x: t.x, y: t.y, dist: dist2, type: 'turret', key: key2, size: 0.9, yOffset: yOffset, flip: flip, z: t });
-        }
-        var traps = S.traps || [];
-        for (var k = 0; k < traps.length; k++) {
-            var tr = traps[k];
-            var dx3 = tr.x - px;
-            var dy3 = tr.y - py;
-            var dist3 = Math.sqrt(dx3 * dx3 + dy3 * dy3);
-            if (dist3 > MAXD) continue;
-            var key3 = 'icon_' + tr.tid;
-            sprList.push({ x: tr.x, y: tr.y, dist: dist3, type: 'trap', key: key3, size: 0.3, yOffset: 0, z: tr });
-        }
-        var decor = S.decor || [];
-        for (var m = 0; m < decor.length; m++) {
-            var d = decor[m];
-            var dx4 = d.x - px;
-            var dy4 = d.y - py;
-            var dist4 = Math.sqrt(dx4 * dx4 + dy4 * dy4);
-            if (dist4 > MAXD) continue;
-            var key4 = 'icon_' + d.did;
-            var yOff4 = 0;
-            if (d.did === 'd_lamp') yOff4 = 0.5;
-            sprList.push({ x: d.x, y: d.y, dist: dist4, type: 'decor', key: key4, size: 0.4, yOffset: yOff4, z: d });
-        }
-        var projs = S.projectiles || [];
-        for (var n = 0; n < projs.length; n++) {
-            var p = projs[n];
-            var dx5 = p.x - px;
-            var dy5 = p.y - py;
-            var dist5 = Math.sqrt(dx5 * dx5 + dy5 * dy5);
-            if (dist5 > MAXD) continue;
-            var key5 = p.kind === 'slime' ? 'projectile_slime' : 'projectile_grenade';
-            sprList.push({ x: p.x, y: p.y, dist: dist5, type: 'proj', key: key5, size: 0.2, yOffset: 0.2, z: p });
-        }
-        var effects = S.effects || [];
-        for (var o = 0; o < effects.length; o++) {
-            var e = effects[o];
-            var dx6 = e.x - px;
-            var dy6 = e.y - py;
-            var dist6 = Math.sqrt(dx6 * dx6 + dy6 * dy6);
-            if (dist6 > MAXD) continue;
-            var key6 = 'icon_' + e.kind;
-            sprList.push({ x: e.x, y: e.y, dist: dist6, type: 'fx', key: key6, size: 0.3, yOffset: e.z || 0, z: e });
-        }
-        if (heartPos) {
-            var dx7 = heartPos[0] - px;
-            var dy7 = heartPos[1] - py;
-            var dist7 = Math.sqrt(dx7 * dx7 + dy7 * dy7);
-            if (dist7 < MAXD) {
-                sprList.push({ x: heartPos[0], y: heartPos[1], dist: dist7, type: 'heart', key: 'icon_heart', size: 0.8, yOffset: 0, z: null });
-            }
-        }
-        sprList.sort(function (a, b) { return b.dist - a.dist; });
-        var w = W;
-        var h = H;
-        var halfH = h / 2;
-        var invDet = 1.0 / (planeX * dirY - dirX * planeY);
-        for (var s = 0; s < sprList.length; s++) {
-            var sp = sprList[s];
-            var sx = sp.x - px;
-            var sy = sp.y - py;
-            var transformX = invDet * (dirY * sx - dirX * sy);
-            var transformY = invDet * (-planeY * sx + planeX * sy);
-            if (transformY <= 0.1) continue;
-            var screenX = Math.floor((w / 2) * (1 + transformX / transformY));
-            var spriteH = Math.abs(Math.floor(h / transformY)) * sp.size;
-            var spriteW = spriteH;
-            var drawStartY = Math.floor(-spriteH / 2 + halfH + (sp.yOffset || 0) * spriteH);
-            var drawEndY = Math.floor(spriteH / 2 + halfH + (sp.yOffset || 0) * spriteH);
-            var drawStartX = Math.floor(-spriteW / 2 + screenX);
-            var drawEndX = Math.floor(spriteW / 2 + screenX);
-            var img = getSprite(sp.key);
-            
-            var visible = false;
-            for (var x = Math.max(0, drawStartX); x < Math.min(w, drawEndX); x++) {
-                if (transformY < zbuf[x]) {
-                    visible = true;
-                    break;
-                }
-            }
-            if (!visible) continue;
-
-            var texX = 0;
-            if (sp.flip) {
-                ctx.save();
-                ctx.translate(screenX, 0);
-                ctx.scale(-1, 1);
-                ctx.drawImage(img, 0, 0, img.width, img.height, -spriteW / 2, drawStartY, spriteW, spriteH);
-                ctx.restore();
-            } else {
-                ctx.drawImage(img, 0, 0, img.width, img.height, drawStartX, drawStartY, spriteW, spriteH);
-            }
-            
-            var overlayAlpha = 0;
-            var overlayColor = '27, 34, 56';
-            if (isNight) {
-                var fogRatio = 0;
-                if (transformY > FOG_START) {
-                    fogRatio = Math.min(1, (transformY - FOG_START) / (FOG_END - FOG_START));
-                }
-                overlayAlpha = 0.62 + fogRatio * 0.3;
-                if (overlayAlpha > 0.92) overlayAlpha = 0.92;
-                if (lampOn) {
-                    var dx = S.px - lampX;
-                    var dy = S.py - lampY;
-                    var d = Math.sqrt(dx * dx + dy * dy);
-                    if (d < lampR) {
-                        overlayAlpha *= 0.5;
-                    }
-                }
-                overlayColor = '27, 34, 56';
-                overlayAlpha *= 0.8;
-            } else {
-                var fogRatioDay = 0;
-                if (transformY > FOG_START) {
-                    fogRatioDay = Math.min(1, (transformY - FOG_START) / (FOG_END - FOG_START));
-                }
-                overlayAlpha = fogRatioDay * 0.25;
-                overlayColor = '207, 232, 255';
-            }
-            
-            if (overlayAlpha > 0) {
-                ctx.fillStyle = 'rgba(' + overlayColor + ',' + overlayAlpha + ')';
-                ctx.fillRect(drawStartX, drawStartY, spriteW, spriteH);
-            }
-            
-            if (sp.type === 'turret' && turretFlash[sp.z.tid] > 0) {
-                var flashAlpha = turretFlash[sp.z.tid] / 0.06;
-                ctx.fillStyle = 'rgba(255, 255, 150, ' + flashAlpha + ')';
-                ctx.beginPath();
-                ctx.arc(screenX, drawStartY + spriteH * 0.3, spriteH * 0.15, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        }
-    }
-
-    function drawWeapon(isNight, fade) {
-        var gid = S.weapon || 'g_pistol';
-        var key = 'weapon_' + gid;
-        if (weaponAnim.fireT > 0) key += '_fire';
-        var img = getSprite(key);
-        var w = W;
-        var h = H;
-        var bobX = Math.sin(weaponAnim.bob) * 4;
-        var bobY = Math.cos(weaponAnim.bob * 0.5) * 2;
-        var recoilX = weaponAnim.recoil * 10;
-        var recoilY = weaponAnim.recoil * 5;
-        var switchY = weaponAnim.switchT * 50;
-        var x = w - img.width * 0.6 + bobX + recoilX;
-        var y = h - img.height * 0.5 + bobY + recoilY + switchY;
-        ctx.globalAlpha = 1;
-        ctx.drawImage(img, x, y, img.width * 0.6, img.height * 0.5);
-        ctx.globalAlpha = 1;
-    }
-
-    function drawCrosshair() {
-        var w = W;
-        var h = H;
-        var cx = w / 2;
-        var cy = h / 2;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(cx - 5, cy);
-        ctx.lineTo(cx + 5, cy);
-        ctx.moveTo(cx, cy - 5);
-        ctx.lineTo(cx, cy + 5);
-        ctx.stroke();
-        if (hurtT > 0) {
-            ctx.strokeStyle = 'rgba(255,0,0,' + (hurtT * 5) + ')';
-            ctx.lineWidth = 4;
-            ctx.strokeRect(2, 2, w - 4, h - 4);
+        drawWeapon(vm);
+        // UI(DOM)가 가장자리 방향 화살표를 그리면 캔버스 쐐기는 생략(중복 방지)
+        if (!(DD.UI && DD.UI.ownsMinimap)) drawDamageIndicators();
+        else if (damageIndicators.length) drawEdgeGlow();
+        if (DD.Weapons && DD.Weapons.drawOverlay) {
+            try { DD.Weapons.drawOverlay(ctx, W, H); } catch (e) { logOnce(e); }
         }
         if (downT > 0) {
-            ctx.fillStyle = 'rgba(128,128,128,0.5)';
-            ctx.fillRect(0, 0, w, h);
+            ctx.fillStyle = 'rgba(70,70,80,0.5)';
+            ctx.fillRect(0, 0, W, H);
+        }
+        if (!(DD.UI && DD.UI.ownsMinimap)) {
+            drawMinimap();
+            drawGuideArrow();
         }
     }
 
-    function drawOverlays(isNight, fade) {
-        var w = W;
-        var h = H;
-        if (isNight) {
-            ctx.fillStyle = 'rgba(27,34,56,' + (0.3 * fade) + ')';
-            ctx.fillRect(0, 0, w, h);
-        } else {
-            ctx.fillStyle = 'rgba(255,200,100,' + (0.1 * (1 - fade)) + ')';
-            ctx.fillRect(0, 0, w, h);
+    function safeVM() { try { return DD.Weapons.getViewModel(); } catch (e) { return null; } }
+    var loggedErr = false;
+    function logOnce(e) { if (!loggedErr) { loggedErr = true; if (window.console) console.warn('[render overlay]', e); } }
+
+    // 처음 몇 프레임 동안 텍스처·스프라이트를 미리 준비 (첫 밤 끊김 방지)
+    function warmUp() {
+        if (!warmQueue) {
+            warmQueue = [];
+            var zt = ['z_slow', 'z_runner', 'z_tank', 'z_splatter', 'z_remote', 'z_sparkle'];
+            var bt = ['z_boss_grant', 'z_boss_demon', 'z_boss_hybrid'];
+            var tt = ['t_minigun', 't_shotgun', 't_freeze', 't_rocket', 't_tesla', 't_sniper', 't_sticky'];
+            ['tex_wood', 'tex_door', 'tex_grass', 'tex_road', 'tex_floor', 'tex_brick', 'tex_steel', 'tex_titanium'].forEach(function (k) { warmQueue.push(['t', k]); });
+            zt.forEach(function (z) { warmQueue.push(['s', 'zombie_' + z + '_0'], ['s', 'zombie_' + z + '_1'], ['s', 'zombie_' + z + '_2'], ['s', 'zombie_' + z + '_3']); });
+            warmQueue.push(['s', 'icon_heart']);
+            tt.forEach(function (t) { warmQueue.push(['s', 'turret_' + t]); });
+            bt.forEach(function (b) { for (var f = 0; f < 4; f++) warmQueue.push(['s', 'boss_' + b + '_' + f]); });
+        }
+        if (!warmQueue.length) return;
+        if (!(DD.Assets && DD.Assets.isReady ? DD.Assets.isReady() : S.state !== 'loading')) return;
+        var t0 = performance.now();
+        while (warmQueue.length && performance.now() - t0 < 6) {
+            var it = warmQueue.shift();
+            var img = DD.Assets.get(it[1]);
+            if (!isRealImage(img)) continue;
+            if (it[0] === 't') getTex(it[1]); else getSpr(it[1]);
         }
     }
 
-    function setResolution(w, h) {
-        W = w;
-        H = h;
-        if (cv) {
-            cv.width = w;
-            cv.height = h;
-            imgData = ctx.createImageData(w, h);
-            buf = imgData.data;
-            buf32 = new Uint32Array(buf.buffer);
-            zbuf = new Float32Array(w);
+    // ---------- 벽 (열마다 DDA) ----------
+    function castWalls() {
+        var px = cam.x, py = cam.y;
+        var half = H / 2;
+        var segs = S.segments || [];
+        var cracks = null;
+        var roof = texRoofBand();
+        var barT = null;
+        var mapX0 = Math.floor(px), mapY0 = Math.floor(py);
+        var inB0 = mapX0 >= 0 && mapY0 >= 0 && mapX0 < GW && mapY0 < GH;
+        var startK = inB0 ? G[mapY0 * GW + mapX0] : K_OUT;
+
+        for (var x = 0; x < W; x++) {
+            var camX = 2 * (x + 0.5) / W - 1;
+            var rdx = cam.dx + cam.plx * camX, rdy = cam.dy + cam.ply * camX;
+            var mapX = mapX0, mapY = mapY0;
+            var ddx = Math.abs(1 / (rdx || 1e-9)), ddy = Math.abs(1 / (rdy || 1e-9));
+            var stepX, stepY, sdx, sdy;
+            if (rdx < 0) { stepX = -1; sdx = (px - mapX) * ddx; } else { stepX = 1; sdx = (mapX + 1 - px) * ddx; }
+            if (rdy < 0) { stepY = -1; sdy = (py - mapY) * ddy; } else { stepY = 1; sdy = (mapY + 1 - py) * ddy; }
+            var side = 0, hitK = 0, perp = MAXD, prevK = startK, nL = 0, hitCell = -1, guard = 0;
+            // 시작 칸이 벽 안이면(문 칸 등) 그냥 진행
+            while (guard++ < 96) {
+                if (sdx < sdy) { sdx += ddx; mapX += stepX; side = 0; } else { sdy += ddy; mapY += stepY; side = 1; }
+                var d = side === 0 ? sdx - ddx : sdy - ddy;
+                if (d > MAXD) break;
+                if (mapX < 0 || mapY < 0 || mapX >= GW || mapY >= GH) {
+                    // 지도 밖: 바깥쪽으로 나가는 중이면 더 볼 것 없음
+                    if ((mapX < 0 && stepX < 0) || (mapX >= GW && stepX > 0) || (mapY < 0 && stepY < 0) || (mapY >= GH && stepY > 0)) break;
+                    prevK = K_OUT;
+                    continue;
+                }
+                var ci = mapY * GW + mapX;
+                var k = G[ci];
+                if (k >= 10) {
+                    if (k === K_WIN || k === K_FENCE) {
+                        if (nL < MAXL) {
+                            var li = x * MAXL + nL;
+                            layD[li] = d; laySide[li] = side; layK[li] = k; layCell[li] = ci; layIn[li] = INDOOR[prevK];
+                            var wx = side === 0 ? py + d * rdy : px + d * rdx;
+                            wx -= Math.floor(wx);
+                            if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) wx = 1 - wx;
+                            layU[li] = wx;
+                            nL++;
+                        }
+                        prevK = k;
+                        continue;
+                    }
+                    hitK = k; perp = d; hitCell = ci;
+                    break;
+                }
+                prevK = k;
+            }
+            layN[x] = nL;
+            zcol[x] = perp;
+            if (!hitK) { wTop[x] = 0; wBot[x] = 0; continue; }
+
+            var sc = FOCAL / perp;
+            var indoorFace = INDOOR[prevK] === 1;
+            var hgt = (!indoorFace && (hitK === K_WALL || hitK === K_DOOR)) ? 1.3 : 1.0;
+            var top = half - (hgt - POSZ) * sc, bot = half + POSZ * sc;
+            var y0 = Math.max(0, Math.ceil(top - 0.5)), y1 = Math.min(H, Math.ceil(bot - 0.5));
+            wTop[x] = y0; wBot[x] = y1;
+            if (y1 <= y0) continue;
+
+            var u = side === 0 ? py + perp * rdy : px + perp * rdx;
+            var wxw = side === 0 ? px + perp * rdx : u;
+            var wyw = side === 0 ? u : py + perp * rdy;
+            u -= Math.floor(u);
+            if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) u = 1 - u;
+
+            var tex = wallTexFor(hitK);
+            var lvl = 0, tpp = tex.lv[0].h / sc;
+            while (tpp > 1.6 && lvl < tex.lv.length - 1) { tpp *= 0.5; lvl++; }
+            var T = tex.lv[lvl], td = T.d, tw = T.w, th = T.h;
+            var tx = Math.min(tw - 1, (u * tw) | 0);
+            var R = roof.lv[Math.min(lvl, roof.lv.length - 1)], rd = R.d, rw = R.w, rh = R.h;
+            var rtx = Math.min(rw - 1, (u * rw * 2) | 0) & (rw - 1);
+
+            var di = Math.min(LUTN - 1, (perp * 16) | 0) * 6;
+            var Lt = indoorFace ? LI : LO;
+            var shadeSide = side === 1 ? 0.84 : 1.0;
+            var lmp = lampAt(wxw - (side === 0 ? stepX * 0.01 : 0), wyw - (side === 1 ? stepY * 0.01 : 0));
+            var mr = Lt[di] * shadeSide + lmp * LAMP_KR, mg = Lt[di + 1] * shadeSide + lmp * LAMP_KG, mb = Lt[di + 2] * shadeSide + lmp * LAMP_KB;
+            var fr = Lt[di + 3], fg = Lt[di + 4], fb = Lt[di + 5];
+
+            var si = GSEG[hitCell], seg = si >= 0 ? segs[si] : null;
+            var cl = crackLevel(seg), cm = null;
+            if (cl) { if (!cracks) cracks = crackMasks(); cm = cracks[cl]; }
+            var flash = seg ? (segFlash[seg.id] || 0) * 6 : 0;
+            if (flash > 1) flash = 1;
+            var bar = seg && seg.barricade > 0;
+            var B = null;
+            if (bar) { if (!barT) barT = texBarricade(); B = barT.lv[Math.min(lvl, barT.lv.length - 1)]; }
+            var hsh = (hitCell * 2654435761) >>> 0;
+            var cu = (((hsh & 1) ? 1 - u : u) * 127) | 0, cvo = ((hsh >>> 3) & 127);
+
+            var invSc = 1 / sc;
+            for (var y = y0; y < y1; y++) {
+                var z = POSZ + (half - (y + 0.5)) * invSc;
+                var c, ao = 1;
+                var v;
+                if (z > 1.0) {
+                    var vb = (hgt - z) / (hgt - 1);
+                    c = rd[(Math.min(rh - 1, (vb * rh) | 0)) * rw + rtx];
+                } else {
+                    v = 1 - z;
+                    if (v < 0) v = 0;
+                    var ty = Math.min(th - 1, (v * th) | 0);
+                    c = td[ty * tw + tx];
+                    if (B) {
+                        var bc = B.d[Math.min(B.h - 1, (v * B.h) | 0) * B.w + Math.min(B.w - 1, (u * B.w) | 0)];
+                        if ((bc >>> 24) > 120) c = bc;
+                    }
+                    if (cm) {
+                        var ca = cm[((((v * 128) | 0) + cvo) & 127) << 7 | cu];
+                        if (ca) { var kf = 1 - ca / 255 * 0.7; c = (((c & 255) * kf) | 0) | ((((c >>> 8) & 255) * kf) << 8) | ((((c >>> 16) & 255) * kf) << 16); }
+                    }
+                    if (z < 0.14) ao = 0.62 + z * 2.7;
+                    else if (indoorFace && z > 0.92) ao = 0.85 + (1 - z) * 1.8;
+                }
+                var o = (y * W + x) << 2;
+                var r = (c & 255) * mr * ao + fr, gg = ((c >>> 8) & 255) * mg * ao + fg, b = ((c >>> 16) & 255) * mb * ao + fb;
+                if (flash) { r += (255 - r) * flash * 0.6; gg += (230 - gg) * flash * 0.6; b += (200 - b) * flash * 0.6; }
+                buf8[o] = r; buf8[o + 1] = gg; buf8[o + 2] = b;
+                zpix[y * W + x] = perp;
+            }
         }
+    }
+
+    // ---------- 바닥 / 천장 / 하늘 ----------
+    var floorTex = [];
+    function drawFloorCeil() {
+        var half = H / 2;
+        var px = cam.x, py = cam.y;
+        var road = getTex('tex_road'), grass = getTex('tex_grass'), floor = getTex('tex_floor');
+        var ceil = texCeiling();
+        var rub = rubbleTex();
+        floorTex[K_OUT] = grass; floorTex[K_ROAD] = road; floorTex[K_SPAWN] = spawnTex(); floorTex[K_GRASS] = grass;
+        floorTex[K_FLOOR] = floor; floorTex[K_HEART] = floor; floorTex[K_RUBBLE] = rub;
+        for (var kk = 10; kk < 16; kk++) floorTex[kk] = grass;
+        var dimK = new Float32Array(16); for (var q = 0; q < 16; q++) dimK[q] = 1;
+        dimK[K_OUT] = 0.82;
+        var sky = getSky();
+        var skyN = sky.n, skyD = sky.d, skyMix = sky.mix;
+        var skyU0 = ((cam.dir / TAU) * SKY_W) % SKY_W; if (skyU0 < 0) skyU0 += SKY_W;
+        var dirX = cam.dx, dirY = cam.dy, plX = cam.plx, plY = cam.ply;
+        var lampsOn = nightT > 0.01 && lamps.length > 0;
+        var lvData = [], lvW = [], lvM = [];
+
+        for (var y = 0; y < H; y++) {
+            var isFloor = y >= half;
+            var dy = isFloor ? (y + 0.5 - half) : (half - (y + 0.5));
+            var rowDist = (isFloor ? POSZ : (1 - POSZ)) * FOCAL / dy;
+            var stepX = rowDist * 2 * plX / W, stepY = rowDist * 2 * plY / W;
+            var wx = px + rowDist * (dirX - plX) + stepX * 0.5, wy = py + rowDist * (dirY - plY) + stepY * 0.5;
+            var di = Math.min(LUTN - 1, (rowDist * 16) | 0) * 6;
+            var oR = LO[di], oG = LO[di + 1], oB = LO[di + 2], oFr = LO[di + 3], oFg = LO[di + 4], oFb = LO[di + 5];
+            var iR = LI[di], iG = LI[di + 1], iB = LI[di + 2], iFr = LI[di + 3], iFg = LI[di + 4], iFb = LI[di + 5];
+            // 밉맵 단계: 한 픽셀이 덮는 세계 폭
+            var wpp = rowDist * 2 * PLANE / W;
+            var row = y * W;
+            var skyRowOff = skyRow[y] * SKY_W;
+            var ceilLv = null;
+            if (!isFloor) {
+                var cl = 0, ct = wpp * ceil.lv[0].w; while (ct > 1.5 && cl < ceil.lv.length - 1) { ct *= 0.5; cl++; }
+                ceilLv = ceil.lv[cl];
+            } else {
+                for (var t = 0; t < 16; t++) {
+                    var tex = floorTex[t];
+                    if (!tex) continue;
+                    var l = 0, tt = wpp * tex.lv[0].w; while (tt > 1.2 && l < tex.lv.length - 1) { tt *= 0.5; l++; }
+                    lvData[t] = tex.lv[l].d; lvW[t] = tex.lv[l].w; lvM[t] = tex.lv[l].w - 1;
+                }
+            }
+            for (var x = 0; x < W; x++, wx += stepX, wy += stepY) {
+                if (y >= wTop[x] && y < wBot[x]) continue;
+                var o = (row + x) << 2;
+                var cx = Math.floor(wx), cy = Math.floor(wy);
+                var k = (cx >= 0 && cy >= 0 && cx < GW && cy < GH) ? G[cy * GW + cx] : K_OUT;
+                var c, mr, mg, mb, fr, fg, fb;
+                if (isFloor) {
+                    var tw = lvW[k], m = lvM[k];
+                    c = lvData[k][(((wy - cy) * tw) & m) * tw + (((wx - cx) * tw) & m)];
+                } else if (CEIL[k]) {
+                    var cw = ceilLv.w, cmk = cw - 1;
+                    c = ceilLv.d[(((wy - cy) * cw) & cmk) * cw + (((wx - cx) * cw) & cmk)];
+                } else {
+                    // 하늘
+                    var su = ((skyU0 + colU[x]) | 0) & (SKY_W - 1);
+                    var sc2 = skyN[skyRowOff + su];
+                    if (skyMix > 0 && skyMix < 1) {
+                        var sd = skyD[skyRowOff + su];
+                        buf8[o] = (sc2 & 255) * skyMix + (sd & 255) * (1 - skyMix);
+                        buf8[o + 1] = ((sc2 >>> 8) & 255) * skyMix + ((sd >>> 8) & 255) * (1 - skyMix);
+                        buf8[o + 2] = ((sc2 >>> 16) & 255) * skyMix + ((sd >>> 16) & 255) * (1 - skyMix);
+                    } else {
+                        if (skyMix <= 0) sc2 = skyD[skyRowOff + su];
+                        buf8[o] = sc2 & 255; buf8[o + 1] = (sc2 >>> 8) & 255; buf8[o + 2] = (sc2 >>> 16) & 255;
+                    }
+                    zpix[row + x] = 1e9;
+                    continue;
+                }
+                if (INDOOR[k]) { mr = iR; mg = iG; mb = iB; fr = iFr; fg = iFg; fb = iFb; }
+                else { mr = oR; mg = oG; mb = oB; fr = oFr; fg = oFg; fb = oFb; }
+                var dm = dimK[k];
+                if (lampsOn) {
+                    var lp = 0;
+                    for (var li = 0; li < lamps.length; li++) {
+                        var ddx = wx - lamps[li].x, ddy = wy - lamps[li].y, d2 = ddx * ddx + ddy * ddy;
+                        if (d2 < LAMP_R2) { var vv = 1 - d2 / LAMP_R2; vv *= vv; if (vv > lp) lp = vv; }
+                    }
+                    if (lp) { lp *= nightT; mr += lp * LAMP_KR; mg += lp * LAMP_KG; mb += lp * LAMP_KB; }
+                }
+                buf8[o] = (c & 255) * mr * dm + fr;
+                buf8[o + 1] = ((c >>> 8) & 255) * mg * dm + fg;
+                buf8[o + 2] = ((c >>> 16) & 255) * mb * dm + fb;
+                zpix[row + x] = rowDist;
+            }
+        }
+    }
+
+    function rubbleTex() {
+        return procTex('rubfloor', 128, 128, function (g, w, h) {
+            try { g.drawImage(DD.Assets.get('tex_road'), 0, 0, w, h); } catch (e) { g.fillStyle = '#666'; g.fillRect(0, 0, w, h); }
+            g.fillStyle = 'rgba(90,60,30,0.55)'; g.fillRect(0, 0, w, h);
+            for (var i = 0; i < 40; i++) { g.fillStyle = i % 2 ? 'rgba(60,40,20,0.6)' : 'rgba(170,130,90,0.5)'; g.fillRect((i * 29) % w, (i * 47) % h, 6 + i % 7, 3 + i % 4); }
+        }, true);
+    }
+    function spawnTex() {
+        return procTex('spawnfloor', 128, 128, function (g, w, h) {
+            try { g.drawImage(DD.Assets.get('tex_road'), 0, 0, w, h); } catch (e) { g.fillStyle = '#666'; g.fillRect(0, 0, w, h); }
+            // 무덤 흙더미 + 맨홀 느낌
+            var gr = g.createRadialGradient(64, 64, 6, 64, 64, 56);
+            gr.addColorStop(0, '#2a1a0e'); gr.addColorStop(0.6, '#4a3220'); gr.addColorStop(1, 'rgba(74,50,32,0)');
+            g.fillStyle = gr; g.beginPath(); g.arc(64, 64, 56, 0, TAU); g.fill();
+            g.strokeStyle = 'rgba(120,200,90,0.55)'; g.lineWidth = 3;
+            g.beginPath(); g.moveTo(40, 60); g.lineTo(58, 70); g.lineTo(80, 52); g.lineTo(92, 74); g.stroke();
+        }, true);
+    }
+
+    function getSky() {
+        var mix = nightT;
+        if (!skyNight && mix > 0) skyNight = buildSkyNight();
+        if (!skyDay && mix < 1) skyDay = buildSkyDay();
+        return { n: skyNight || skyDay, d: skyDay || skyNight, mix: skyNight ? (skyDay ? mix : 1) : 0 };
+    }
+
+    // ---------- 반투명 층 (울타리, 창문) : 먼 것부터 ----------
+    function drawLayers() {
+        var half = H / 2;
+        var segs = S.segments || [];
+        var px = cam.x, py = cam.y;
+        var fence = texFence(), win = texWindow(), roof = texRoofBand();
+        var cracks = null, barT = null;
+        for (var x = 0; x < W; x++) {
+            var n = layN[x];
+            if (!n) continue;
+            var camX = 2 * (x + 0.5) / W - 1;
+            var rdx = cam.dx + cam.plx * camX, rdy = cam.dy + cam.ply * camX;
+            for (var li = n - 1; li >= 0; li--) {
+                var i = x * MAXL + li;
+                var perp = layD[i];
+                if (perp >= zcol[x]) continue;
+                var k = layK[i];
+                var sc = FOCAL / perp;
+                var indoorFace = layIn[i] === 1;
+                var hgt = (k === K_WIN && !indoorFace) ? 1.3 : 1.0;
+                var top = half - (hgt - POSZ) * sc, bot = half + POSZ * sc;
+                var y0 = Math.max(0, Math.ceil(top - 0.5)), y1 = Math.min(H, Math.ceil(bot - 0.5));
+                if (y1 <= y0) continue;
+                var tex = k === K_FENCE ? fence : win;
+                var lvl = 0, tpp = tex.lv[0].h / sc;
+                while (tpp > 1.6 && lvl < tex.lv.length - 1) { tpp *= 0.5; lvl++; }
+                var T = tex.lv[lvl], td = T.d, tw = T.w, th = T.h;
+                var u = layU[i];
+                var tx = Math.min(tw - 1, (u * tw) | 0);
+                var R = roof.lv[Math.min(lvl, roof.lv.length - 1)];
+                var rtx = Math.min(R.w - 1, (u * R.w * 2) | 0) & (R.w - 1);
+                var di = Math.min(LUTN - 1, (perp * 16) | 0) * 6;
+                var Lt = indoorFace ? LI : LO;
+                var sh = laySide[i] === 1 ? 0.86 : 1;
+                var ci = layCell[i];
+                var lmp = lampAt((ci % GW) + 0.5, ((ci / GW) | 0) + 0.5);
+                var mr = Lt[di] * sh + lmp * LAMP_KR, mg = Lt[di + 1] * sh + lmp * LAMP_KG, mb = Lt[di + 2] * sh + lmp * LAMP_KB;
+                var fr = Lt[di + 3], fg = Lt[di + 4], fb = Lt[di + 5];
+                var si = GSEG[ci], seg = si >= 0 ? segs[si] : null;
+                var cl = crackLevel(seg), cm = null;
+                if (cl) { if (!cracks) cracks = crackMasks(); cm = cracks[cl]; }
+                var flash = seg ? Math.min(1, (segFlash[seg.id] || 0) * 6) : 0;
+                var B = null;
+                if (seg && seg.barricade > 0) { if (!barT) barT = texBarricade(); B = barT.lv[Math.min(lvl, barT.lv.length - 1)]; }
+                var hsh = (ci * 2654435761) >>> 0;
+                var cu = (((hsh & 1) ? 1 - u : u) * 127) | 0, cvo = ((hsh >>> 3) & 127);
+                var invSc = 1 / sc;
+                for (var y = y0; y < y1; y++) {
+                    var p = y * W + x;
+                    if (zpix[p] <= perp) continue;
+                    var z = POSZ + (half - (y + 0.5)) * invSc;
+                    var c, a;
+                    if (z > 1.0) {
+                        var vb = (hgt - z) / (hgt - 1);
+                        c = R.d[Math.min(R.h - 1, (vb * R.h) | 0) * R.w + rtx]; a = 255;
+                    } else {
+                        var v = 1 - z; if (v < 0) v = 0;
+                        c = td[Math.min(th - 1, (v * th) | 0) * tw + tx];
+                        a = c >>> 24;
+                        if (B) {
+                            var bc = B.d[Math.min(B.h - 1, (v * B.h) | 0) * B.w + Math.min(B.w - 1, (u * B.w) | 0)];
+                            if ((bc >>> 24) > 120) { c = bc; a = 255; }
+                        }
+                        if (cm && a > 0) {
+                            var ca = cm[((((v * 128) | 0) + cvo) & 127) << 7 | cu];
+                            if (ca) {
+                                if (a < 200) { c = 0xffe8eef4; a = Math.max(a, ca); } // 유리 금 = 흰 선
+                                else { var kf = 1 - ca / 255 * 0.85; c = (((c & 255) * kf) | 0) | ((((c >>> 8) & 255) * kf) << 8) | ((((c >>> 16) & 255) * kf) << 16); }
+                            }
+                        }
+                    }
+                    if (a < 8) continue;
+                    var o = p << 2;
+                    var r = (c & 255) * mr + fr, g = ((c >>> 8) & 255) * mg + fg, b = ((c >>> 16) & 255) * mb + fb;
+                    if (flash) { r += (255 - r) * flash * 0.6; g += (230 - g) * flash * 0.6; b += (200 - b) * flash * 0.6; }
+                    if (a >= 200) {
+                        buf8[o] = r; buf8[o + 1] = g; buf8[o + 2] = b;
+                        zpix[p] = perp;
+                    } else {
+                        var af = a / 255;
+                        buf8[o] = buf8[o] * (1 - af) + r * af;
+                        buf8[o + 1] = buf8[o + 1] * (1 - af) + g * af;
+                        buf8[o + 2] = buf8[o + 2] * (1 - af) + b * af;
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------- 투영 ----------
+    var pj = { sx: 0, ty: 0, sc: 0 };
+    function project(wx, wy) {
+        var dx = wx - cam.x, dy = wy - cam.y;
+        var inv = 1 / (cam.plx * cam.dy - cam.dx * cam.ply);
+        var tX = inv * (cam.dy * dx - cam.dx * dy);
+        var tY = inv * (-cam.ply * dx + cam.plx * dy);
+        pj.ty = tY;
+        if (tY <= 0.05) return false;
+        pj.sx = W / 2 + (tX / tY) * (W / 2);
+        pj.sc = FOCAL / tY;
+        return true;
+    }
+
+    // ---------- 바닥 위 타원 (그림자, 잔해 자국) ----------
+    function floorEllipse(wx, wy, rad, cr, cg, cb, alpha, soft) {
+        if (!project(wx, wy)) return;
+        var tY = pj.ty;
+        if (tY < 0.2) return;
+        var half = H / 2;
+        var yNear = half + POSZ * FOCAL / Math.max(0.15, tY - rad);
+        var yFar = half + POSZ * FOCAL / (tY + rad);
+        var y0 = Math.max(0, Math.floor(yFar)), y1 = Math.min(H - 1, Math.ceil(yNear));
+        var rx = rad * pj.sc * 1.1;
+        var x0 = Math.max(0, Math.floor(pj.sx - rx)), x1 = Math.min(W - 1, Math.ceil(pj.sx + rx));
+        if (x1 < x0 || y1 < y0) return;
+        var plX = cam.plx, plY = cam.ply, dirX = cam.dx, dirY = cam.dy;
+        var r2 = rad * rad;
+        for (var y = y0; y <= y1; y++) {
+            if (y + 0.5 <= half) continue;
+            var rowDist = POSZ * FOCAL / (y + 0.5 - half);
+            var stepX = rowDist * 2 * plX / W, stepY = rowDist * 2 * plY / W;
+            var bx = cam.x + rowDist * (dirX - plX) + stepX * (x0 + 0.5);
+            var by = cam.y + rowDist * (dirY - plY) + stepY * (x0 + 0.5);
+            for (var x = x0; x <= x1; x++, bx += stepX, by += stepY) {
+                var p = y * W + x;
+                if (Math.abs(zpix[p] - rowDist) > 0.02) continue; // 바닥이 보이는 곳만
+                var ex = bx - wx, ey = by - wy, e2 = ex * ex + ey * ey;
+                if (e2 >= r2) continue;
+                var a = alpha * (soft ? (1 - e2 / r2) : 1);
+                var o = p << 2;
+                buf8[o] = buf8[o] * (1 - a) + cr * a;
+                buf8[o + 1] = buf8[o + 1] * (1 - a) + cg * a;
+                buf8[o + 2] = buf8[o + 2] * (1 - a) + cb * a;
+            }
+        }
+    }
+
+    function drawDecalsAndShadows() {
+        var i;
+        for (i = 0; i < decals.length; i++) {
+            var d = decals[i];
+            var f = 1 - d.t / d.life;
+            var lit = 0.35 + 0.65 * (1 - nightT * 0.6);
+            floorEllipse(d.x, d.y, d.r * (d.cr === 50 ? 1 : (0.7 + 0.3 * Math.min(1, d.t * 3))), d.cr * lit, d.cg * lit, d.cb * lit, d.a * f, true);
+        }
+        var zs = S.zombies || [];
+        for (i = 0; i < zs.length; i++) {
+            var z = zs[i];
+            var dx = z.x - cam.x, dy = z.y - cam.y;
+            if (dx * dx + dy * dy > 400) continue;
+            var a = 0.55;
+            if (z.state === 'spawn') a *= clamp(z.spawnT || 0, 0, 1);
+            if (z.state === 'dying') a *= clamp((z.dyingT || 0) / 0.5, 0, 1);
+            floorEllipse(z.x, z.y, zombieRadius(z) * 0.9, 8, 10, 14, a, true);
+        }
+        var ts = S.turrets || [];
+        for (i = 0; i < ts.length; i++) {
+            if (turretElev(ts[i]) > 0.05) continue;
+            floorEllipse(ts[i].x, ts[i].y, 0.42, 8, 10, 14, 0.5, true);
+        }
+        var h = heartXY();
+        floorEllipse(h[0], h[1], 0.42, 20, 14, 10, 0.4, true);
+    }
+
+    // ---------- 좀비 크기 ----------
+    var ZH = {
+        z_slow: 0.84, z_runner: 0.8, z_tank: 1.12, z_splatter: 0.88, z_remote: 0.84, z_sparkle: 0.82,
+        z_boss_grant: 1.9, z_boss_demon: 1.95, z_boss_hybrid: 2.05
+    };
+    function zombieHeight(z) { return ZH[z && z.type] || 0.84; }
+    function zombieRadius(z) { return zombieHeight(z) * 0.36; }
+    // 몸통 반폭(세계 단위) — weapons.js 판정용 공개
+    function zombieHalfWidth(z) {
+        var key = zKey(z, 0);
+        var info = sprCache[key];
+        var h = zombieHeight(z);
+        if (info) return h * (info.bx1 - info.bx0) / (info.by1 - info.by0) * 0.5 * 0.7;
+        return h * 0.25;
+    }
+    function zKey(z, frame) {
+        var boss = z.type && z.type.indexOf('z_boss') === 0;
+        return (boss ? 'boss_' : 'zombie_') + z.type + '_' + (frame | 0);
+    }
+
+    function mountType(t) {
+        var ms = DD.Map && DD.Map.getMounts ? DD.Map.getMounts() : [];
+        for (var i = 0; i < ms.length; i++) if (ms[i].id === t.mountId) return ms[i].type;
+        return null;
+    }
+    function turretElev(t) {
+        var mt = mountType(t);
+        if (mt === 'm_roof' || mt === 'm_balcony') return 1.3;
+        if (mt === 'm_attic') return 1.3;
+        return 0;
+    }
+    // 지붕형 설치대는 옆 집 벽 위(지붕 끝)에 올려 그림
+    var tpos = [0, 0];
+    function turretDrawPos(t) {
+        tpos[0] = t.x; tpos[1] = t.y;
+        if (turretElev(t) <= 0) return tpos;
+        var cx = Math.floor(t.x), cy = Math.floor(t.y), best = null, bd = 9;
+        for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
+            var nx = cx + dx, ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+            var k = G[ny * GW + nx];
+            if (k === K_WALL || k === K_DOOR || k === K_WIN) {
+                var d = dx * dx + dy * dy;
+                if (d < bd) { bd = d; best = [dx, dy]; }
+            }
+        }
+        if (best) { tpos[0] = cx + 0.5 + best[0] * 0.62; tpos[1] = cy + 0.5 + best[1] * 0.62; }
+        return tpos;
+    }
+
+    // ---------- 스프라이트 ----------
+    var sprList = [];
+    function drawSprites(isMenu) {
+        sprList.length = 0;
+        hpBars.length = 0;
+        var i, z;
+        var zs = S.zombies || [];
+        if (isMenu) zs = menuZombies();
+        for (i = 0; i < zs.length; i++) {
+            z = zs[i];
+            if (z.state === 'dying' && z.dyingT <= 0) continue;
+            if (!project(z.x, z.y)) continue;
+            if (pj.ty > MAXD) continue;
+            sprList.push({ t: 'z', o: z, d: pj.ty });
+        }
+        var ts = S.turrets || [];
+        for (i = 0; i < ts.length; i++) {
+            var tp0 = turretDrawPos(ts[i]);
+            if (!project(tp0[0], tp0[1])) continue;
+            sprList.push({ t: 't', o: ts[i], d: pj.ty });
+        }
+        var tr = S.traps || [];
+        for (i = 0; i < tr.length; i++) {
+            if (!project(cpos(tr[i].x), cpos(tr[i].y))) continue;
+            sprList.push({ t: 'trap', o: tr[i], d: pj.ty });
+        }
+        var dc = S.decor || [];
+        for (i = 0; i < dc.length; i++) {
+            if (!project(cpos(dc[i].x), cpos(dc[i].y))) continue;
+            sprList.push({ t: 'decor', o: dc[i], d: pj.ty });
+        }
+        var pr = S.projectiles || [];
+        for (i = 0; i < pr.length; i++) {
+            if (!project(pr[i].x, pr[i].y)) continue;
+            sprList.push({ t: 'proj', o: pr[i], d: pj.ty });
+        }
+        var es = S.enemyShots || [];
+        for (i = 0; i < es.length; i++) {
+            if (!project(es[i].x, es[i].y)) continue;
+            sprList.push({ t: 'spit', o: es[i], d: pj.ty });
+        }
+        var h = heartXY();
+        if (project(h[0], h[1])) sprList.push({ t: 'heart', o: null, d: pj.ty });
+        var segs = S.segments || [];
+        for (i = 0; i < segs.length; i++) {
+            if (!segs[i].broken) continue;
+            var c = segs[i].cells;
+            for (var j = 0; j < c.length; j++) {
+                if (!project(c[j][0] + 0.5, c[j][1] + 0.5)) continue;
+                sprList.push({ t: 'rubble', o: c[j], d: pj.ty, seg: segs[i] });
+            }
+        }
+        sprList.sort(function (a, b) { return b.d - a.d; });
+
+        for (i = 0; i < sprList.length; i++) {
+            var s = sprList[i];
+            switch (s.t) {
+                case 'z': drawZombie(s.o); break;
+                case 't': drawTurret(s.o); break;
+                case 'trap': drawWorldSprite(getSpr('icon_' + s.o.tid), cpos(s.o.x), cpos(s.o.y), 0, 0.22, {}); break;
+                case 'decor': drawDecor(s.o); break;
+                case 'proj': drawProjectile(s.o); break;
+                case 'spit':
+                    var rs = drawWorldSprite(getSpr('projectile_slime'), s.o.x, s.o.y, 0.45, 0.16, { minL: 0.9 });
+                    if (rs) glow(rs.cx, rs.top + rs.h / 2, Math.max(4, rs.h), 90, 200, 60, pj.ty, 0.6);
+                    break;
+                case 'heart':
+                    var hh = heartXY();
+                    var hf = heartFlash > 0 ? heartFlash / 0.15 : 0;
+                    drawWorldSprite(getSpr('icon_heart'), hh[0], hh[1], 0, 0.5, { flash: hf * 0.7, fr: 255, fg: 80, fb: 80, minL: 0.4 });
+                    break;
+                case 'rubble':
+                    drawWorldSprite(sprRubble(), s.o[0] + 0.5, s.o[1] + 0.5, 0, 0.3, {});
+                    break;
+            }
+        }
+    }
+
+    var menuZ = null;
+    function menuZombies() {
+        if (!menuZ) {
+            menuZ = [];
+            var types = ['z_slow', 'z_runner', 'z_tank', 'z_splatter', 'z_sparkle', 'z_remote'];
+            for (var i = 0; i < 6; i++) {
+                var a = i / 6 * TAU;
+                menuZ.push({ id: -1 - i, type: types[i], x: 15.5 + Math.cos(a) * 6.2, y: 15.5 + Math.sin(a) * 6.2, state: 'walk', frame: i % 4, hp: 1, maxHp: 1, hitFlash: 0, spawnT: 1 });
+            }
+        }
+        for (var j = 0; j < menuZ.length; j++) menuZ[j].frame = ((time * 4 + j) | 0) % 4;
+        return menuZ;
+    }
+
+    function drawZombie(z) {
+        var frame = z.frame | 0;
+        if (z.state === 'attack') frame = 3;
+        var info = getSpr(zKey(z, frame));
+        var hgt = zombieHeight(z);
+        var o = { minL: 0.5 + 0.28 * nightT, rim: nightT * 0.4, flip: false };
+        var elev = 0;
+        if (z.state === 'spawn') {
+            var st = clamp(z.spawnT || 0, 0, 1);
+            var e = 1 - Math.pow(1 - st, 2);
+            elev = -(1 - e) * hgt * 1.02;
+            o.wob = Math.sin(time * 40 + z.id) * (1 - st) * 0.04;
+            if (Math.random() < 0.25 && st < 0.9) burst(z.x, z.y, 0.02, 1, [96, 72, 44], 1.0, 0.06);
+        }
+        if (z.alpha != null && z.alpha < 1) o.alpha = clamp(z.alpha, 0.05, 1);
+        if (z.state === 'windup' || z.windupT > 0) {
+            var pul = 0.5 + 0.5 * Math.sin(time * 30);
+            o.flash = 0.25 + 0.35 * pul; o.fr = 255; o.fg = 40; o.fb = 30;
+        }
+        if (z.hitFlash > 0) { o.flash = clamp(z.hitFlash / 0.12, 0, 1) * 0.5; o.fr = 255; o.fg = 250; o.fb = 235; }
+        if (z.freezeT > 0) { o.tr = 0.7; o.tg = 0.92; o.tb = 1.45; }
+        else if (z.slowT > 0) { o.tr = 0.85; o.tg = 1.08; o.tb = 0.75; }
+        if (z.state === 'dying') {
+            var t = 1 - clamp((z.dyingT || 0) / 0.5, 0, 1);
+            o.squash = 1 - 0.45 * t * t;
+            o.shear = t * t * 0.9 * (z.id % 2 ? 1 : -1);
+            o.alpha = (o.alpha == null ? 1 : o.alpha) * (1 - t * t);
+            elev = -0.12 * t * hgt;
+            o.tr = (o.tr || 1) * (1 - 0.35 * t); o.tg = (o.tg || 1) * (1 - 0.1 * t); o.tb = (o.tb || 1) * (1 - 0.35 * t);
+            o.rim = 0;
+        }
+        // 바라보는 방향: 화면에서 옆으로 움직이는 쪽으로 (흔들림 방지 히스테리시스)
+        var f = facing[z.id];
+        if (!f) { f = facing[z.id] = { x: z.x, y: z.y, flip: (z.id % 2) === 0, seen: time }; }
+        var mvx = z.x - f.x, mvy = z.y - f.y;
+        if (z.dir != null && z.state !== 'dying') {
+            var latd = Math.cos(z.dir) * cam.plx + Math.sin(z.dir) * cam.ply;
+            if (latd > 0.15) f.flip = false; else if (latd < -0.15) f.flip = true;
+        } else if (mvx * mvx + mvy * mvy > 0.0025) {
+            var lat = mvx * cam.plx + mvy * cam.ply;
+            if (lat > 0.02) f.flip = false; else if (lat < -0.02) f.flip = true;
+            f.x = z.x; f.y = z.y;
+        }
+        f.seen = time;
+        o.flip = f.flip;
+        var shown = drawWorldSprite(info, z.x, z.y, elev, hgt, o);
+        if (shown && z.state !== 'dying' && z.state !== 'spawn' && z.hp < z.maxHp && pj.ty < 14 && z.maxHp > 0) {
+            hpBars.push({ x: shown.cx, y: shown.top - 5, w: Math.max(14, Math.min(60, shown.w * 0.55)), f: clamp(z.hp / z.maxHp, 0, 1), boss: !!z.boss });
+        }
+    }
+
+    function drawTurret(t) {
+        var info = getSpr('turret_' + t.tid);
+        var elev = turretElev(t);
+        var o = { minL: 0.45, rim: nightT * 0.5 };
+        // 목표 쪽을 보도록 좌우 뒤집기 (그림은 오른쪽을 봄)
+        if (t.targetId !== -1 && t.targetId != null) {
+            var tz = zombieById(t.targetId);
+            if (tz) {
+                var lat = (tz.x - t.x) * cam.plx + (tz.y - t.y) * cam.ply;
+                t._flip = lat < 0;
+            }
+        } else if (t.angle != null) {
+            t._flip = (Math.cos(t.angle) * cam.plx + Math.sin(t.angle) * cam.ply) < 0;
+        }
+        o.flip = !!t._flip;
+        var fl = turretFlash[t.tid] || 0;
+        if (fl > 0) { o.flash = 0.35; o.fr = 255; o.fg = 240; o.fb = 170; }
+        var sz = 0.62 * (1 + 0.07 * ((t.level || 1) - 1));
+        var tp = turretDrawPos(t);
+        var r = drawWorldSprite(info, tp[0], tp[1], elev, sz, o);
+        if (r && fl > 0) {
+            // 총구 불빛
+            var mx = r.cx + (o.flip ? -1 : 1) * r.w * 0.42, my = r.top + r.h * 0.32;
+            glow(mx, my, Math.max(6, r.h * 0.35), 255, 220, 120, pj.ty, 1);
+        }
+        if (r && (t.level || 1) > 1) {
+            hpBars.push({ x: r.cx, y: r.top - 4, lvl: t.level });
+        }
+    }
+
+    function drawDecor(d) {
+        var x = cpos(d.x), y = cpos(d.y);
+        var key = 'icon_' + d.did;
+        var hgt = 0.45, elev = 0;
+        if (d.did === 'd_lamp') hgt = 1.15;
+        else if (d.did === 'd_flag') hgt = 0.95;
+        else if (d.did === 'd_plant') hgt = 0.5;
+        var r = drawWorldSprite(getSpr(key), x, y, elev, hgt, { minL: d.did === 'd_lamp' ? 0.8 : 0 });
+        if (r && d.did === 'd_lamp' && nightT > 0.05) {
+            glow(r.cx, r.top + r.h * 0.12, Math.max(5, r.h * 0.22), 255, 210, 130, pj.ty, nightT);
+        }
+    }
+
+    function drawProjectile(p) {
+        var key = p.kind === 'slime' ? 'projectile_slime' : 'projectile_grenade';
+        var r = drawWorldSprite(getSpr(key), p.x, p.y, 0.32, p.kind === 'slime' ? 0.2 : 0.16, { minL: 0.7 });
+        if (r && p.kind !== 'slime') {
+            glow(r.cx, r.top + r.h / 2, Math.max(4, r.h * 0.8), 255, 160, 60, pj.ty, 0.8);
+            if (Math.random() < 0.5) burst(p.x, p.y, 0.32, 1, [150, 150, 150], 0.3, 0.12, true);
+        }
+    }
+
+    // 범용 월드 스프라이트 (픽셀 버퍼, 픽셀 깊이 판정)
+    // o: flip, flash(0..1), fr/fg/fb(번쩍 색), tr/tg/tb(색조), minL(최소 밝기), rim(0..1), squash, shear, dissolve, wob
+    function drawWorldSprite(info, wx, wy, elev, worldH, o) {
+        if (!info || !project(wx, wy)) return null;
+        var tY = pj.ty;
+        if (tY < 0.2) return null;
+        var sc = pj.sc;
+        var bw = info.bx1 - info.bx0, bh = info.by1 - info.by0;
+        var hScr = worldH * sc * (o.squash || 1);
+        var wScr = worldH * sc * bw / bh;
+        var half = H / 2;
+        var foot = half + (POSZ - elev) * sc;
+        var top = foot - hScr;
+        var cx = pj.sx + (o.wob ? o.wob * sc : 0);
+        var left = cx - wScr / 2;
+        if (left > W || left + wScr < 0 || foot < 0 || top > H) return null;
+        // 밉 단계
+        var lvl = 0, tpp = bh / (worldH * sc);
+        while (tpp > 1.5 && lvl < info.lv.length - 1) { tpp *= 0.5; lvl++; }
+        var L = info.lv[lvl], ld = L.d, lw = L.w, lh = L.h, rim = info.rim[lvl];
+        var scale = 1 / (1 << lvl);
+        var bx0 = info.bx0 * scale, by0 = info.by0 * scale, sbw = bw * scale, sbh = bh * scale;
+
+        // 조명
+        var cxI = Math.floor(wx), cyI = Math.floor(wy);
+        var k = (cxI >= 0 && cyI >= 0 && cxI < GW && cyI < GH) ? G[cyI * GW + cxI] : K_OUT;
+        var Lt = INDOOR[k] ? LI : LO;
+        var di = Math.min(LUTN - 1, (tY * 16) | 0) * 6;
+        var lm = lampAt(wx, wy);
+        var fogK = Lt[di + 3] / lerp(198, 34, nightT);  // 0..1 안개 정도
+        var keep = 1 - Math.min(0.9, fogK);
+        var minL = (o.minL || 0) * keep;
+        var mr = Math.max(Lt[di], minL) + lm * LAMP_KR, mg = Math.max(Lt[di + 1], minL) + lm * LAMP_KG, mb = Math.max(Lt[di + 2], minL * 1.05) + lm * LAMP_KB;
+        var fr = Lt[di + 3], fg = Lt[di + 4], fb = Lt[di + 5];
+        if (o.minL) { fr *= 0.6; fg *= 0.6; fb *= 0.6; }
+        if (o.tr) { mr *= o.tr; mg *= o.tg; mb *= o.tb; }
+        var flash = o.flash || 0, flr = o.fr || 255, flg = o.fg || 255, flb = o.fb || 255;
+        var rimA = (o.rim || 0) * keep;
+        var rimR = 90 * rimA, rimG = 200 * rimA, rimB = 80 * rimA;
+        var alphaMul = o.alpha == null ? 1 : clamp(o.alpha, 0, 1);
+        var shear = o.shear || 0;
+        var flip = !!o.flip;
+
+        var y0 = Math.max(0, Math.ceil(top - 0.5)), y1 = Math.min(H, Math.ceil(foot - 0.5));
+        var invH = sbh / hScr, invW = sbw / wScr;
+        for (var y = y0; y < y1; y++) {
+            var vv = (y + 0.5 - top) * invH;
+            var ty = (by0 + vv) | 0;
+            if (ty < 0 || ty >= lh) continue;
+            var rowOff = ty * lw;
+            var hf = 1 - (y + 0.5 - top) / hScr; // 0 발 .. 1 머리
+            var shx = shear ? shear * hf * hf * wScr * 0.9 : 0;
+            var lx = left + shx;
+            var x0 = Math.max(0, Math.ceil(lx - 0.5)), x1 = Math.min(W, Math.ceil(lx + wScr - 0.5));
+            var base = y * W;
+            for (var x = x0; x < x1; x++) {
+                var p = base + x;
+                if (zpix[p] <= tY) continue;
+                var uu = (x + 0.5 - lx) * invW;
+                var tx = flip ? (bx0 + sbw - uu) | 0 : (bx0 + uu) | 0;
+                if (tx < 0 || tx >= lw) continue;
+                var c = ld[rowOff + tx];
+                var a = c >>> 24;
+                if (a < 20) continue;
+                if (alphaMul < 1) a = a * alphaMul;
+                var r = (c & 255) * mr + fr, g = ((c >>> 8) & 255) * mg + fg, b = ((c >>> 16) & 255) * mb + fb;
+                if (rimA && rim[rowOff + tx]) { r += rimR; g += rimG; b += rimB; }
+                if (flash) { r += (flr - r) * flash; g += (flg - g) * flash; b += (flb - b) * flash; }
+                var o4 = p << 2;
+                if (a >= 235) { buf8[o4] = r; buf8[o4 + 1] = g; buf8[o4 + 2] = b; }
+                else {
+                    var af = a / 255;
+                    buf8[o4] = buf8[o4] * (1 - af) + r * af;
+                    buf8[o4 + 1] = buf8[o4 + 1] * (1 - af) + g * af;
+                    buf8[o4 + 2] = buf8[o4 + 2] * (1 - af) + b * af;
+                }
+            }
+        }
+        // 보이는지(가운데 열이 벽에 안 가려졌는지)
+        var mcx = clamp(cx | 0, 0, W - 1), mcy = clamp(((top + foot) / 2) | 0, 0, H - 1);
+        if (zcol[mcx] <= tY && zpix[mcy * W + mcx] <= tY) return null;
+        return { cx: cx, top: top, w: wScr, h: hScr };
+    }
+
+    // 원형 빛 (덧셈 합성, 깊이 판정)
+    function glow(cx, cy, rad, r, g, b, depth, strength) {
+        var x0 = Math.max(0, Math.floor(cx - rad)), x1 = Math.min(W - 1, Math.ceil(cx + rad));
+        var y0 = Math.max(0, Math.floor(cy - rad)), y1 = Math.min(H - 1, Math.ceil(cy + rad));
+        var r2 = rad * rad;
+        for (var y = y0; y <= y1; y++) {
+            for (var x = x0; x <= x1; x++) {
+                var dx = x + 0.5 - cx, dy = y + 0.5 - cy, d2 = dx * dx + dy * dy;
+                if (d2 >= r2) continue;
+                var p = y * W + x;
+                if (zpix[p] < depth - 0.3) continue;
+                var f = (1 - d2 / r2); f = f * f * strength;
+                var o = p << 2;
+                buf8[o] = buf8[o] + r * f; buf8[o + 1] = buf8[o + 1] + g * f; buf8[o + 2] = buf8[o + 2] + b * f;
+            }
+        }
+    }
+
+    // ---------- 입자 ----------
+    function parseHex(c, out) {
+        if (typeof c !== 'string' || c.charAt(0) !== '#' || c.length < 7) { out[0] = 255; out[1] = 255; out[2] = 255; return out; }
+        var n = parseInt(c.slice(1, 7), 16);
+        out[0] = (n >> 16) & 255; out[1] = (n >> 8) & 255; out[2] = n & 255;
+        return out;
+    }
+    var tmpC = [0, 0, 0];
+
+    function drawParticle(x, y, z, size, r, g, b, alpha, additive, soft) {
+        if (!project(x, y)) return;
+        var tY = pj.ty;
+        if (tY < 0.15 || tY > MAXD) return;
+        var half = H / 2;
+        var sy = half + (POSZ - z) * pj.sc;
+        var rad = Math.max(0.8, size * pj.sc * 0.5);
+        var cx = pj.sx;
+        var x0 = Math.max(0, Math.floor(cx - rad)), x1 = Math.min(W - 1, Math.ceil(cx + rad));
+        var y0 = Math.max(0, Math.floor(sy - rad)), y1 = Math.min(H - 1, Math.ceil(sy + rad));
+        var r2 = rad * rad;
+        // 밤에는 조명 적용 (덧셈 입자는 스스로 빛남)
+        var di = Math.min(LUTN - 1, (tY * 16) | 0) * 6;
+        var lr = additive ? 1 : Math.max(0.45, LO[di]), lg = additive ? 1 : Math.max(0.45, LO[di + 1]), lb = additive ? 1 : Math.max(0.45, LO[di + 2]);
+        for (var yy = y0; yy <= y1; yy++) {
+            for (var xx = x0; xx <= x1; xx++) {
+                var dx = xx + 0.5 - cx, dy = yy + 0.5 - sy, d2 = dx * dx + dy * dy;
+                if (d2 >= r2) continue;
+                var p = yy * W + xx;
+                if (zpix[p] <= tY) continue;
+                var a = soft ? alpha * (1 - d2 / r2) * (1 - d2 / r2) : alpha * (rad > 2 ? (1 - d2 / r2 * 0.6) : 1);
+                var o = p << 2;
+                if (additive) {
+                    buf8[o] = buf8[o] + r * a; buf8[o + 1] = buf8[o + 1] + g * a; buf8[o + 2] = buf8[o + 2] + b * a;
+                } else {
+                    buf8[o] = buf8[o] * (1 - a) + r * lr * a;
+                    buf8[o + 1] = buf8[o + 1] * (1 - a) + g * lg * a;
+                    buf8[o + 2] = buf8[o + 2] * (1 - a) + b * lb * a;
+                }
+            }
+        }
+    }
+
+    function drawParticles() {
+        var i;
+        for (i = 0; i < parts.length; i++) {
+            var q = parts[i];
+            var f = 1 - q.t / q.life;
+            if (q.puff) drawParticle(q.x, q.y, q.z, q.size * (1 + q.t * 1.2), q.r, q.g, q.b, 0.55 * f, false, true);
+            else drawParticle(q.x, q.y, q.z, q.size, q.r, q.g, q.b, Math.min(1, f * 1.5), false);
+        }
+        var ef = S.effects || [];
+        for (i = 0; i < ef.length; i++) {
+            var e = ef[i];
+            var life = e.life || 0.5, t = clamp((e.t || 0) / life, 0, 1), fl = 1 - t;
+            parseHex(e.color, tmpC);
+            var z = e.z || 0;
+            // 효과가 처음 보일 때 한 번: 연기·점액은 렌더 입자로 터뜨림 (큰 원판 대신)
+            var fresh = !(e._rt > 0) || (e.t || 0) < e._rt - 1e-6;
+            e._rt = (e.t || 0) + 1e-6;
+            switch (e.kind) {
+                case 'smoke':
+                    if (fresh) burst(e.x, e.y, 0.3 + z, 4, [tmpC[0], tmpC[1], tmpC[2]], 0.8, 0.35, true);
+                    break;
+                case 'slime':
+                    if (fresh) {
+                        burst(e.x, e.y, 0.15 + z, 5, [tmpC[0] * 0.7, tmpC[1] * 0.85, tmpC[2] * 0.6], 1.2, 0.05);
+                        if (z < 0.3 && decals.length < 40) decals.push({ x: e.x, y: e.y, r: 0.22, t: 0, life: Math.max(1.5, life), cr: tmpC[0] * 0.5, cg: tmpC[1] * 0.7, cb: tmpC[2] * 0.4, a: 0.5 });
+                    }
+                    break;
+                case 'spark':
+                    drawParticle(e.x, e.y, 0.3 + z, 0.12, tmpC[0], tmpC[1], tmpC[2], fl, true);
+                    break;
+                case 'explosion':
+                    drawParticle(e.x, e.y, 0.2 + z * 0.5 + t * 0.3, 0.22 + t * 0.35, 255, 150 - t * 80, 40, fl * 0.9, true);
+                    if (t > 0.4) drawParticle(e.x, e.y, 0.4 + t * 0.6, 0.3 + t * 0.5, 70, 64, 60, 0.35 * fl, false);
+                    break;
+                case 'lightning':
+                    for (var s = 0; s < 4; s++) drawParticle(e.x + (Math.random() - 0.5) * 0.3, e.y + (Math.random() - 0.5) * 0.3, 0.2 + s * 0.2, 0.18, 150, 190, 255, fl, true);
+                    break;
+                default:
+                    drawParticle(e.x, e.y, 0.3 + z, 0.18, tmpC[0], tmpC[1], tmpC[2], fl, true);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 2D 덮개 (캔버스) — 무기, 체력바, 비네트, 피해 방향
+    // ------------------------------------------------------------------
+    function tinted(img, key, lr, lg, lb) {
+        var q = ((lr * 16) | 0) + '_' + ((lg * 16) | 0) + '_' + ((lb * 16) | 0);
+        var ck = key + '|' + q;
+        var c = tintCache[ck];
+        if (c) return c;
+        var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        c = canvasOf(w, h);
+        var g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        g.globalCompositeOperation = 'multiply';
+        g.fillStyle = 'rgb(' + clamp((lr * 255) | 0, 0, 255) + ',' + clamp((lg * 255) | 0, 0, 255) + ',' + clamp((lb * 255) | 0, 0, 255) + ')';
+        g.fillRect(0, 0, w, h);
+        g.globalCompositeOperation = 'destination-in';
+        g.drawImage(img, 0, 0);
+        var keys = Object.keys(tintCache);
+        if (keys.length > 40) delete tintCache[keys[0]];
+        tintCache[ck] = c;
+        return c;
+    }
+
+    function drawWeapon(vm) {
+        var gid = S.weapon || 'g_pistol';
+        var fire = vm ? !!vm.muzzle : weaponAnim.fireT > 0;
+        var key = 'weapon_' + gid + (fire ? '_fire' : '');
+        var img = DD.Assets.get(key);
+        if (!img) return;
+        var size = H * 0.82;
+        var ox, oy;
+        if (vm) { ox = vm.ox || 0; oy = vm.oy || 0; }
+        else {
+            ox = Math.sin(weaponAnim.bob) * 5 * weaponAnim.moveAmt + weaponAnim.recoil * 8;
+            oy = Math.abs(Math.cos(weaponAnim.bob)) * 4 * weaponAnim.moveAmt + weaponAnim.recoil * 10 + weaponAnim.switchT * 120;
+        }
+        var touch = document.body && document.body.classList.contains('touch');
+        // 터치: 오른쪽 아래 사격 버튼에 가리지 않게 가운데 쪽으로
+        var x = (touch ? W * 0.5 - size * 0.12 : W - size * 0.98) + ox, y = H - size * (touch ? 0.8 : 0.86) + oy;
+        // 주변 밝기에 맞춰 무기 색 (밤에 덜 튀게)
+        var cxI = Math.floor(S.px), cyI = Math.floor(S.py);
+        var k = (cxI >= 0 && cyI >= 0 && cxI < GW && cyI < GH) ? G[cyI * GW + cxI] : K_OUT;
+        var Lt = INDOOR[k] ? LI : LO;
+        var lr = Math.min(1, Lt[0] + 0.12), lg = Math.min(1, Lt[1] + 0.12), lb = Math.min(1, Lt[2] + 0.1);
+        var lm = lampAt(S.px, S.py);
+        lr = Math.min(1, lr + lm * 0.6); lg = Math.min(1, lg + lm * 0.5); lb = Math.min(1, lb + lm * 0.3);
+        var src = img;
+        if (!fire && (lr < 0.97 || lg < 0.97 || lb < 0.97)) src = tinted(img, key, lr, lg, lb);
+        ctx.imageSmoothingEnabled = true;
+        // 원본 그림 맨 위 몇 줄에 남은 잡티(하늘에 가는 선으로 보임)는 잘라서 그린다
+        var sw = src.width || img.width, sh = src.height || img.height, cut = Math.max(2, Math.round(sh * 0.02));
+        if (sw && sh) ctx.drawImage(src, 0, cut, sw, sh - cut, x, y + size * cut / sh, size, size * (sh - cut) / sh);
+        else ctx.drawImage(src, x, y, size, size);
+        ctx.imageSmoothingEnabled = false;
+        if (fire) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            var gx = x + size * 0.2, gy = y + size * 0.18;
+            var gr = ctx.createRadialGradient(gx, gy, 2, gx, gy, size * 0.45);
+            gr.addColorStop(0, 'rgba(255,230,160,0.55)'); gr.addColorStop(1, 'rgba(255,160,60,0)');
+            ctx.fillStyle = gr;
+            ctx.fillRect(gx - size * 0.45, gy - size * 0.45, size * 0.9, size * 0.9);
+            ctx.restore();
+        }
+    }
+
+    function drawHpBars() {
+        for (var i = 0; i < hpBars.length; i++) {
+            var b = hpBars[i];
+            if (b.lvl) {
+                ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center';
+                ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText('Lv' + b.lvl, b.x + 1, b.y + 1);
+                ctx.fillStyle = '#9fe0ff'; ctx.fillText('Lv' + b.lvl, b.x, b.y);
+                continue;
+            }
+            var w = b.w, h = b.boss ? 4 : 3;
+            var x = Math.round(b.x - w / 2), y = Math.round(b.y);
+            ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+            ctx.fillStyle = b.f > 0.5 ? '#7be35a' : (b.f > 0.25 ? '#ffc93c' : '#ff4b3a');
+            ctx.fillRect(x, y, Math.max(1, Math.round(w * b.f)), h);
+        }
+        ctx.textAlign = 'left';
+    }
+
+    var vigCache = { k: '', c: null };
+    function drawVignette(strength) {
+        var k = W + 'x' + H + ':' + ((strength * 20) | 0);
+        if (vigCache.k !== k) {
+            var c = canvasOf(W, H), g = c.getContext('2d');
+            var gr = g.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, Math.max(W, H) * 0.72);
+            gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,8,' + strength.toFixed(2) + ')');
+            g.fillStyle = gr; g.fillRect(0, 0, W, H);
+            vigCache = { k: k, c: c };
+        }
+        ctx.drawImage(vigCache.c, 0, 0);
+    }
+
+    // 집이 공격받는 방향: 화면 가장자리 빨간 쐐기 + 거리
+    function drawDamageIndicators() {
+        if (!damageIndicators.length) return;
+        var cx = W / 2, cy = H / 2;
+        var rx = W * 0.46, ry = H * 0.42;
+        for (var i = 0; i < damageIndicators.length; i++) {
+            var ind = damageIndicators[i];
+            var rel = normAng(Math.atan2(ind.y - S.py, ind.x - S.px) - S.dir);
+            var a = clamp(ind.time / 1.6, 0, 1);
+            var pulse = 0.75 + 0.25 * Math.sin(time * 14);
+            // 화면 각도: rel=0 → 위, 양수 → 오른쪽
+            var sa = rel - Math.PI / 2;
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.scale(1, ry / rx);
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = 'rgba(255,40,30,' + (0.85 * a * pulse).toFixed(3) + ')';
+            ctx.lineWidth = ind.strong ? 16 : 11;
+            ctx.beginPath(); ctx.arc(0, 0, rx, sa - 0.28, sa + 0.28); ctx.stroke();
+            ctx.strokeStyle = 'rgba(255,200,120,' + (0.7 * a).toFixed(3) + ')';
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(0, 0, rx - (ind.strong ? 10 : 7), sa - 0.2, sa + 0.2); ctx.stroke();
+            ctx.restore();
+            // 작은 집 표시 + 거리
+            var tx = cx + Math.cos(sa) * (rx - 26), ty = cy + Math.sin(sa) * (ry - 22);
+            ctx.globalAlpha = a;
+            ctx.fillStyle = '#ff4030';
+            ctx.beginPath(); ctx.moveTo(tx, ty - 8); ctx.lineTo(tx + 8, ty - 1); ctx.lineTo(tx + 5, ty - 1); ctx.lineTo(tx + 5, ty + 6); ctx.lineTo(tx - 5, ty + 6); ctx.lineTo(tx - 5, ty - 1); ctx.lineTo(tx - 8, ty - 1); ctx.closePath(); ctx.fill();
+            var dist = Math.sqrt((ind.x - S.px) * (ind.x - S.px) + (ind.y - S.py) * (ind.y - S.py));
+            ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center';
+            ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillText(Math.round(dist) + 'm', tx + 1, ty + 17);
+            ctx.fillStyle = '#ffd0c8'; ctx.fillText(Math.round(dist) + 'm', tx, ty + 16);
+            ctx.globalAlpha = 1;
+        }
+        ctx.textAlign = 'left';
+    }
+
+    // 집이 맞는 쪽 화면 가장자리를 은은하게 붉게 (UI 화살표와 함께)
+    function drawEdgeGlow() {
+        for (var i = 0; i < damageIndicators.length; i++) {
+            var ind = damageIndicators[i];
+            var rel = normAng(Math.atan2(ind.y - S.py, ind.x - S.px) - S.dir);
+            var a = clamp(ind.time / 1.6, 0, 1) * (ind.strong ? 0.55 : 0.35);
+            var sx = Math.sin(rel), sy = -Math.cos(rel);
+            var gx = W / 2 + sx * W * 0.55, gy = H / 2 + sy * H * 0.6;
+            var gr = ctx.createRadialGradient(gx, gy, 0, gx, gy, H * 0.55);
+            gr.addColorStop(0, 'rgba(255,30,20,' + a.toFixed(3) + ')'); gr.addColorStop(1, 'rgba(255,30,20,0)');
+            ctx.fillStyle = gr;
+            ctx.fillRect(0, 0, W, H);
+        }
+    }
+
+    // (UI 가 미니맵을 그리지 않을 때만) 간단한 미니맵
+    function drawMinimap() {
+        if (document.body.classList.contains('touch')) return;
+        var size = Math.floor(H * 0.28), x = 8, y = H - 46 - size, sc = size / GW;
+        ctx.fillStyle = 'rgba(8,12,24,0.7)'; ctx.fillRect(x - 2, y - 2, size + 4, size + 4);
+        for (var cy = 0; cy < GH; cy++) for (var cx = 0; cx < GW; cx++) {
+            var k = G[cy * GW + cx], col = null;
+            if (k === K_FENCE) col = '#8a93a6'; else if (k === K_ROAD || k === K_SPAWN) col = '#3b4150';
+            else if (k === K_FLOOR || k === K_HEART) col = '#7a5634'; else if (k === K_RUBBLE) col = '#000';
+            else if (k >= 10) { var si = GSEG[cy * GW + cx], sg = si >= 0 ? S.segments[si] : null; var f = sg ? sg.hp / sg.maxHp : 1; col = 'rgb(' + ((255 * (1 - f)) | 0) + ',' + ((220 * f) | 0) + ',60)'; }
+            if (col) { ctx.fillStyle = col; ctx.fillRect(x + cx * sc, y + cy * sc, Math.ceil(sc), Math.ceil(sc)); }
+        }
+        var zs = S.zombies || [];
+        ctx.fillStyle = '#ff3b30';
+        for (var i = 0; i < zs.length; i++) ctx.fillRect(x + zs[i].x * sc - (zs[i].boss ? 2 : 1), y + zs[i].y * sc - (zs[i].boss ? 2 : 1), zs[i].boss ? 4 : 2, zs[i].boss ? 4 : 2);
+        ctx.save(); ctx.translate(x + S.px * sc, y + S.py * sc); ctx.rotate(S.dir);
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(5, 0); ctx.lineTo(-3, -3); ctx.lineTo(-3, 3); ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+
+    function drawGuideArrow() {
+        var gt = S.guideTarget;
+        if (!gt) return;
+        var rel = normAng(Math.atan2(gt.y - S.py, gt.x - S.px) - S.dir);
+        var dist = Math.sqrt((gt.x - S.px) * (gt.x - S.px) + (gt.y - S.py) * (gt.y - S.py));
+        var cx = W / 2, cy = H * 0.22, bob = Math.sin(time * 6) * 3;
+        ctx.save(); ctx.translate(cx, cy + bob); ctx.rotate(rel);
+        ctx.fillStyle = '#ffd400'; ctx.strokeStyle = '#3a2a00'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(0, -18); ctx.lineTo(14, 2); ctx.lineTo(5, 2); ctx.lineTo(5, 16); ctx.lineTo(-5, 16); ctx.lineTo(-5, 2); ctx.lineTo(-14, 2); ctx.closePath();
+        ctx.fill(); ctx.stroke(); ctx.restore();
+        ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#000'; ctx.fillText(dist.toFixed(0) + 'm', cx + 1, cy + 31);
+        ctx.fillStyle = '#fff'; ctx.fillText(dist.toFixed(0) + 'm', cx, cy + 30);
+        ctx.textAlign = 'left';
+    }
+
+    // 공개: 월드 좌표 → 캔버스 좌표 (데미지 숫자 등). 화면 뒤면 null
+    function projectPublic(wx, wy, wz) {
+        if (!project(wx, wy)) return null;
+        return { x: pj.sx, y: H / 2 + (POSZ - (wz || 0)) * pj.sc, scale: pj.sc, depth: pj.ty };
     }
 
     DD.Render = {
         init: init,
         update: update,
         draw: draw,
-        setResolution: setResolution
+        setResolution: setResolution,
+        project: projectPublic,
+        zombieHeight: zombieHeight,
+        zombieHalfWidth: zombieHalfWidth,
+        pxToWorld: function () { return 1 / FOCAL; },     // 깊이 1에서 화면 1픽셀의 세계 폭
+        size: function () { return { w: W, h: H, focal: FOCAL, plane: PLANE }; }
     };
 })();

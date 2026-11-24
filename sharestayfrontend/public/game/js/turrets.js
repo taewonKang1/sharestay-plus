@@ -58,12 +58,16 @@
         range *= Math.pow(1.1, t.level - 1);
         rof *= Math.pow(1.1, t.level - 1);
 
-        var mountData = getMountData(t.mountId);
+        var mountData = getMountData(mountTypeOf(t.mountId));
         if (mountData && mountData.bonus) {
             range += (mountData.bonus.range || 0);
-            dmg *= (mountData.bonus.dmgMul || 1.0);
-            rof *= (mountData.bonus.rofMul || 1.0);
-            rotSpeed *= (mountData.bonus.rotMul || 1.0);
+            dmg *= 1 + (mountData.bonus.dmgMul || 0);
+            rof *= 1 + (mountData.bonus.rofMul || 0);
+            rotSpeed *= 1 + (mountData.bonus.rotMul || 0);
+        }
+        // 하이브리드 보스의 방해 전파: 잠시 연사 속도 저하
+        if (DD.Zombies && DD.Zombies.getTurretSlowMul) {
+            rof *= DD.Zombies.getTurretSlowMul();
         }
 
         return {
@@ -77,6 +81,24 @@
             splash: data.splash || null,
             effect: data.effect || null
         };
+    }
+
+    function mountTypeOf(mountId) {
+        var stage = DD.Maps.stages[DD.State.expansion];
+        var mounts = stage ? stage.mounts : [];
+        for (var i = 0; i < mounts.length; i++) {
+            if (mounts[i].id === mountId) return mounts[i].type;
+        }
+        return null;
+    }
+
+    // hitScan 은 좀비 id 배열을 돌려준다
+    function zById(id) {
+        var zs = DD.State.zombies;
+        for (var i = 0; i < zs.length; i++) {
+            if (zs[i].id === id) return zs[i];
+        }
+        return null;
     }
 
     function findTurretByMount(mountId) {
@@ -117,7 +139,6 @@
 
     function canFire(t) {
         if (!isNight()) return false;
-        if (isPlayerDown()) return false;
         if (t.cooldown > 0) return false;
         return true;
     }
@@ -154,7 +175,7 @@
 
         for (var i = 0; i < zombies.length; i++) {
             var z = zombies[i];
-            if (z.state === 'dying') continue;
+            if (z.state === 'dying' || z.state === 'spawn') continue;
 
             var dist = DD.Utils.dist(t.x, t.y, z.x, z.y);
             if (dist > stats.range) continue;
@@ -203,7 +224,7 @@
         if (tid === 't_minigun') {
             var hits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0);
             if (hits.length > 0) {
-                var firstHit = DD.State.zombies[hits[0]];
+                var firstHit = zById(hits[0]);
                 if (firstHit) {
                     DD.Zombies.damage(firstHit.id, stats.dmg, 'turret');
                     if (firstHit.hp <= 0) {
@@ -214,8 +235,8 @@
             t.cooldown = 1.0 / stats.rof;
         } else if (tid === 't_sniper') {
             var pierceHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, SNIPER_PIERCE);
-            for (var i = 0; i < pierceHits.length; i++) {
-                var z = DD.State.zombies[pierceHits[i]];
+            for (var i = 0; i < pierceHits.length && i < SNIPER_PIERCE; i++) {
+                var z = zById(pierceHits[i]);
                 if (z) {
                     DD.Zombies.damage(z.id, stats.dmg, 'turret');
                     if (z.hp <= 0) {
@@ -229,7 +250,7 @@
                 var spreadAngle = angle + (DD.Utils.randFloat(-1, 1) * SHOTGUN_SPREAD);
                 var pelletHits = DD.Weapons.hitScan(t.x, t.y, spreadAngle, stats.range, 0);
                 if (pelletHits.length > 0) {
-                    var pz = DD.State.zombies[pelletHits[0]];
+                    var pz = zById(pelletHits[0]);
                     if (pz) {
                         DD.Zombies.damage(pz.id, stats.dmg, 'turret');
                         if (pz.hp <= 0) {
@@ -242,7 +263,7 @@
         } else if (tid === 't_freeze') {
             var freezeHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0);
             if (freezeHits.length > 0) {
-                var fz = DD.State.zombies[freezeHits[0]];
+                var fz = zById(freezeHits[0]);
                 if (fz) {
                     DD.Zombies.damage(fz.id, stats.dmg, 'turret');
                     applyEffectToZombie(fz, stats.effect, stats);
@@ -272,7 +293,7 @@
         } else if (tid === 't_tesla') {
             var teslaHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0);
             if (teslaHits.length > 0) {
-                var mainZ = DD.State.zombies[teslaHits[0]];
+                var mainZ = zById(teslaHits[0]);
                 if (mainZ) {
                     DD.Zombies.damage(mainZ.id, stats.dmg, 'turret');
                     if (mainZ.hp <= 0) {
@@ -304,7 +325,7 @@
         } else if (tid === 't_sticky') {
             var stickyHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0);
             if (stickyHits.length > 0) {
-                var sz = DD.State.zombies[stickyHits[0]];
+                var sz = zById(stickyHits[0]);
                 if (sz) {
                     DD.Zombies.damage(sz.id, stats.dmg, 'turret');
                     applyEffectToZombie(sz, stats.effect, stats);
@@ -369,11 +390,6 @@
             }
         });
 
-        DD.Bus.on('zombie:killed', function (payload) {
-            if (payload.by === 'turret') {
-                DD.State.stats.killsTurret++;
-            }
-        });
     }
 
     function update(dt) {

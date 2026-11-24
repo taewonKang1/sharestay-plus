@@ -1,62 +1,70 @@
-/* 밸런스 조정: 3일차 게임오버 방지(금고 피해 50%, 심장 HP 1500~3500), 터렛 조기 해금(미니건 450코인), 1~2일차 좀비 감소(10+5*day) */
+/* 밸런스: 1일차 초보 생존, 15일차까지 완만한 상승, 이후 무한 모드. 웨이브는 spawn.* 참고 */
 (function () {
   'use strict';
 
   window.DD = window.DD || {};
 
+  // dmgHeart: 금고(H) 공격력(경제의 heartDmgMul 이 추가로 곱해짐). speed: 칸/초, aggro: 플레이어를 쫓기 시작하는 거리(칸), atkRate: 공격 간격(초)
   var zombies = {
     z_slow: {
-      name: '슬로우 짐', hp: 30, speed: 0.8, dmgHouse: 10, dmgPlayer: 10,
-      reward: 15, isBoss: false, size: 1, atkRate: 1.6,
-      desc: '느릿느릿 걷는 평범한 이웃. HP 30, 보상 12코인',
+      name: '슬로우 짐', hp: 30, speed: 0.75, dmgHouse: 8, dmgHeart: 8, dmgPlayer: 8,
+      reward: 15, isBoss: false, size: 1, atkRate: 1.5, aggro: 7,
+      desc: '느릿느릿 걷는 평범한 이웃. 권총 3발이면 쓰러져요',
       icon: 'zombie_z_slow_0'
     },
     z_runner: {
-      name: '러너 로이', hp: 40, speed: 1.8, dmgHouse: 10, dmgPlayer: 15,
-      reward: 25, isBoss: false, size: 1, atkRate: 1.2,
-      desc: '운동화 신은 빠른 좀비. HP 40, 보상 20코인',
+      name: '러너 로이', hp: 22, speed: 1.85, dmgHouse: 6, dmgHeart: 6, dmgPlayer: 10,
+      reward: 22, isBoss: false, size: 1, atkRate: 1.0, aggro: 10,
+      desc: '운동화 신은 빠른 좀비. 지그재그로 달려와 사람을 노려요',
       icon: 'zombie_z_runner_0'
     },
     z_tank: {
-      name: '탱커 톰', hp: 100, speed: 0.9, dmgHouse: 25, dmgPlayer: 20,
-      reward: 40, isBoss: false, size: 1, atkRate: 2.0,
-      desc: '두꺼운 코트를 입은 거구. HP 100, 보상 32코인',
+      name: '탱커 톰', hp: 150, speed: 0.55, dmgHouse: 32, dmgHeart: 14, dmgPlayer: 22,
+      reward: 45, isBoss: false, size: 1.2, atkRate: 2.2, aggro: 5, slowResist: 0.5,
+      desc: '두꺼운 코트를 입은 거구. 느리지만 벽을 한 번에 크게 부숴요',
       icon: 'zombie_z_tank_0'
     },
     z_splatter: {
-      name: '스플래터', hp: 50, speed: 1.2, dmgHouse: 10, dmgPlayer: 10,
-      reward: 30, isBoss: false, size: 1, atkRate: 1.5,
-      desc: '점액이 많은 좀비. HP 50, 보상 24코인',
+      name: '스플래터', hp: 40, speed: 1.05, dmgHouse: 8, dmgHeart: 8, dmgPlayer: 8,
+      reward: 30, isBoss: false, size: 1, atkRate: 1.5, aggro: 7,
+      splash: { r: 1.7, dmgPlayer: 18, dmgHouse: 45 },
+      desc: '점액이 가득한 좀비. 터지면 주변에 산성 점액이 튀어요 — 멀리서 쏘세요',
       icon: 'zombie_z_splatter_0'
     },
     z_remote: {
-      name: '리모컨 리', hp: 60, speed: 1.0, dmgHouse: 15, dmgPlayer: 15,
-      reward: 45, isBoss: false, size: 1, atkRate: 1.5,
-      desc: 'TV 리모컨을 든 좀비. HP 60, 보상 36코인',
+      name: '리모컨 리', hp: 45, speed: 0.85, dmgHouse: 10, dmgHeart: 8, dmgPlayer: 10,
+      reward: 40, isBoss: false, size: 1, atkRate: 1.6, aggro: 9,
+      ranged: { range: 6, cd: 2.6, dmg: 9, speed: 5.5 },
+      desc: '리모컨을 든 좀비. 떨어진 곳에서 초록 침을 뱉어요',
       icon: 'zombie_z_remote_0'
     },
     z_sparkle: {
-      name: '반짝이 베티', hp: 30, speed: 2.0, dmgHouse: 10, dmgPlayer: 5,
-      reward: 50, isBoss: false, size: 1, atkRate: 1.0,
-      desc: '반짝이는 옷을 입은 좀비. HP 30, 보상 40코인',
+      name: '반짝이 베티', hp: 35, speed: 1.5, dmgHouse: 8, dmgHeart: 6, dmgPlayer: 6,
+      reward: 50, isBoss: false, size: 1, atkRate: 1.0, aggro: 7,
+      blink: { every: 4.5, dur: 1.6, speedMul: 1.7, dmgTaken: 0.5 },
+      desc: '반짝이 옷의 좀비. 주기적으로 흐려지며 빨라져요 — 보일 때 쏘세요',
       icon: 'zombie_z_sparkle_0'
     },
     z_boss_grant: {
-      name: '거인 그랜트', hp: 800, speed: 1.0, dmgHouse: 50, dmgPlayer: 30,
-      reward: 500, isBoss: true, size: 3, atkRate: 1.5,
-      desc: '3칸 크기의 거대 좀비. HP 2400, 보상 400코인',
+      name: '거인 그랜트', hp: 1400, speed: 0.7, dmgHouse: 60, dmgHeart: 30, dmgPlayer: 25,
+      reward: 500, isBoss: true, size: 1.6, atkRate: 1.8, aggro: 4,
+      slam: { every: 5, windup: 0.9, r: 2.2, dmgHouse: 90, dmgPlayer: 25 },
+      desc: '거대한 좀비. 땅을 내리쳐 주변 벽을 한꺼번에 부숴요',
       icon: 'boss_z_boss_grant_0'
     },
     z_boss_demon: {
-      name: '스피드 데몬', hp: 500, speed: 2.2, dmgHouse: 20, dmgPlayer: 25,
-      reward: 400, isBoss: true, size: 1, atkRate: 1.5,
-      desc: '바이크 헬멧을 쓴 빠른 보스. HP 1500, 보상 320코인',
+      name: '스피드 데몬', hp: 1000, speed: 1.6, dmgHouse: 18, dmgHeart: 16, dmgPlayer: 20,
+      reward: 450, isBoss: true, size: 1.2, atkRate: 1.2, aggro: 10,
+      dash: { every: 6, windup: 0.7, dur: 1.1, speedMul: 3 },
+      desc: '바이크 헬멧의 빠른 보스. 잠깐 멈췄다가 돌진해요. 쓰러지면 좀비 4마리가 나와요',
       icon: 'boss_z_boss_demon_0'
     },
     z_boss_hybrid: {
-      name: '하이브리드', hp: 1200, speed: 1.5, dmgHouse: 40, dmgPlayer: 40,
-      reward: 1000, isBoss: true, size: 3, atkRate: 1.5,
-      desc: '그랜트의 몸 + 데몬의 속도. HP 3600, 보상 800코인',
+      name: '하이브리드', hp: 2400, speed: 0.95, dmgHouse: 50, dmgHeart: 30, dmgPlayer: 30,
+      reward: 1000, isBoss: true, size: 1.6, atkRate: 1.6, aggro: 6,
+      slam: { every: 6, windup: 0.9, r: 2.4, dmgHouse: 80, dmgPlayer: 25 },
+      summon: { every: 18, type: 'z_runner', n: 2 },
+      desc: '그랜트의 몸 + 데몬의 부하들. 터렛을 잠시 느리게 만들어요',
       icon: 'boss_z_boss_hybrid_0'
     }
   };
@@ -70,10 +78,10 @@
       icon: 'weapon_g_pistol'
     },
     g_smg: {
-      name: '버터비 스매셔', kind: 'smg', ammo: 'a_rifle', dmg: 6,
-      pellets: 1, rof: 12, mag: 30, reload: 2.0, spread: 15, range: 6,
+      name: '버터비 스매셔', kind: 'smg', ammo: 'a_rifle', dmg: 8,
+      pellets: 1, rof: 12, mag: 30, reload: 2.0, spread: 12, range: 8,
       price: 400, unlockDay: 2,
-      desc: '기관단총. 6피해, 12발/초, 탄창 30, 400코인',
+      desc: '기관단총. 8피해, 12발/초, 탄창 30, 400코인',
       icon: 'weapon_g_smg'
     },
     g_shotgun: {
@@ -114,15 +122,15 @@
       icon: 'icon_a_pistol'
     },
     a_rifle: {
-      name: '소총탄', price: 50, packSize: 10, guns: ['g_smg', 'g_assault'],
+      name: '소총탄', price: 40, packSize: 30, guns: ['g_smg', 'g_assault'],
       effect: null, unlockDay: 2,
-      desc: '소총탄. 10발 50코인',
+      desc: '소총탄. 30발 40코인',
       icon: 'icon_a_rifle'
     },
     a_shotgun: {
-      name: '산탄', price: 80, packSize: 10, guns: ['g_shotgun'],
+      name: '산탄', price: 60, packSize: 12, guns: ['g_shotgun'],
       effect: null, unlockDay: 3,
-      desc: '산탄. 10발 80코인',
+      desc: '산탄. 12발 60코인',
       icon: 'icon_a_shotgun'
     },
     a_sniper: {
@@ -132,9 +140,9 @@
       icon: 'icon_a_sniper'
     },
     a_rocket: {
-      name: '유탄', price: 150, packSize: 10, guns: ['g_rocket'],
-      effect: { splash: { r: 2, dmg: 20 } }, unlockDay: 6,
-      desc: '유탄. 폭발 시 2x2 영역 20피해, 10발 150코인',
+      name: '바나나 캐논 탄', price: 120, packSize: 4, guns: ['g_rocket'],
+      effect: null, splash: { r: 2, dmg: 20 }, unlockDay: 6,
+      desc: '바나나 캐논 전용 탄. 폭발 반경 2칸, 4발 120코인',
       icon: 'icon_a_rocket'
     },
     a_sticky: {
@@ -225,10 +233,10 @@
 
   var turrets = {
     t_minigun: {
-      name: '미니건', range: 8, rof: 10, dmg: 5, pellets: 1, rotSpeed: 180,
+      name: '미니건', range: 7, rof: 7, dmg: 4, pellets: 1, rotSpeed: 180,
       targetRule: 'nearest', effect: null, chain: 0, pierce: 0, splash: 0,
-      price: 450, unlockDay: 2,
-      desc: '기관총. 5피해, 10발/초, 사거리 8, 450코인',
+      price: 300, unlockDay: 1,
+      desc: '기관총. 4피해, 7발/초, 사거리 7, 300코인',
       icon: 'turret_t_minigun'
     },
     t_shotgun: {
@@ -276,7 +284,7 @@
   };
 
   var turretUpgrades = {
-    t_minigun: { lv2Price: 675, lv3Price: 1125 },
+    t_minigun: { lv2Price: 450, lv3Price: 800 },
     t_shotgun: { lv2Price: 1350, lv3Price: 2250 },
     t_freeze: { lv2Price: 1650, lv3Price: 2750 },
     t_rocket: { lv2Price: 2400, lv3Price: 4000 },
@@ -326,7 +334,7 @@
   var expansions = {
     x0: {
       name: '시작', slots: 2, segments: 8, heartHp: 1500, price: 0,
-      desc: '기본 1층. 슬롯 2, 구간 8, 심장 1500',
+      desc: '기본 1층. 슬롯 2, 구간 8, 금고 1500',
       icon: 'icon_expand'
     },
     x1: {
@@ -432,44 +440,49 @@
     earlyBonus: 1,
     repairCostPerHp: 0.15,
     repairMinCost: 5,
-    heartDmgMul: 0.5
+    heartDmgMul: 0.35,
+    startCoins: 300
   };
 
+  // 웨이브: 밤마다 여러 무리(group)가 서로 다른 방향에서 몰려온다
   var spawn = {
-    base: 10,
-    perDay: 5,
     maxAlive: 40,
-    activeFrac: 0.85,
+    activeFrac: 0.65,
+    spawnMinDist: 9,
+    warnTime: 3,
+    total: function (day) {
+      if (day <= 15) { return Math.round(6 + 2.4 * day + 0.22 * day * day); }
+      return Math.round(6 + 36 + 49.5 + 4 * (day - 15));
+    },
+    waves: function (day) {
+      if (day <= 1) { return 3; }
+      return Math.min(9, 3 + Math.floor(day / 2));
+    },
+    sides: function (day) {
+      if (day <= 3) { return 1; }
+      if (day <= 9) { return 2; }
+      return 3;
+    },
     mix: function (day) {
-      if (day <= 4) {
-        return { z_slow: 0.8, z_runner: 0.2 };
-      }
-      if (day <= 9) {
-        return { z_slow: 0.6, z_runner: 0.2, z_tank: 0.1, z_splatter: 0.1 };
-      }
-      if (day <= 14) {
-        return {
-          z_slow: 0.4, z_runner: 0.2, z_tank: 0.1, z_splatter: 0.1,
-          z_remote: 0.1, z_sparkle: 0.1
-        };
-      }
-      return {
-        z_slow: 0.3, z_runner: 0.2, z_tank: 0.1, z_splatter: 0.1,
-        z_remote: 0.1, z_sparkle: 0.1, z_boss_hybrid: 0.1
-      };
+      if (day <= 1) { return { z_slow: 1 }; }
+      if (day <= 2) { return { z_slow: 0.85, z_runner: 0.15 }; }
+      if (day <= 4) { return { z_slow: 0.7, z_runner: 0.2, z_splatter: 0.1 }; }
+      if (day <= 6) { return { z_slow: 0.55, z_runner: 0.2, z_splatter: 0.1, z_tank: 0.08, z_remote: 0.07 }; }
+      if (day <= 9) { return { z_slow: 0.45, z_runner: 0.2, z_splatter: 0.1, z_tank: 0.1, z_remote: 0.1, z_sparkle: 0.05 }; }
+      if (day <= 14) { return { z_slow: 0.4, z_runner: 0.2, z_splatter: 0.12, z_tank: 0.08, z_remote: 0.1, z_sparkle: 0.1 }; }
+      return { z_slow: 0.3, z_runner: 0.22, z_splatter: 0.12, z_tank: 0.14, z_remote: 0.11, z_sparkle: 0.11 };
     }
   };
+
+  function hpScale(day) {
+    if (day <= 15) { return 1 + 0.15 * (day - 1); }
+    return 1 + 0.15 * 14 + 0.2 * (day - 15);
+  }
 
   function zombieHp(type, day) {
     var z = zombies[type];
     if (!z) { return 0; }
-    var hp = z.hp * (1 + 0.2 * day);
-    if (z.isBoss) {
-      hp *= 2.5;
-    } else {
-      hp *= 1.5;
-    }
-    return hp;
+    return Math.round(z.hp * hpScale(day || 1));
   }
 
   function zombieReward(type) {
@@ -480,28 +493,25 @@
 
   var bossCycle = ['z_boss_grant', 'z_boss_demon', 'z_boss_hybrid'];
 
+  // 밤 길이: 1일차 120초 → 15일차 270초, 무한 모드 280초. 낮 90초(1일차 120초)
   function days(day) {
+    var dayTime = day <= 1 ? 120 : 90;
     if (day >= 1 && day <= 15) {
-      var nightTime = 150;
-      if (day >= 2 && day <= 4) { nightTime = 180; }
-      else if (day === 5) { nightTime = 210; }
-      else if (day >= 6 && day <= 9) { nightTime = 240; }
-      else if (day === 10) { nightTime = 270; }
-      else if (day >= 11 && day <= 14) { nightTime = 300; }
-      else if (day === 15) { nightTime = 360; }
+      var nightTime = Math.min(270, 120 + 11 * (day - 1));
       var boss = null;
       if (day === 5) { boss = 'z_boss_grant'; }
       else if (day === 10) { boss = 'z_boss_demon'; }
       else if (day === 15) { boss = 'z_boss_hybrid'; }
-      return { dayTime: 90, nightTime: nightTime, boss: boss };
+      return { dayTime: dayTime, nightTime: nightTime, boss: boss };
     }
-    var bossIdx = Math.floor((day - 16) / 5) % 3;
-    return { dayTime: 90, nightTime: 360, boss: bossCycle[bossIdx] };
+    var b = null;
+    if (day % 5 === 0) { b = bossCycle[Math.floor((day - 20) / 5) % 3]; }
+    return { dayTime: dayTime, nightTime: 280, boss: b, endless: true };
   }
 
   var unlocks = {
-    1: ['g_pistol', 'a_pistol'],
-    2: ['g_smg', 'a_rifle', 't_minigun'],
+    1: ['g_pistol', 'a_pistol', 't_minigun'],
+    2: ['g_smg', 'a_rifle'],
     3: ['g_shotgun', 'a_shotgun', 't_shotgun'],
     4: ['g_assault', 'm_ext_mag', 't_sticky'],
     5: ['g_sniper', 'a_sniper', 't_freeze'],
@@ -531,7 +541,9 @@
     days: days,
     unlocks: unlocks,
     zombieHp: zombieHp,
-    zombieReward: zombieReward
+    zombieReward: zombieReward,
+    hpScale: hpScale,
+    startCoins: economy.startCoins
   };
 
   function selfCheck() {

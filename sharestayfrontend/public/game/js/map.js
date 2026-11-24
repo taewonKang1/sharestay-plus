@@ -146,87 +146,143 @@
     return flow[idx(cx, cy)];
   }
 
+  // 가중치 흐름장(다익스트라): 금고(H)에서 바깥으로 퍼진다.
+  // 바닥 1, 멀쩡한 벽·문·창문 칸은 남은 HP 에 비례한 비용 → 좀비는 약한 곳(창문·문·뚫린 곳)으로 몰린다.
+  // 울타리(F)·가구(I)·나무(T) 는 통과 불가 → 돌아간다.
+  function segCost(x, y) {
+    var id = segMap[idx(x, y)];
+    if (!id) return -1;
+    var seg = findSegment(id);
+    if (!seg || seg.broken) return 1;
+    var hp = (seg.hp || 0) + (seg.barricade || 0);
+    return 3 + Math.ceil(hp / 40);
+  }
+
+  function cellCost(x, y) {
+    if (!inBounds(x, y)) return -1;
+    var c = cell(x, y);
+    if (isFloorChar(c)) {
+      if (turretAt(x, y)) return -1;
+      return 1;
+    }
+    if (isSegmentChar(c)) return segCost(x, y);
+    return -1;
+  }
+
+  var heapK = [];
+  var heapD = [];
+  function heapPush(k, d) {
+    var i = heapK.length;
+    heapK.push(k); heapD.push(d);
+    while (i > 0) {
+      var p = (i - 1) >> 1;
+      if (heapD[p] <= d) break;
+      heapK[i] = heapK[p]; heapD[i] = heapD[p];
+      i = p;
+    }
+    heapK[i] = k; heapD[i] = d;
+  }
+  function heapPop() {
+    var topK = heapK[0];
+    var lastK = heapK.pop();
+    var lastD = heapD.pop();
+    var n = heapK.length;
+    if (n > 0) {
+      var i = 0;
+      while (true) {
+        var l = i * 2 + 1;
+        if (l >= n) break;
+        var r = l + 1;
+        var m = (r < n && heapD[r] < heapD[l]) ? r : l;
+        if (heapD[m] >= lastD) break;
+        heapK[i] = heapK[m]; heapD[i] = heapD[m];
+        i = m;
+      }
+      heapK[i] = lastK; heapD[i] = lastD;
+    }
+    return topK;
+  }
+
   function refreshFlow() {
     flow.fill(FLOW_INF);
-    var queue = [];
-    var arr = DD.State.segments || [];
-    var i, j, x, y, id, seg;
+    heapK.length = 0;
+    heapD.length = 0;
     var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-
-    function tryPush(x, y, d) {
-      if (!inBounds(x, y)) return;
-      var c = cell(x, y);
-      if (!isFloorChar(c)) return;
-      if (turretAt(x, y)) return;
-      var k = idx(x, y);
-      if (flow[k] !== FLOW_INF) return;
-      flow[k] = d;
-      queue.push(k);
-    }
-
-    for (i = 0; i < arr.length; i++) {
-      seg = arr[i];
-      if (seg.broken) continue;
-      var cells = seg.cells || [];
-      for (j = 0; j < cells.length; j++) {
-        x = cells[j][0];
-        y = cells[j][1];
-        for (var d = 0; d < 4; d++) {
-          tryPush(x + dirs[d][0], y + dirs[d][1], 1);
-        }
-      }
-    }
-
     var hx = heart[0];
     var hy = heart[1];
-    for (var d2 = 0; d2 < 4; d2++) {
-      tryPush(hx + dirs[d2][0], hy + dirs[d2][1], 1);
+    for (var d0 = 0; d0 < 4; d0++) {
+      var sx = hx + dirs[d0][0];
+      var sy = hy + dirs[d0][1];
+      var c0 = cellCost(sx, sy);
+      if (c0 < 0) continue;
+      var k0 = idx(sx, sy);
+      if (c0 < flow[k0]) {
+        flow[k0] = c0;
+        heapPush(k0, c0);
+      }
     }
-
-    var head = 0;
-    while (head < queue.length) {
-      var k = queue[head++];
+    var guard = 0;
+    while (heapK.length && guard++ < 20000) {
+      var kd = heapD[0];
+      var k = heapPop();
+      if (kd > flow[k]) continue;
       var cx = k % W;
       var cy = (k / W) | 0;
-      var dist = flow[k];
       for (var d3 = 0; d3 < 4; d3++) {
         var nx = cx + dirs[d3][0];
         var ny = cy + dirs[d3][1];
-        if (!inBounds(nx, ny)) continue;
-        var c = cell(nx, ny);
-        if (!isFloorChar(c)) continue;
-        if (turretAt(nx, ny)) continue;
+        var cc = cellCost(nx, ny);
+        if (cc < 0) continue;
         var nk = idx(nx, ny);
-        if (flow[nk] !== FLOW_INF) continue;
-        flow[nk] = dist + 1;
-        queue.push(nk);
+        var nd = kd + cc;
+        if (nd > 30000) nd = 30000;
+        if (nd < flow[nk]) {
+          flow[nk] = nd;
+          heapPush(nk, nd);
+        }
       }
     }
     flowDirty = false;
   }
 
-  function nextStep(x, y) {
+  // 다음 칸. 멀쩡한 구간 칸이면 seg 에 id 를 담아 준다(그 칸을 공격해야 함).
+  // bias(0~3): 같은 비용이면 좀비마다 다른 칸을 골라 한 줄로 뭉치지 않게 한다.
+  function nextStep(x, y, bias) {
     var cx = Math.floor(x);
     var cy = Math.floor(y);
     var best = FLOW_INF;
     var bx = cx;
     var by = cy;
+    var found = false;
     var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    for (var i = 0; i < 4; i++) {
+    var b = bias | 0;
+    for (var j = 0; j < 4; j++) {
+      var i = (j + b) % 4;
       var nx = cx + dirs[i][0];
       var ny = cy + dirs[i][1];
       if (!inBounds(nx, ny)) continue;
-      var c = cell(nx, ny);
-      if (!isFloorChar(c)) continue;
-      if (turretAt(nx, ny)) continue;
       var f = flow[idx(nx, ny)];
+      if (f >= FLOW_INF) continue;
       if (f < best) {
         best = f;
         bx = nx;
         by = ny;
+        found = true;
       }
     }
-    return { x: bx + 0.5, y: by + 0.5 };
+    if (!found) return null;
+    var res = { x: bx + 0.5, y: by + 0.5, seg: null, heart: false };
+    var id = segMap[idx(bx, by)];
+    if (id) {
+      var seg = findSegment(id);
+      if (seg && !seg.broken) res.seg = id;
+    }
+    var here = flow[idx(cx, cy)];
+    if (here < FLOW_INF && here <= best && !res.seg) {
+      // 이미 금고 옆
+      if (Math.abs(cx - heart[0]) + Math.abs(cy - heart[1]) === 1) res.heart = true;
+    }
+    return res;
   }
 
   function targetNear(x, y) {
@@ -238,14 +294,32 @@
       var ny = cy + dirs[i][1];
       if (!inBounds(nx, ny)) continue;
       var c = cell(nx, ny);
-      if (c === 'H') return { kind: 'heart', id: 'heart' };
+      if (c === 'H') return { kind: 'heart', id: 'heart', x: nx, y: ny };
       var id = segMap[idx(nx, ny)];
       if (id) {
         var seg = findSegment(id);
-        if (seg && !seg.broken) return { kind: 'segment', id: id };
+        if (seg && !seg.broken) return { kind: 'segment', id: id, x: nx, y: ny };
       }
     }
     return null;
+  }
+
+  // 집 안(실내 i 칸)인지
+  function isInside(x, y) {
+    var c = cell(Math.floor(x), Math.floor(y));
+    return c === 'i' || c === 'P' || c === 'H' || c === 'I';
+  }
+
+  // 스폰 지점의 방향 이름(북/남/동/서)
+  function spawnSide(s) {
+    var x = s[0], y = s[1];
+    if (y === 0) return 'n';
+    if (y === H - 1) return 's';
+    if (x === 0) return 'w';
+    if (x === W - 1) return 'e';
+    var dx = x - heart[0], dy = y - heart[1];
+    if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'e' : 'w';
+    return dy > 0 ? 's' : 'n';
   }
 
   function castRay(x, y, angle, maxDist) {
@@ -507,6 +581,9 @@
   Map.getSpawns = function () {
     return spawns;
   };
+  Map.spawnSide = spawnSide;
+  Map.isInside = isInside;
+  Map.markDirty = function () { flowDirty = true; };
   Map.getPlayerStart = function () {
     return playerStart;
   };

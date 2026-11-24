@@ -1,78 +1,85 @@
 (function () {
   'use strict';
 
+  // 좀비 하우스 — 무기 (D 영역)
+  // - 조준선 기준 히트스캔: 화면에 그려지는 좀비 스프라이트 폭으로 판정(거리 무관하게 "보이는 대로 맞음")
+  // - 총알은 문(D)·창문(N)·부서진 구간을 통과, 벽은 막힘 → 집 안에서 창문/문으로 밖을 쏠 수 있음
+  // - 총마다 다른 손맛: 반동·퍼짐·관통·산탄·폭발·장전 방식(샷건은 한 발씩)
+  // - 피드백: 히트마커/처치마커, 데미지 숫자, 방향성 피격 표시, 장전 링 (drawOverlay — render.js 가 호출)
+
   var DD = window.DD;
   if (!DD) {
     DD = window.DD = {};
   }
 
-  // 내부 상태 (모듈 전용)
+  var PLANE = Math.tan(0.66 / 2); // render.js FOV 와 같게
+  var SWITCH_DUR = 0.32;
+  var MUZZLE_DUR = 0.06;
+
+  // 총마다 손맛(그래픽·판정 보정). 수치 밸런스(dmg/rof/mag 등)는 data.js 그대로.
+  var FEEL = {
+    pistol:  { spreadMul: 0.22, bloomAdd: 0.6, bloomMax: 2.0, kickY: 12, kickX: 2, yaw: 0.0,    shake: 0.0, pierce: 1, falloff: 2.2, auto: true },
+    smg:     { spreadMul: 0.22, bloomAdd: 0.35, bloomMax: 3.0, kickY: 6,  kickX: 3, yaw: 0.004, shake: 0.05, pierce: 1, falloff: 1.8, auto: true },
+    shotgun: { spreadMul: 0.1, pelletR: 0.07, bloomAdd: 0.0, bloomMax: 0.0, kickY: 26, kickX: 4, yaw: 0.0,    shake: 0.45, pierce: 1, falloff: 1.6, auto: true },
+    assault: { spreadMul: 0.22, bloomAdd: 0.25, bloomMax: 2.5, kickY: 8,  kickX: 2, yaw: 0.003, shake: 0.08, pierce: 1, falloff: 2.0, auto: true },
+    sniper:  { spreadMul: 0.22, bloomAdd: 0.0, bloomMax: 0.0, kickY: 30, kickX: 3, yaw: 0.0,    shake: 0.25, pierce: 2, falloff: 1.4, auto: true },
+    rocket:  { spreadMul: 0.0,  bloomAdd: 0.0, bloomMax: 0.0, kickY: 34, kickX: 5, yaw: 0.0,    shake: 0.6, pierce: 1, falloff: 1.0, auto: true }
+  };
+
   var W = {
     ready: false,
+    gid: null,
+    invRef: null,
     fireCd: 0,
+    reloading: false,
     reloadT: 0,
     reloadDur: 0,
-    reloading: false,
+    reloadStep: 0,        // 샷건: 한 발씩
+    reloadInPlayed: false,
+    autoReloadT: -1,
     switchT: 0,
-    switchDur: 0.3,
-    switchFrom: null,
     switchTo: null,
-    recoil: 0,
     muzzleT: 0,
-    muzzleDur: 0.06,
+    kick: 0,
+    kickVel: 0,
+    kickX: 0,
+    bloom: 0,
+    shake: 0,
+    yawKick: 0,
     emptyCd: 0,
-    emptyCdDur: 0.25,
-    projId: 1
+    emptyToastCd: 0,
+    projId: 1,
+    rockets: [],
+    hitT: 0,
+    killT: 0,
+    dmgNums: [],
+    hurts: [],
+    time: 0,
+    lastFireAt: -9
   };
 
-  // 유틸 (DD.Utils 가 있으면 사용, 없으면 로컬 폴백)
-  function clamp(v, a, b) {
-    if (v < a) return a;
-    if (v > b) return b;
-    return v;
-  }
-  function rand(a, b) {
-    return a + Math.random() * (b - a);
-  }
-  function dist(x1, y1, x2, y2) {
-    var dx = x2 - x1;
-    var dy = y2 - y1;
-    return Math.sqrt(dx * dx + dy * dy);
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function normAng(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
   }
   function emit(name, payload) {
-    if (DD.Bus && typeof DD.Bus.emit === 'function') {
-      DD.Bus.emit(name, payload);
-    }
+    if (DD.Bus && typeof DD.Bus.emit === 'function') DD.Bus.emit(name, payload);
   }
-  function play(name) {
+  function play(name, arg) {
     if (DD.Audio && typeof DD.Audio.play === 'function') {
-      DD.Audio.play(name);
+      try { DD.Audio.play(name, arg); } catch (e) { /* 소리 실패는 무시 */ }
     }
   }
-  function toast(text) {
-    if (DD.UI && typeof DD.UI.showToast === 'function') {
-      DD.UI.showToast(text, 1.5);
-    }
+  function toast(text, ms) {
+    emit('toast', { text: text, duration: ms || 1500 });
   }
 
-  // 무기 계열 (탄창/파츠 적용용)
-  var FAMILY = {
-    g_pistol: 'pistol',
-    g_smg: 'smg',
-    g_shotgun: 'shotgun',
-    g_assault: 'assault',
-    g_sniper: 'sniper',
-    g_rocket: 'rocket'
-  };
-
-  // 특수탄 효과 매핑
-  var SPECIAL = {
-    a_sticky: 'slow',
-    a_freeze: 'freeze',
-    a_piercing: 'pierce'
-  };
-
-  // 파츠 슬롯별 적용 키
+  // ---------------------------------------------------------------------------
+  // 스탯
+  // ---------------------------------------------------------------------------
   var PART_KEYS = {
     optic: ['spread', 'range', 'rof'],
     grip: ['reload', 'spread'],
@@ -81,15 +88,15 @@
     mech: ['reload']
   };
 
-  // 현재 무기 ID
   function curGid() {
     return DD.State.weapon || 'g_pistol';
   }
 
-  // 파츠·탄창 보정 합산 getStats(gid)
   function getStats(gid) {
+    gid = gid || curGid();
     var base = (DD.Data && DD.Data.guns && DD.Data.guns[gid]) || {};
     var s = {
+      id: gid,
       name: base.name || gid,
       kind: base.kind || 'pistol',
       ammo: base.ammo || 'a_pistol',
@@ -98,434 +105,59 @@
       rof: base.rof || 4,
       mag: base.mag || 12,
       reload: base.reload || 1.5,
-      spread: base.spread || 5,
+      spread: base.spread === undefined ? 5 : base.spread,
       range: base.range || 8,
       price: base.price || 0,
       unlockDay: base.unlockDay || 1
     };
-
-    // 탄창 보정 (capMul)
     var inv = DD.State.inv || {};
     var magId = inv.mags ? inv.mags[gid] : null;
     if (magId && DD.Data && DD.Data.mags && DD.Data.mags[magId]) {
       var m = DD.Data.mags[magId];
-      if (m.capMul && m.capMul !== 0) {
-        s.mag = Math.round(s.mag * m.capMul);
-      }
+      if (m.capMul) s.mag = Math.round(s.mag * m.capMul);
     }
-
-    // 파츠 보정 (mods)
     var parts = inv.parts ? inv.parts[gid] : null;
     if (parts && DD.Data && DD.Data.parts) {
       var slots = ['optic', 'grip', 'stock', 'muzzle', 'mech'];
       for (var i = 0; i < slots.length; i++) {
-        var slot = slots[i];
-        var pid = parts[slot];
+        var pid = parts[slots[i]];
         if (!pid) continue;
         var p = DD.Data.parts[pid];
         if (!p || !p.mods) continue;
-        var keys = PART_KEYS[slot] || [];
+        var keys = PART_KEYS[slots[i]] || [];
         for (var k = 0; k < keys.length; k++) {
           var key = keys[k];
           var mod = p.mods[key];
-          if (mod === undefined || mod === null || mod === 0) continue;
-          if (key === 'range') {
-            s.range += mod;
-          } else if (key === 'move') {
-            s.move = (s.move || 0) + mod;
-          } else {
-            s[key] *= (1 + mod);
-          }
+          if (!mod) continue;
+          if (key === 'range') s.range += mod;
+          else if (key === 'move') s.move = (s.move || 0) + mod;
+          else s[key] *= (1 + mod);
         }
       }
     }
-
-    // 하한/상한
     s.spread = Math.max(0, s.spread);
     s.range = Math.max(1, s.range);
     s.rof = Math.max(0.1, s.rof);
     s.reload = Math.max(0.1, s.reload);
-    s.mag = Math.max(1, s.mag);
+    s.mag = Math.max(1, Math.round(s.mag));
     return s;
   }
 
-  // 예비탄 동기화
-  function syncReserve(gid) {
-    var inv = DD.State.inv || {};
-    var stats = getStats(gid);
-    if (gid === 'g_pistol') {
-      DD.State.reserve = Infinity;
-      if (inv.ammo && inv.ammo[stats.ammo] !== undefined) {
-        inv.ammo[stats.ammo] = Infinity;
-      }
-    } else {
-      DD.State.reserve = (inv.ammo && inv.ammo[stats.ammo]) || 0;
-    }
+  function feelOf(kind) {
+    return FEEL[kind] || FEEL.pistol;
   }
 
-  // 탄약 소모 (권총도 탄창 1 감소, 예비탄 무한)
-  function consumeAmmo(gid, stats) {
-    var inv = DD.State.inv || {};
-    var ammoId = stats.ammo;
-    if (ammoId === 'a_pistol') {
-      DD.State.ammo--;
-      syncReserve(gid);
-      return;
-    }
-    if (DD.State.ammo > 0) {
-      DD.State.ammo--;
-    }
-    if (inv.ammo && inv.ammo[ammoId] !== undefined) {
-      if (inv.ammo[ammoId] > 0) {
-        inv.ammo[ammoId]--;
-      }
-    }
-    syncReserve(gid);
-  }
-
-  // 장전 시작
-  function startReload(gid) {
-    var stats = getStats(gid);
-    if (W.reloading) return;
-    if (DD.State.ammo >= stats.mag) return;
-    var reserve = DD.State.reserve;
-    if (reserve <= 0) return;
-    W.reloading = true;
-    W.reloadT = 0;
-    W.reloadDur = stats.reload;
-    emit('weapon:reload', { gid: gid, time: stats.reload });
-    play('reload');
-  }
-
-  // 장전 완료
-  function finishReload(gid) {
-    var stats = getStats(gid);
-    var inv = DD.State.inv || {};
-    var ammoId = stats.ammo;
-    var need = stats.mag - DD.State.ammo;
-    if (need <= 0) {
-      W.reloading = false;
-      return;
-    }
-    if (ammoId === 'a_pistol') {
-      DD.State.ammo = stats.mag;
-    } else {
-      var avail = DD.State.reserve;
-      var take = Math.min(need, avail);
-      DD.State.ammo += take;
-      DD.State.reserve -= take;
-      if (inv.ammo && inv.ammo[ammoId] !== undefined) {
-        inv.ammo[ammoId] = Math.max(0, inv.ammo[ammoId] - take);
-      }
-    }
-    W.reloading = false;
-    syncReserve(gid);
-    play('reload_done');
-  }
-
-  // 특수탄 적용
-  function applySpecial(zid, specialId) {
-    var data = DD.Data && DD.Data.ammo ? DD.Data.ammo[specialId] : null;
-    var eff = data ? data.effect : null;
-    if (!eff) return;
-    if (eff.slow) {
-      if (DD.Zombies && typeof DD.Zombies.applyEffect === 'function') {
-        DD.Zombies.applyEffect(zid, 'slow', eff.slow.t);
-      }
-    } else if (eff.freeze) {
-      if (DD.Zombies && typeof DD.Zombies.applyEffect === 'function') {
-        DD.Zombies.applyEffect(zid, 'freeze', eff.freeze.t);
-      }
-    }
-  }
-
-  // 관통탄 관통 처리
-  function applyPierce(zids, specialId) {
-    var data = DD.Data && DD.Data.ammo ? DD.Data.ammo[specialId] : null;
-    var n = (data && data.effect && data.effect.pierce) || 3;
-    for (var i = 0; i < zids.length && i < n; i++) {
-      if (DD.Zombies && typeof DD.Zombies.applyEffect === 'function') {
-        DD.Zombies.applyEffect(zids[i], 'pierce', 0);
-      }
-    }
-  }
-
-  // hitScan: 벽 거리보다 가까운 좀비만, 사거리 이후 무효
-  function hitScan(x, y, angle, range, pierce) {
-    var hits = [];
-    if (!DD.Map || typeof DD.Map.castRay !== 'function') return hits;
-    var ray = DD.Map.castRay(x, y, angle, range);
-    var wallDist = ray ? ray.dist : range;
-    var maxD = Math.min(range, wallDist);
-    var zs = DD.State.zombies || [];
-    var cos = Math.cos(angle);
-    var sin = Math.sin(angle);
-    for (var i = 0; i < zs.length; i++) {
-      var z = zs[i];
-      if (!z || z.state === 'dying') continue;
-      var dx = z.x - x;
-      var dy = z.y - y;
-      var proj = dx * cos + dy * sin;
-      if (proj <= 0 || proj > maxD) continue;
-      var perp = Math.abs(-dx * sin + dy * cos);
-      if (perp > 0.5) continue;
-      hits.push({ id: z.id, d: proj });
-    }
-    hits.sort(function (a, b) { return a.d - b.d; });
-    var out = [];
-    for (var j = 0; j < hits.length; j++) {
-      out.push(hits[j].id);
-    }
-    return out;
-  }
-
-  // 유탄 발사
-  function fireRocket(gid, stats) {
-    var px = DD.State.px;
-    var py = DD.State.py;
-    var dir = DD.State.dir;
-    var speed = 8;
-    var vx = Math.cos(dir) * speed;
-    var vy = Math.sin(dir) * speed;
-    var data = DD.Data && DD.Data.ammo ? DD.Data.ammo[stats.ammo] : null;
-    var splash = (data && data.effect && data.effect.splash) || { r: 2, dmg: 20 };
-    var obj = {
-      id: W.projId++,
-      owner: 'player',
-      kind: 'rocket',
-      x: px,
-      y: py,
-      vx: vx,
-      vy: vy,
-      dmg: stats.dmg,
-      radius: splash.r,
-      life: stats.range / speed,
-      effect: 'none'
-    };
-    if (DD.FX && typeof DD.FX.projectile === 'function') {
-      DD.FX.projectile(obj);
-    } else {
-      var arr = DD.State.projectiles;
-      if (arr) arr.push(obj);
-    }
-  }
-
-  // 발사 처리
-  function fire() {
-    if (!W.ready) return;
-    if (W.reloading) return;
-    if (W.switchT > 0) return;
-    if (W.fireCd > 0) return;
-
-    var gid = curGid();
-    var stats = getStats(gid);
-    var inv = DD.State.inv || {};
-
-    // 탄창 확인
-    if (DD.State.ammo <= 0) {
-      // 빈 탄창 딸깍
-      if (W.emptyCd <= 0) {
-        play('empty');
-        W.emptyCd = W.emptyCdDur;
-      }
-      // 자동 장전 (탄창 0 & 예비 있음)
-      if (DD.State.reserve > 0) {
-        startReload(gid);
-      } else {
-        // 예비탄 0 이고 탄창도 0 이면 토스트
-        toast('탄약 없음');
-      }
-      return;
-    }
-
-    // 탄약 소모
-    consumeAmmo(gid, stats);
-
-    // 쿨다운
-    W.fireCd = 1 / stats.rof;
-
-    // 반동
-    W.recoil = Math.min(1, W.recoil + 0.35);
-
-    // 발사 프레임
-    W.muzzleT = W.muzzleDur;
-
-    // 특수탄 확인
-    var specialId = inv.loadedSpecial ? inv.loadedSpecial[gid] : null;
-    var specialData = null;
-    if (specialId && DD.Data && DD.Data.ammo && DD.Data.ammo[specialId]) {
-      specialData = DD.Data.ammo[specialId];
-    }
-
-    // 유탄
-    if (stats.kind === 'rocket') {
-      fireRocket(gid, stats);
-      emit('weapon:fired', { gid: gid, ammoLeft: DD.State.ammo });
-      play('shoot');
-      // 특수탄은 유탄에도 적용 (발사 시점)
-      if (specialId && inv.special && inv.special[specialId] > 0) {
-        inv.special[specialId]--;
-        if (inv.special[specialId] <= 0) {
-          inv.loadedSpecial[gid] = null;
-        }
-      }
-      return;
-    }
-
-    // hitScan 계열
-    var px = DD.State.px;
-    var py = DD.State.py;
-    var baseAngle = DD.State.dir;
-    var spreadRad = (stats.spread / 100) * (Math.PI / 180) * 2;
-    var pierce = 0;
-    if (specialId === 'a_piercing') {
-      pierce = 3;
-    }
-
-    var pellets = stats.pellets || 1;
-    var totalHits = 0;
-    var hitIds = {};
-
-    for (var p = 0; p < pellets; p++) {
-      var angle = baseAngle + rand(-spreadRad, spreadRad);
-      var zids = hitScan(px, py, angle, stats.range, pierce);
-      for (var h = 0; h < zids.length; h++) {
-        var zid = zids[h];
-        if (hitIds[zid]) continue;
-        hitIds[zid] = true;
-        totalHits++;
-        if (DD.Zombies && typeof DD.Zombies.damage === 'function') {
-          DD.Zombies.damage(zid, stats.dmg, 'player');
-        }
-        if (specialId === 'a_sticky' || specialId === 'a_freeze') {
-          applySpecial(zid, specialId);
-        }
-      }
-    }
-
-    // 관통탄: 첫 명중 대상에 관통 효과
-    if (specialId === 'a_piercing' && totalHits > 0) {
-      var firstId = null;
-      for (var key in hitIds) {
-        if (hitIds.hasOwnProperty(key)) {
-          firstId = parseInt(key, 10);
-          break;
-        }
-      }
-      if (firstId !== null) {
-        applyPierce([firstId], specialId);
-      }
-    }
-
-    // 통계
-    var st = DD.State.stats;
-    if (st) {
-      st.shots += 1;
-      st.hits += totalHits;
-    }
-
-    // 특수탄 소모
-    if (specialId && inv.special && inv.special[specialId] > 0) {
-      inv.special[specialId]--;
-      if (inv.special[specialId] <= 0) {
-        inv.loadedSpecial[gid] = null;
-      }
-    }
-
-    emit('weapon:fired', { gid: gid, ammoLeft: DD.State.ammo });
-    play('shoot');
-
-    // 자동 장전 (탄창 0 & 예비 있음)
-    if (DD.State.ammo <= 0 && DD.State.reserve > 0) {
-      startReload(gid);
-    }
-  }
-
-  // 무기 전환
-  function switchTo(id) {
-    if (!DD.State.inv || !DD.State.inv.guns) return;
-    var guns = DD.State.inv.guns;
-    if (guns.indexOf(id) === -1) return;
-    if (id === DD.State.weapon) return;
-    if (W.switchT > 0) return;
-
-    W.switchFrom = DD.State.weapon;
-    W.switchTo = id;
-    W.switchT = W.switchDur;
-    W.reloading = false;
-    W.fireCd = 0;
-    W.recoil = 0;
-    W.muzzleT = 0;
-
-    emit('weapon:switch', { from: W.switchFrom, to: id });
-    play('switch');
-  }
-
-  // 탄약 추가
-  function addAmmo(id, count) {
-    var inv = DD.State.inv || {};
-    if (!inv.ammo) inv.ammo = {};
-    if (id === 'a_pistol') {
-      inv.ammo[id] = Infinity;
-      syncReserve(DD.State.weapon);
-      return;
-    }
-    if (inv.ammo[id] === undefined) {
-      inv.ammo[id] = 0;
-    }
-    inv.ammo[id] += count;
-    syncReserve(DD.State.weapon);
-  }
-
-  // 특수탄 장전
-  function loadSpecial(gid, aid) {
-    var inv = DD.State.inv || {};
-    if (!inv.loadedSpecial) inv.loadedSpecial = {};
-    if (!inv.special) inv.special = {};
-    if (!aid) {
-      inv.loadedSpecial[gid] = null;
-      return;
-    }
-    if (inv.special[aid] > 0) {
-      inv.loadedSpecial[gid] = aid;
-    }
-  }
-
-  // 초기화
-  function init() {
-    W.ready = true;
-    W.fireCd = 0;
-    W.reloadT = 0;
-    W.reloadDur = 0;
-    W.reloading = false;
-    W.switchT = 0;
-    W.switchFrom = null;
-    W.switchTo = null;
-    W.recoil = 0;
-    W.muzzleT = 0;
-    W.emptyCd = 0;
-    W.projId = 1;
-
+  // ---------------------------------------------------------------------------
+  // 탄약: inv.ammo[ammoId] = 예비탄(탄창 밖), inv.magLeft[gid] = 탄창 잔량
+  // ---------------------------------------------------------------------------
+  function ensureInv() {
     var inv = DD.State.inv;
     if (!inv) {
-      DD.State.inv = {
-        guns: ['g_pistol'],
-        ammo: { a_pistol: Infinity },
-        special: {},
-        loadedSpecial: {},
-        mags: {},
-        parts: {},
-        magsOwned: [],
-        partsOwned: [],
-        magLeft: {}
-      };
-      inv = DD.State.inv;
+      inv = DD.State.inv = {};
     }
-    if (!inv.guns || inv.guns.length === 0) {
-      inv.guns = ['g_pistol'];
-    }
-    if (!inv.ammo) inv.ammo = { a_pistol: Infinity };
-    if (inv.ammo.a_pistol === undefined) inv.ammo.a_pistol = Infinity;
+    if (!inv.guns || inv.guns.length === 0) inv.guns = ['g_pistol'];
+    if (!inv.ammo) inv.ammo = {};
+    inv.ammo.a_pistol = Infinity; // 저장/불러오기에서 null 이 되어도 복구
     if (!inv.special) inv.special = {};
     if (!inv.loadedSpecial) inv.loadedSpecial = {};
     if (!inv.mags) inv.mags = {};
@@ -533,103 +165,877 @@
     if (!inv.magsOwned) inv.magsOwned = [];
     if (!inv.partsOwned) inv.partsOwned = [];
     if (!inv.magLeft) inv.magLeft = {};
-
-    DD.State.weapon = inv.guns[0];
-    var stats = getStats(DD.State.weapon);
-    if (inv.magLeft[DD.State.weapon] === undefined) {
-      inv.magLeft[DD.State.weapon] = stats.mag;
-    }
-    DD.State.ammo = inv.magLeft[DD.State.weapon];
-    syncReserve(DD.State.weapon);
+    return inv;
   }
 
-  // 업데이트
+  function reserveOf(gid) {
+    var st = getStats(gid);
+    if (st.ammo === 'a_pistol') return Infinity;
+    var inv = DD.State.inv || {};
+    var n = inv.ammo ? inv.ammo[st.ammo] : 0;
+    return (typeof n === 'number' && n > 0) ? n : 0;
+  }
+
+  function syncReserve() {
+    DD.State.reserve = reserveOf(curGid());
+  }
+
+  function saveMag() {
+    var inv = ensureInv();
+    if (W.gid) inv.magLeft[W.gid] = DD.State.ammo;
+  }
+
+  function loadMag(gid) {
+    var inv = ensureInv();
+    var st = getStats(gid);
+    var m = inv.magLeft[gid];
+    if (typeof m !== 'number' || m < 0 || isNaN(m)) m = st.mag; // 새로 산 총은 한 탄창 들어 있음
+    if (m > st.mag) m = st.mag;
+    DD.State.ammo = m;
+    inv.magLeft[gid] = m;
+  }
+
+  // 외부(경제/불러오기/새 게임)에서 상태가 바뀌었을 때 맞춰 줌
+  function adoptExternal() {
+    var inv = DD.State.inv;
+    if (inv !== W.invRef) {
+      W.invRef = inv;
+      ensureInv();
+      inv = DD.State.inv;
+      W.invRef = inv;
+      cancelReload();
+      W.switchT = 0;
+      W.switchTo = null;
+      W.gid = curGid();
+      if (inv.guns.indexOf(W.gid) === -1) {
+        W.gid = inv.guns[0];
+        DD.State.weapon = W.gid;
+      }
+      if (typeof inv.magLeft[W.gid] !== 'number' && typeof DD.State.ammo === 'number') {
+        inv.magLeft[W.gid] = DD.State.ammo;
+      }
+      loadMag(W.gid);
+    }
+    if (DD.State.weapon !== W.gid && W.switchT <= 0) {
+      // 상점의 '장착' 등이 직접 바꾼 경우
+      if (W.gid) inv.magLeft[W.gid] = DD.State.ammo;
+      cancelReload();
+      W.gid = curGid();
+      loadMag(W.gid);
+    }
+    if (inv.ammo && inv.ammo.a_pistol !== Infinity) inv.ammo.a_pistol = Infinity;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 총알 레이 (벽까지 거리). 문·창문·부서진 구간은 통과.
+  // ---------------------------------------------------------------------------
+  function bulletPassable(cx, cy) {
+    var Map = DD.Map;
+    if (!Map || typeof Map.cell !== 'function') return true;
+    var c = Map.cell(cx, cy);
+    if (c === ',' || c === '.' || c === 'i' || c === 'S' || c === 'P') return true;
+    if (c === 'D' || c === 'N') return true;
+    if (typeof Map.segmentAt === 'function') {
+      var sid = Map.segmentAt(cx, cy);
+      if (sid) {
+        var segs = DD.State.segments || [];
+        for (var i = 0; i < segs.length; i++) {
+          if (segs[i].id === sid) return !!segs[i].broken;
+        }
+      }
+    }
+    return false;
+  }
+
+  function bulletWallDist(x, y, angle, maxDist) {
+    var dirX = Math.cos(angle);
+    var dirY = Math.sin(angle);
+    var mapX = Math.floor(x);
+    var mapY = Math.floor(y);
+    var deltaX = Math.abs(1 / (dirX || 1e-9));
+    var deltaY = Math.abs(1 / (dirY || 1e-9));
+    var stepX, stepY, sideX, sideY;
+    if (dirX < 0) { stepX = -1; sideX = (x - mapX) * deltaX; } else { stepX = 1; sideX = (mapX + 1 - x) * deltaX; }
+    if (dirY < 0) { stepY = -1; sideY = (y - mapY) * deltaY; } else { stepY = 1; sideY = (mapY + 1 - y) * deltaY; }
+    for (var guard = 0; guard < 128; guard++) {
+      var d;
+      if (sideX < sideY) { d = sideX; sideX += deltaX; mapX += stepX; }
+      else { d = sideY; sideY += deltaY; mapY += stepY; }
+      if (d > maxDist) return maxDist;
+      if (mapX < 0 || mapY < 0 || mapX >= 32 || mapY >= 32) return d;
+      if (!bulletPassable(mapX, mapY)) return d;
+    }
+    return maxDist;
+  }
+
+  function zombieSize(z) {
+    if (!z || !z.type) return 1;
+    if (z.type.indexOf('z_boss') === 0) return 1.6;
+    if (z.type === 'z_tank') return 1.2;
+    return 1;
+  }
+
+  function canvasDims() {
+    var cv = document.getElementById('game-canvas');
+    var w = cv && cv.width ? cv.width : 640;
+    var h = cv && cv.height ? cv.height : 360;
+    return { w: w, h: h };
+  }
+
+  // 플레이어 사격용: 화면에 보이는 스프라이트 폭으로 판정.
+  // 반환: 가까운 순 [{z, d}]
+  function traceShot(x, y, angle, maxRange, extraR) {
+    var out = [];
+    var wallD = bulletWallDist(x, y, angle, maxRange);
+    var zs = DD.State.zombies || [];
+    var cs = Math.cos(angle);
+    var sn = Math.sin(angle);
+    var R = DD.Render;
+    var hasR = R && typeof R.zombieHalfWidth === 'function';
+    var dims = canvasDims();
+    var pxToWorldAt1 = (R && typeof R.pxToWorld === 'function') ? R.pxToWorld() : (2 * PLANE) / dims.w;
+    for (var i = 0; i < zs.length; i++) {
+      var z = zs[i];
+      // 땅에서 올라오는 중(무적)인 좀비는 총알이 지나감 → 뒤의 좀비가 맞음
+      if (!z || z.state === 'dying' || z.state === 'spawn' || z.hp <= 0) continue;
+      var dx = z.x - x;
+      var dy = z.y - y;
+      var depth = dx * cs + dy * sn;
+      if (depth <= 0.05 || depth > wallD + 0.25) continue;
+      var lat = Math.abs(-dx * sn + dy * cs);
+      var half;
+      if (hasR) {
+        half = R.zombieHalfWidth(z);                 // 그림 속 몸통 반폭(세계 단위)
+      } else {
+        half = PLANE * dims.h * zombieSize(z) / dims.w * 0.7;
+      }
+      half += (extraR || 0);                         // 산탄 알갱이 크기
+      var minHalf = 6 * pxToWorldAt1 * depth;        // 멀어도 조준선(±6px) 안이면 맞음
+      if (half < minHalf) half = minHalf;
+      if (depth < 1.0 && half < 0.38) half = 0.38;   // 코앞
+      if (lat <= half) out.push({ z: z, d: depth });
+    }
+    out.sort(function (a, b) { return a.d - b.d; });
+    return out;
+  }
+
+  // 공개 API(터렛 등): 예전과 같은 반환(좀비 id 배열, 가까운 순)
+  function hitScan(x, y, angle, range, pierce) {
+    var hits = [];
+    var wallD = bulletWallDist(x, y, angle, range);
+    var zs = DD.State.zombies || [];
+    var cs = Math.cos(angle);
+    var sn = Math.sin(angle);
+    for (var i = 0; i < zs.length; i++) {
+      var z = zs[i];
+      if (!z || z.state === 'dying') continue;
+      var dx = z.x - x;
+      var dy = z.y - y;
+      var proj = dx * cs + dy * sn;
+      if (proj <= 0 || proj > wallD + 0.25) continue;
+      var perp = Math.abs(-dx * sn + dy * cs);
+      if (perp > 0.45 * zombieSize(z)) continue;
+      hits.push({ id: z.id, d: proj });
+    }
+    hits.sort(function (a, b) { return a.d - b.d; });
+    var out = [];
+    for (var j = 0; j < hits.length; j++) out.push(hits[j].id);
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 장전
+  // ---------------------------------------------------------------------------
+  function cancelReload() {
+    W.reloading = false;
+    W.reloadT = 0;
+    W.autoReloadT = -1;
+  }
+
+  function startReload() {
+    var gid = curGid();
+    var st = getStats(gid);
+    if (W.reloading || W.switchT > 0) return false;
+    if (DD.State.ammo >= st.mag) return false;
+    if (reserveOf(gid) <= 0) return false;
+    W.reloading = true;
+    W.reloadT = 0;
+    W.reloadInPlayed = false;
+    W.autoReloadT = -1;
+    if (st.kind === 'shotgun') {
+      W.reloadStep = st.reload / st.mag; // 한 발씩
+      W.reloadDur = W.reloadStep * (st.mag - DD.State.ammo);
+    } else {
+      W.reloadStep = 0;
+      W.reloadDur = st.reload;
+    }
+    emit('weapon:reload', { gid: gid, time: W.reloadDur });
+    return true;
+  }
+
+  function takeFromReserve(gid, n) {
+    var st = getStats(gid);
+    if (st.ammo === 'a_pistol') return n;
+    var inv = ensureInv();
+    var have = inv.ammo[st.ammo] || 0;
+    var take = Math.min(n, have);
+    inv.ammo[st.ammo] = have - take;
+    return take;
+  }
+
+  function updateReload(dt) {
+    var gid = curGid();
+    var st = getStats(gid);
+    W.reloadT += dt;
+    if (W.reloadStep > 0) {
+      // 샷건: 한 발 넣을 때마다 탄 +1
+      while (W.reloadT >= W.reloadStep && W.reloading) {
+        W.reloadT -= W.reloadStep;
+        W.reloadDur -= W.reloadStep;
+        var got = takeFromReserve(gid, 1);
+        if (got > 0) {
+          DD.State.ammo += got;
+          play('shell', gid);
+        }
+        if (got <= 0 || DD.State.ammo >= st.mag) {
+          W.reloading = false;
+          play('rack', gid);
+          emit('weapon:reloaded', { gid: gid });
+        }
+      }
+      saveMag();
+      return;
+    }
+    if (!W.reloadInPlayed && W.reloadT >= W.reloadDur * 0.55) {
+      W.reloadInPlayed = true;
+      play('mag_in', gid);
+    }
+    if (W.reloadT >= W.reloadDur) {
+      var need = st.mag - DD.State.ammo;
+      if (need > 0) DD.State.ammo += takeFromReserve(gid, need);
+      W.reloading = false;
+      saveMag();
+      play('rack', gid);
+      emit('weapon:reloaded', { gid: gid });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 사격
+  // ---------------------------------------------------------------------------
+  function moveFrac() {
+    if (DD.Player && typeof DD.Player.moveFrac === 'function') return DD.Player.moveFrac();
+    return 0;
+  }
+
+  function fireRocket(gid, st) {
+    var px = DD.State.px;
+    var py = DD.State.py;
+    var dir = DD.State.dir;
+    var speed = 9;
+    var data = DD.Data && DD.Data.ammo ? DD.Data.ammo[st.ammo] : null;
+    var splash = (data && data.effect && data.effect.splash) || { r: 2, dmg: 20 };
+    // 문/창문 칸 안에서 쏘면 바로 터지지 않게 살짝 앞에서 출발
+    var obj = {
+      id: 100000 + (W.projId++),
+      owner: 'player',
+      kind: 'rocket',
+      x: px + Math.cos(dir) * 0.3,
+      y: py + Math.sin(dir) * 0.3,
+      vx: Math.cos(dir) * speed,
+      vy: Math.sin(dir) * speed,
+      dmg: st.dmg,
+      radius: Math.max(splash.r, 1.6),
+      life: (st.range * 1.5) / speed,
+      effect: 'none'
+    };
+    var p = null;
+    if (DD.FX && typeof DD.FX.projectile === 'function') {
+      p = DD.FX.projectile(obj);
+    } else if (DD.State.projectiles) {
+      DD.State.projectiles.push(obj);
+      p = obj;
+    }
+    if (p) {
+      // 폭발 직전 주변 좀비 hp 기록 → 폭발 피해를 히트마커/숫자로
+      W.rockets.push({ p: p, id: p.id, x: p.x, y: p.y });
+    }
+  }
+
+  function trackRockets() {
+    if (!W.rockets.length) return;
+    var projs = DD.State.projectiles || [];
+    for (var i = W.rockets.length - 1; i >= 0; i--) {
+      var r = W.rockets[i];
+      var alive = r.p && r.p.id === r.id && projs.indexOf(r.p) !== -1;
+      if (alive) {
+        r.x = r.p.x;
+        r.y = r.p.y;
+        continue;
+      }
+      W.rockets.splice(i, 1);
+      // 터짐
+      play('explosion', { x: r.x, y: r.y });
+      var dx = r.x - DD.State.px;
+      var dy = r.y - DD.State.py;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      W.shake = Math.max(W.shake, clamp(1.2 - d * 0.08, 0.2, 1));
+    }
+  }
+
+  // 폭발 등 다른 경로로 들어온 플레이어 피해도 숫자로 보여 줌
+  function onZombieHitEvent(p) {
+    if (!p || p.source !== 'player' || W.inShot) return;
+    var z = findZombie(p.id);
+    if (!z) return;
+    addDmgNum(z, p.damage, z.hp <= 0 || z.state === 'dying');
+    W.hitT = 0.14;
+  }
+
+  function onZombieKilled(p) {
+    if (!p || p.by !== 'player') return;
+    W.killT = 0.32;
+  }
+
+  function findZombie(id) {
+    var zs = DD.State.zombies || [];
+    for (var i = 0; i < zs.length; i++) if (zs[i].id === id) return zs[i];
+    return null;
+  }
+
+  function addDmgNum(z, dmg, kill) {
+    W.dmgNums.push({
+      x: z.x + rand(-0.15, 0.15),
+      y: z.y + rand(-0.15, 0.15),
+      h: (DD.Render && typeof DD.Render.zombieHeight === 'function') ? DD.Render.zombieHeight(z) + 0.05 : 0.25 * zombieSize(z),
+      dmg: Math.round(dmg),
+      kill: !!kill,
+      t: 0
+    });
+    if (W.dmgNums.length > 24) W.dmgNums.shift();
+  }
+
+  function onEmptyTrigger(gid) {
+    if (W.emptyCd > 0) return;
+    W.emptyCd = 0.28;
+    play('empty', gid);
+    if (reserveOf(gid) > 0) {
+      startReload();
+      return;
+    }
+    emit('weapon:empty', { gid: gid });
+    if (W.emptyToastCd <= 0) {
+      W.emptyToastCd = 3;
+      toast('탄약 없음 — 낮에 상점(탄약)에서 사세요', 1800);
+    }
+    // 탄이 완전히 없으면 무한 탄 권총으로 자동 전환
+    if (gid !== 'g_pistol') {
+      var inv = ensureInv();
+      if (inv.guns.indexOf('g_pistol') !== -1) switchTo('g_pistol');
+    }
+  }
+
+  function fire() {
+    if (!W.ready) return false;
+    adoptExternal();
+    var gid = curGid();
+    var st = getStats(gid);
+    if (W.switchT > 0) return false;
+    if (W.reloading) {
+      // 샷건은 쏘면 장전 중단
+      if (W.reloadStep > 0 && DD.State.ammo > 0) {
+        W.reloading = false;
+        play('rack', gid);
+      } else {
+        return false;
+      }
+    }
+    if (W.fireCd > 0) return false;
+    if (DD.State.ammo <= 0) {
+      onEmptyTrigger(gid);
+      return false;
+    }
+
+    var feel = feelOf(st.kind);
+    DD.State.ammo--;
+    saveMag();
+    W.fireCd += 1 / st.rof;
+    if (W.fireCd < 0.5 / st.rof) W.fireCd = 1 / st.rof;
+    W.muzzleT = MUZZLE_DUR;
+    W.kick = Math.min(1.4, W.kick + 1);
+    W.kickX = rand(-1, 1) * feel.kickX;
+    W.shake = Math.max(W.shake, feel.shake);
+    W.lastFireAt = W.time;
+    if (feel.yaw) {
+      var yk = rand(-1, 1) * feel.yaw;
+      DD.State.dir = normAng(DD.State.dir + yk);
+      W.yawKick += yk;
+    }
+
+    var inv = ensureInv();
+    var specialId = inv.loadedSpecial ? inv.loadedSpecial[gid] : null;
+    if (specialId && !(inv.special && inv.special[specialId] > 0)) specialId = null;
+
+    var stStats = DD.State.stats;
+    if (stStats) stStats.shots = (stStats.shots || 0) + 1;
+
+    if (st.kind === 'rocket') {
+      fireRocket(gid, st);
+    } else {
+      var spreadHalf = (st.spread * feel.spreadMul) * Math.PI / 180;
+      spreadHalf *= 1 + W.bloom * 0.5 + moveFrac() * 0.6;
+      W.bloom = Math.min(feel.bloomMax, W.bloom + feel.bloomAdd);
+      var pellets = st.pellets || 1;
+      var pierce = feel.pierce + (specialId === 'a_piercing' ? 2 : 0);
+      var maxRange = Math.min(st.range * feel.falloff, 26);
+      var acc = {};
+      var order = [];
+      for (var p = 0; p < pellets; p++) {
+        var a;
+        if (pellets > 1) {
+          var f = pellets === 1 ? 0 : (p / (pellets - 1)) * 2 - 1;
+          a = DD.State.dir + f * spreadHalf + rand(-0.3, 0.3) * spreadHalf / pellets * 2;
+        } else {
+          a = DD.State.dir + rand(-1, 1) * spreadHalf;
+        }
+        var hits = traceShot(DD.State.px, DD.State.py, a, maxRange, feel.pelletR || 0);
+        var n = Math.min(pierce, hits.length);
+        for (var h = 0; h < n; h++) {
+          var z = hits[h].z;
+          var d = hits[h].d;
+          var fall = d <= st.range ? 1 : clamp(1 - (d - st.range) / (st.range * (feel.falloff - 1) || 1) * 0.6, 0.4, 1);
+          var dmg = st.dmg * fall * (h === 0 ? 1 : 0.7);
+          if (!acc[z.id]) { acc[z.id] = { z: z, dmg: 0 }; order.push(z.id); }
+          acc[z.id].dmg += dmg;
+        }
+      }
+      var anyHit = false;
+      var anyKill = false;
+      W.inShot = true;
+      for (var k = 0; k < order.length; k++) {
+        var e = acc[order[k]];
+        var zz = e.z;
+        var before = zz.hp;
+        var amt = Math.max(1, Math.round(e.dmg));
+        if (DD.Zombies && typeof DD.Zombies.damage === 'function') {
+          DD.Zombies.damage(zz.id, amt, 'player');
+        }
+        if (zz.hp < before) {
+          anyHit = true;
+          var killed = zz.hp <= 0 || zz.state === 'dying';
+          if (killed) anyKill = true;
+          addDmgNum(zz, amt, killed);
+          if (specialId === 'a_sticky' || specialId === 'a_freeze') applySpecial(zz.id, specialId);
+          emit('weapon:hit', { zid: zz.id, dmg: amt, kill: killed, x: zz.x, y: zz.y, gid: gid });
+        }
+      }
+      W.inShot = false;
+      if (anyHit) {
+        W.hitT = 0.14;
+        if (stStats) stStats.hits = (stStats.hits || 0) + 1;
+        play(anyKill ? 'hitmark_kill' : 'hitmark');
+      }
+      if (anyKill) W.killT = 0.32;
+    }
+
+    if (specialId && inv.special[specialId] > 0) {
+      inv.special[specialId]--;
+      if (inv.special[specialId] <= 0) inv.loadedSpecial[gid] = null;
+    }
+
+    emit('weapon:fired', { gid: gid, ammoLeft: DD.State.ammo });
+
+    if (DD.State.ammo <= 0 && reserveOf(gid) > 0) {
+      W.autoReloadT = 0.18; // 마지막 발 소리 뒤 자동 장전
+    }
+    return true;
+  }
+
+  function applySpecial(zid, specialId) {
+    var data = DD.Data && DD.Data.ammo ? DD.Data.ammo[specialId] : null;
+    var eff = data ? data.effect : null;
+    if (!eff || !DD.Zombies || typeof DD.Zombies.applyEffect !== 'function') return;
+    if (eff.slow) DD.Zombies.applyEffect(zid, 'slow', eff.slow.t);
+    else if (eff.freeze) DD.Zombies.applyEffect(zid, 'freeze', eff.freeze.t);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 전환
+  // ---------------------------------------------------------------------------
+  function switchTo(id) {
+    if (!W.ready) return;
+    adoptExternal();
+    var inv = ensureInv();
+    if (inv.guns.indexOf(id) === -1) return;
+    if (W.switchT > 0) {
+      // 전환 중 다른 번호: 목적지만 바꿈
+      if (id !== W.switchTo) { W.switchTo = id; emit('weapon:switch', { from: W.gid, to: id }); }
+      return;
+    }
+    if (id === curGid()) return;
+    saveMag();
+    cancelReload();
+    W.switchTo = id;
+    W.switchT = SWITCH_DUR;
+    W.bloom = 0;
+    W.muzzleT = 0;
+    emit('weapon:switch', { from: W.gid, to: id });
+  }
+
+  // 상점에서 산 총처럼 즉시 손에 들기(전환 애니메이션 없이; 게임 루프가 멈춘 상점에서도 동작)
+  function equipNow(id) {
+    if (!W.ready) { DD.State.weapon = id; return; }
+    adoptExternal();
+    var inv = ensureInv();
+    if (inv.guns.indexOf(id) === -1) return;
+    if (id === curGid() && W.switchT <= 0) return;
+    saveMag();
+    cancelReload();
+    W.switchT = 0;
+    W.switchTo = id;
+    finishSwitch();
+    emit('weapon:switch', { from: null, to: id });
+  }
+
+  function finishSwitch() {
+    var to = W.switchTo;
+    W.switchT = 0;
+    W.switchTo = null;
+    if (!to) return;
+    DD.State.weapon = to;
+    W.gid = to;
+    W.fireCd = Math.max(W.fireCd, 0.05);
+    loadMag(to);
+    syncReserve();
+    if (DD.State.ammo <= 0 && reserveOf(to) > 0) W.autoReloadT = 0.1;
+    emit('weapon:switched', { gid: to });
+  }
+
+  function addAmmo(id, count) {
+    var inv = ensureInv();
+    if (id === 'a_pistol') return;
+    inv.ammo[id] = (inv.ammo[id] || 0) + (count || 0);
+    syncReserve();
+  }
+
+  function loadSpecial(gid, aid) {
+    var inv = ensureInv();
+    if (!aid) { inv.loadedSpecial[gid] = null; return; }
+    if (inv.special[aid] > 0) inv.loadedSpecial[gid] = aid;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 초기화/업데이트
+  // ---------------------------------------------------------------------------
+  function init() {
+    W.ready = true;
+    W.fireCd = 0;
+    cancelReload();
+    W.switchT = 0;
+    W.switchTo = null;
+    W.kick = 0;
+    W.bloom = 0;
+    W.muzzleT = 0;
+    W.emptyCd = 0;
+    W.rockets = [];
+    W.dmgNums = [];
+    W.hurts = [];
+    W.invRef = null;
+    ensureInv();
+    if (DD.State.inv.guns.indexOf(DD.State.weapon) === -1) DD.State.weapon = DD.State.inv.guns[0];
+    adoptExternal();
+    syncReserve();
+    if (DD.Bus && typeof DD.Bus.on === 'function' && !W.busBound) {
+      W.busBound = true;
+      DD.Bus.on('zombie:hit', onZombieHitEvent);
+      DD.Bus.on('zombie:killed', onZombieKilled);
+      DD.Bus.on('player:hurt', onPlayerHurt);
+      DD.Bus.on('night:start', function () { W.dmgNums = []; });
+    }
+  }
+
+  function onPlayerHurt(p) {
+    W.hurts.push({ angle: p && typeof p.angle === 'number' ? p.angle : null, t: 0, amt: (p && p.damage) || 5 });
+    if (W.hurts.length > 6) W.hurts.shift();
+  }
+
+  // 화면 효과 타이머(일시정지/상점에서도 자연스럽게 사라지도록 drawOverlay 에서도 진행)
+  function tickFx(dt) {
+    W.time += dt;
+    if (W.muzzleT > 0) W.muzzleT = Math.max(0, W.muzzleT - dt);
+    if (W.hitT > 0) W.hitT = Math.max(0, W.hitT - dt);
+    if (W.killT > 0) W.killT = Math.max(0, W.killT - dt);
+    // 반동 스프링(빠르게 튀고 부드럽게 복귀)
+    W.kick += (0 - W.kick) * (1 - Math.exp(-dt * 11));
+    W.shake = Math.max(0, W.shake - dt * 3);
+    var i;
+    for (i = W.dmgNums.length - 1; i >= 0; i--) {
+      W.dmgNums[i].t += dt;
+      if (W.dmgNums[i].t > 0.8) W.dmgNums.splice(i, 1);
+    }
+    for (i = W.hurts.length - 1; i >= 0; i--) {
+      W.hurts[i].t += dt;
+      if (W.hurts[i].t > 0.9) W.hurts.splice(i, 1);
+    }
+  }
+
   function update(dt) {
     if (!W.ready) return;
+    if (!(dt > 0)) dt = 0.016;
+    adoptExternal();
+    tickFx(dt);
+    W.fxTicked = true;
+    var gid = curGid();
+    var st = getStats(gid);
+    var feel = feelOf(st.kind);
 
-    // 전환 타이머
-    if (W.switchT > 0) {
-      W.switchT -= dt;
-      if (W.switchT <= 0) {
-        W.switchT = 0;
-        var oldGid = DD.State.weapon;
-        DD.State.weapon = W.switchTo;
-        W.switchTo = null;
-        W.switchFrom = null;
-        
-        var inv = DD.State.inv || {};
-        if (!inv.magLeft) inv.magLeft = {};
-        
-        var newStats = getStats(DD.State.weapon);
-        if (inv.magLeft[DD.State.weapon] === undefined) {
-          inv.magLeft[DD.State.weapon] = newStats.mag;
-        }
-        DD.State.ammo = inv.magLeft[DD.State.weapon];
-        syncReserve(DD.State.weapon);
-      }
-      return;
+    // 반동 시점 복귀(좌우 흔들림 일부 되돌리기)
+    if (W.yawKick !== 0) {
+      var back = W.yawKick * (1 - Math.exp(-dt * 8));
+      DD.State.dir = normAng(DD.State.dir - back);
+      W.yawKick -= back;
+      if (Math.abs(W.yawKick) < 1e-5) W.yawKick = 0;
     }
+    if (W.lastFireAt < W.time - 0.12) W.bloom = Math.max(0, W.bloom - dt * 4);
+    if (W.emptyCd > 0) W.emptyCd -= dt;
+    if (W.emptyToastCd > 0) W.emptyToastCd -= dt;
+    trackRockets();
 
-    // 장전 타이머
-    if (W.reloading) {
-      W.reloadT += dt;
-      if (W.reloadT >= W.reloadDur) {
-        finishReload(DD.State.weapon);
-      }
-      return;
-    }
-
-    // 쿨다운
     if (W.fireCd > 0) {
       W.fireCd -= dt;
-      if (W.fireCd < 0) W.fireCd = 0;
+    } else if (W.fireCd < 0) {
+      W.fireCd = 0;
     }
 
-    // 빈 탄창 쿨다운
-    if (W.emptyCd > 0) {
-      W.emptyCd -= dt;
-      if (W.emptyCd < 0) W.emptyCd = 0;
+    if (W.switchT > 0) {
+      W.switchT -= dt;
+      if (W.switchT <= 0) finishSwitch();
+      syncReserve();
+      return;
     }
 
-    // 반동 감소
-    if (W.recoil > 0) {
-      W.recoil -= dt * 2.5;
-      if (W.recoil < 0) W.recoil = 0;
-    }
+    var down = DD.State.hp <= 0;
+    var firing = !down && DD.Input && typeof DD.Input.isFiring === 'function' && DD.Input.isFiring();
 
-    // 발사 프레임 감소
-    if (W.muzzleT > 0) {
-      W.muzzleT -= dt;
-      if (W.muzzleT < 0) W.muzzleT = 0;
-    }
-
-    // 발사 입력
-    if (DD.Input && typeof DD.Input.isFiring === 'function') {
-      if (DD.Input.isFiring()) {
+    if (W.reloading) {
+      if (firing && W.reloadStep > 0 && DD.State.ammo > 0) {
         fire();
+      } else {
+        updateReload(dt);
       }
+    } else {
+      if (W.autoReloadT >= 0) {
+        W.autoReloadT -= dt;
+        if (W.autoReloadT < 0) startReload();
+      }
+      if (firing && W.fireCd <= 0) fire();
+      if (!firing && W.fireCd < 0) W.fireCd = 0;
     }
+    // 들고 있지 않을 때 fireCd 누적 음수 방지
+    if (!firing && W.fireCd < 0) W.fireCd = 0;
+    if (feel && W.fireCd < -0.1) W.fireCd = -0.1;
+    syncReserve();
+  }
 
-    // 장전 입력 (탄창이 가득이면 무시)
-    if (DD.Input && typeof DD.Input.isReloading === 'function') {
-      if (DD.Input.isReloading()) {
-        var curStats = getStats(DD.State.weapon);
-        if (DD.State.ammo < curStats.mag) {
-          startReload(DD.State.weapon);
+  // ---------------------------------------------------------------------------
+  // 그래픽 데이터(render.js 가 사용)
+  // ---------------------------------------------------------------------------
+  function getViewModel() {
+    var st = getStats(curGid());
+    var feel = feelOf(st.kind);
+    var mf = moveFrac();
+    var bp = (DD.Player && typeof DD.Player.bobPhase === 'function') ? DD.Player.bobPhase() : W.time * 9;
+    var sprint = (DD.Player && typeof DD.Player.isSprinting === 'function') ? DD.Player.isSprinting() : false;
+    var ox = Math.sin(bp) * 7 * mf;
+    var oy = Math.abs(Math.cos(bp)) * 5 * mf + Math.sin(W.time * 1.6) * 1.2;
+    if (sprint) { ox += 6; oy += 10; }
+    // 반동: 위로 튀는 대신 화면 아래·오른쪽으로 밀림(총이 몸쪽으로)
+    oy += W.kick * feel.kickY * 0.9;
+    ox += W.kick * (feel.kickY * 0.25 + W.kickX);
+    var reload = -1;
+    if (W.reloading) {
+      var total = W.reloadStep > 0 ? Math.max(W.reloadDur, 0.01) : W.reloadDur;
+      reload = W.reloadStep > 0 ? clamp((DD.State.ammo + W.reloadT / W.reloadStep) / st.mag, 0, 1) : clamp(W.reloadT / total, 0, 1);
+      var dipP = W.reloadStep > 0 ? 1 : Math.sin(Math.PI * clamp(W.reloadT / total, 0, 1));
+      oy += 55 * Math.pow(Math.max(0, dipP), 0.6);
+      ox -= 10 * Math.max(0, dipP);
+    }
+    var switchP = 0;
+    if (W.switchT > 0) {
+      switchP = 1 - W.switchT / SWITCH_DUR;
+      oy += 90 * (1 - Math.abs(switchP * 2 - 1));
+    }
+    var dead = DD.State.hp <= 0;
+    if (dead) oy += 120;
+    var dims = canvasDims();
+    var sc = dims.h / 360;
+    return {
+      ox: ox * sc,
+      oy: oy * sc,
+      muzzle: W.muzzleT > 0,
+      reload: reload,
+      switchP: switchP,
+      shake: clamp(W.shake, 0, 1),
+      gid: curGid()
+    };
+  }
+
+  function project(wx, wy, wz, w, h) {
+    if (DD.Render && typeof DD.Render.project === 'function') {
+      var rp = DD.Render.project(wx, wy, wz);
+      if (!rp || !(rp.depth > 0.2)) return null;
+      return { x: rp.x, y: rp.y, depth: rp.depth };
+    }
+    var dx = wx - DD.State.px;
+    var dy = wy - DD.State.py;
+    var cs = Math.cos(DD.State.dir);
+    var sn = Math.sin(DD.State.dir);
+    var depth = dx * cs + dy * sn;
+    if (depth < 0.2) return null;
+    var lat = -dx * sn + dy * cs;
+    var sx = (w / 2) * (1 + lat / (PLANE * depth));
+    var sy = h / 2 - (h / depth) * wz;
+    return { x: sx, y: sy, depth: depth };
+  }
+
+  var lastOverlayAt = 0;
+  function drawOverlay(ctx, w, h) {
+    if (!ctx) return;
+    // 일시정지·상점 등 update 가 안 돌 때도 효과가 멈춰 있지 않게
+    var nowMs = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (!W.fxTicked && lastOverlayAt) tickFx(Math.min(0.05, (nowMs - lastOverlayAt) / 1000));
+    W.fxTicked = false;
+    lastOverlayAt = nowMs;
+    var S = DD.State;
+    if (S.state === 'menu') return;
+    var cx = w / 2;
+    var cy = h / 2;
+    ctx.save();
+    try {
+      // 1) 방향성 피격 표시 + 가장자리 붉은빛
+      for (var i = 0; i < W.hurts.length; i++) {
+        var hu = W.hurts[i];
+        var a = clamp(1 - hu.t / 0.9, 0, 1);
+        var strength = clamp(0.25 + hu.amt / 40, 0.25, 0.6) * a / Math.max(1, W.hurts.length * 0.7);
+        var g = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.28, cx, cy, Math.max(w, h) * 0.62);
+        g.addColorStop(0, 'rgba(200,0,0,0)');
+        g.addColorStop(1, 'rgba(200,0,0,' + (strength * 0.55).toFixed(3) + ')');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+        if (hu.angle !== null) {
+          var rel = normAng(hu.angle - S.dir); // 0 = 정면
+          var R = Math.min(w, h) * 0.36;
+          var ix = cx + Math.sin(rel) * R * (w / h);
+          var iy = cy - Math.cos(rel) * R;
+          ix = clamp(ix, 18, w - 18);
+          iy = clamp(iy, 18, h - 18);
+          ctx.save();
+          ctx.translate(ix, iy);
+          ctx.rotate(rel);
+          ctx.fillStyle = 'rgba(255,40,30,' + (0.9 * a).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.moveTo(0, -16);
+          ctx.lineTo(13, 6);
+          ctx.lineTo(0, 1);
+          ctx.lineTo(-13, 6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+          // 맞은 쪽 가장자리 강조
+          var ex = cx + Math.sin(rel) * w;
+          var ey = cy - Math.cos(rel) * h;
+          var g2 = ctx.createRadialGradient(ex, ey, 0, ex, ey, Math.max(w, h) * 0.7);
+          g2.addColorStop(0, 'rgba(255,0,0,' + (0.38 * a).toFixed(3) + ')');
+          g2.addColorStop(1, 'rgba(255,0,0,0)');
+          ctx.fillStyle = g2;
+          ctx.fillRect(0, 0, w, h);
         }
       }
-    }
-
-    // 무기 전환 입력
-    if (DD.Input && typeof DD.Input.switchWeapon === 'function') {
-      var idx = DD.Input.switchWeapon();
-      if (idx > 0) {
-        var inv = DD.State.inv;
-        if (inv && inv.guns && inv.guns[idx - 1]) {
-          switchTo(inv.guns[idx - 1]);
+      // 2) 저체력 맥박
+      if (S.maxHp > 0 && S.hp > 0 && S.hp / S.maxHp < 0.3) {
+        var pulse = 0.18 + 0.14 * Math.sin(W.time * 6);
+        var g3 = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.35, cx, cy, Math.max(w, h) * 0.65);
+        g3.addColorStop(0, 'rgba(140,0,0,0)');
+        g3.addColorStop(1, 'rgba(140,0,0,' + pulse.toFixed(3) + ')');
+        ctx.fillStyle = g3;
+        ctx.fillRect(0, 0, w, h);
+      }
+      // 3) 데미지 숫자
+      if (W.dmgNums.length) {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (var j = 0; j < W.dmgNums.length; j++) {
+          var dn = W.dmgNums[j];
+          var pr = project(dn.x, dn.y, dn.h + dn.t * 0.5, w, h);
+          if (!pr) continue;
+          var al = clamp(1 - dn.t / 0.8, 0, 1);
+          var size = clamp(Math.round(16 / Math.sqrt(pr.depth)) + (dn.kill ? 4 : 0), 9, 22);
+          var pop = dn.t < 0.08 ? 1 + (0.08 - dn.t) * 5 : 1;
+          ctx.font = 'bold ' + Math.round(size * pop) + 'px sans-serif';
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(0,0,0,' + (0.8 * al).toFixed(3) + ')';
+          ctx.strokeText(String(dn.dmg), pr.x, pr.y);
+          ctx.fillStyle = dn.kill ? 'rgba(255,90,60,' + al.toFixed(3) + ')' : 'rgba(255,230,90,' + al.toFixed(3) + ')';
+          ctx.fillText(String(dn.dmg), pr.x, pr.y);
         }
       }
+      // 4) 히트마커 / 처치마커
+      if (W.hitT > 0 || W.killT > 0) {
+        var kill = W.killT > 0;
+        var t = kill ? W.killT / 0.32 : W.hitT / 0.14;
+        var r0 = kill ? 6 : 4;
+        var r1 = (kill ? 13 : 9) + (1 - t) * 3;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(0,0,0,' + (0.6 * t).toFixed(3) + ')';
+        ctx.lineWidth = kill ? 4 : 3.5;
+        strokeX(ctx, cx, cy, r0, r1);
+        ctx.strokeStyle = kill ? 'rgba(255,60,50,' + t.toFixed(3) + ')' : 'rgba(255,255,255,' + t.toFixed(3) + ')';
+        ctx.lineWidth = kill ? 2.2 : 1.8;
+        strokeX(ctx, cx, cy, r0, r1);
+      }
+      // 5) 장전 링
+      if (W.reloading) {
+        var vm = getViewModel();
+        if (vm.reload >= 0) {
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,220,120,0.95)';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * vm.reload);
+          ctx.stroke();
+        }
+      } else if (S.ammo <= 0 && S.reserve <= 0 && S.hp > 0 && (S.phase === 'night' || S.state === 'night')) {
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(255,120,100,' + (0.6 + 0.4 * Math.sin(W.time * 8)).toFixed(3) + ')';
+        ctx.fillText('탄약 없음', cx, cy + 24);
+      } else if (S.ammo > 0 && S.ammo <= Math.ceil(getStats().mag * 0.2) && S.reserve > 0) {
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(255,220,120,0.85)';
+        ctx.fillText(isTouch() ? '장전 버튼' : 'R 장전', cx, cy + 24);
+      }
+    } catch (e) {
+      // 그리기 실패는 게임을 멈추지 않음
     }
+    ctx.restore();
+  }
+
+  function isTouch() {
+    return document.body && document.body.classList && document.body.classList.contains('touch');
+  }
+
+  function strokeX(ctx, cx, cy, r0, r1) {
+    var k = Math.SQRT1_2;
+    ctx.beginPath();
+    ctx.moveTo(cx - r0 * k, cy - r0 * k); ctx.lineTo(cx - r1 * k, cy - r1 * k);
+    ctx.moveTo(cx + r0 * k, cy - r0 * k); ctx.lineTo(cx + r1 * k, cy - r1 * k);
+    ctx.moveTo(cx - r0 * k, cy + r0 * k); ctx.lineTo(cx - r1 * k, cy + r1 * k);
+    ctx.moveTo(cx + r0 * k, cy + r0 * k); ctx.lineTo(cx + r1 * k, cy + r1 * k);
+    ctx.stroke();
   }
 
   // 공개 API
@@ -637,33 +1043,44 @@
     init: init,
     update: update,
     fire: fire,
-    reload: function () {
-      var stats = getStats(DD.State.weapon);
-      if (DD.State.ammo < stats.mag) {
-        startReload(DD.State.weapon);
-      }
-    },
+    reload: function () { adoptExternal(); return startReload(); },
     switchTo: switchTo,
+    equipNow: equipNow,
     getStats: getStats,
     addAmmo: addAmmo,
     hitScan: hitScan,
+    traceShot: traceShot,
+    bulletWallDist: bulletWallDist,
     loadSpecial: loadSpecial,
+    getViewModel: getViewModel,
+    drawOverlay: drawOverlay,
+    isReloading: function () { return W.reloading; },
+    isSwitching: function () { return W.switchT > 0; },
     cycle: function (dir) {
-      var inv = DD.State.inv;
-      if (!inv || !inv.guns || inv.guns.length === 0) return;
+      var inv = ensureInv();
       var len = inv.guns.length;
-      var curIdx = inv.guns.indexOf(DD.State.weapon);
+      if (len <= 1) return;
+      var base = W.switchT > 0 && W.switchTo ? W.switchTo : curGid();
+      var curIdx = inv.guns.indexOf(base);
       if (curIdx === -1) curIdx = 0;
-      var nextIdx = curIdx + dir;
-      if (nextIdx < 0) nextIdx = len - 1;
-      if (nextIdx >= len) nextIdx = 0;
+      var nextIdx = (curIdx + (dir < 0 ? -1 : 1) + len) % len;
       switchTo(inv.guns[nextIdx]);
     },
     switchToIndex: function (i) {
-      var inv = DD.State.inv;
-      if (!inv || !inv.guns) return;
-      if (i < 1 || i > inv.guns.length) return;
+      var inv = ensureInv();
+      if (!(i >= 1 && i <= inv.guns.length)) {
+        if (i >= 1 && i <= 6) toast(i + '번 총이 아직 없어요', 1200);
+        return;
+      }
       switchTo(inv.guns[i - 1]);
+    },
+    _debug: function () {
+      return {
+        gid: W.gid, reloading: W.reloading, switchT: W.switchT, fireCd: W.fireCd,
+        bloom: W.bloom, kick: W.kick, hitT: W.hitT, killT: W.killT,
+        dmgNums: W.dmgNums.length, hurts: W.hurts.length, rockets: W.rockets.length,
+        magLeft: DD.State.inv ? DD.State.inv.magLeft : null
+      };
     }
   };
 

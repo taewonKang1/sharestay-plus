@@ -30,6 +30,7 @@
       dir: 0,
       fps: 60,
       mission: null,
+      guideTarget: null,
       combo: 0,
       kills: 0,
       inv: {
@@ -102,6 +103,7 @@
       s.stats.hits = 0;
       s.stats.bestCombo = 0;
       s.stats.breaches = 0;
+      s.stats.bestComboAll = 0;
       s.projectiles = [];
       s.effects = [];
     }

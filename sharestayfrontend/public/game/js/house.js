@@ -22,7 +22,7 @@
   ];
   var HEART_REPAIR_PER_HP = 0.2;
   var HEART_REPAIR_MIN = 5;
-  var HEART_AUTO_HEAL_FRAC = 0.25;
+  var HEART_AUTO_HEAL_FRAC = 0.4;
 
   var heartWarn50 = false;
   var heartWarn25 = false;
@@ -106,6 +106,20 @@
       S.heartHp = S.heartMaxHp;
     }
     Bus.on('day:start', onDayStart);
+  }
+
+  // 새 게임용 초기화(이벤트 재등록 없음)
+  function reset() {
+    S.expansion = 0;
+    S.reinforce = 'r_wood';
+    S.traps = [];
+    S.decor = [];
+    heartWarn50 = false;
+    heartWarn25 = false;
+    buildSegments();
+    var exp = Data.expansions['x0'];
+    S.heartMaxHp = exp ? exp.heartHp : 1500;
+    S.heartHp = S.heartMaxHp;
   }
 
   function onDayStart() {
@@ -389,12 +403,20 @@
 
   function getHeartDmgMul() {
     if (Data.heartDmgMul !== undefined) return Data.heartDmgMul;
+    if (Data.economy && Data.economy.heartDmgMul !== undefined) return Data.economy.heartDmgMul;
     if (Data.house && Data.house.heartDmgMul !== undefined) return Data.house.heartDmgMul;
     return 0.5;
   }
 
+  // 처음 며칠은 금고 피해를 줄여 준다(처음 하는 사람이 집 안 사정을 배우는 동안): 1일 50% → 5일차부터 100%
+  function earlyHeartMul() {
+    var d = S.day || 1;
+    if (S.endless || d >= 5) return 1;
+    return 0.5 + 0.125 * (d - 1);
+  }
+
   function damageHeart(n) {
-    var actual = n * getHeartDmgMul();
+    var actual = n * getHeartDmgMul() * earlyHeartMul();
     S.heartHp -= actual;
     Bus.emit('heart:hit', { damage: actual, remaining: Math.max(0, S.heartHp) });
     var ratio = S.heartMaxHp > 0 ? S.heartHp / S.heartMaxHp : 1;
@@ -469,8 +491,10 @@
       if (window.DD.Map && window.DD.Map.breakSegment) {
         window.DD.Map.breakSegment(id);
       }
-      S.stats.breaches++;
-      Bus.emit('segment:broken', { id: id, type: s.type });
+      S.stats.breaches = (S.stats.breaches || 0) + 1;
+      if (!(window.DD.Map && window.DD.Map.breakSegment)) {
+        Bus.emit('segment:broken', { id: id, type: s.type });
+      }
       var locName = getSegmentLocationName(s);
       if (window.DD.UI && window.DD.UI.showBanner) {
         window.DD.UI.showBanner('⚠️ ' + locName + ' 뚫림! 금고가 위험해요', 'danger', 3000);
@@ -479,8 +503,36 @@
     recalcTotals();
   }
 
+  // 아침 응급 보수(무료): 부서진 벽·창문은 판자로 막아 segFrac 까지, 금고는 최대치의 heartFrac 만큼 회복
+  function morningPatch(segFrac, heartFrac) {
+    var fixed = 0, healed = 0;
+    var segs = S.segments || [];
+    for (var i = 0; i < segs.length; i++) {
+      var s = segs[i];
+      var floor = Math.round(s.maxHp * segFrac);
+      if (s.broken || s.hp < floor) {
+        if (s.broken) fixed++;
+        s.hp = Math.max(s.hp, floor);
+        s.broken = false;
+        if (window.DD.Map && window.DD.Map.repairSegment) window.DD.Map.repairSegment(s.id, s.hp);
+      }
+    }
+    if (heartFrac > 0 && S.heartHp < S.heartMaxHp) {
+      var before = S.heartHp;
+      S.heartHp = Math.min(S.heartMaxHp, S.heartHp + S.heartMaxHp * heartFrac);
+      healed = Math.round(S.heartHp - before);
+      if (S.heartHp / S.heartMaxHp > 0.5) heartWarn50 = false;
+      if (S.heartHp / S.heartMaxHp > 0.25) heartWarn25 = false;
+    }
+    recalcTotals();
+    if (fixed || healed) Bus.emit('segment:repaired', { id: 'morning', hp: 0 });
+    return { fixed: fixed, healed: healed };
+  }
+
   window.DD.House = {
+    morningPatch: morningPatch,
     init: init,
+    reset: reset,
     damageSegment: damageSegment,
     damageHeart: damageHeart,
     repairSegment: repairSegment,

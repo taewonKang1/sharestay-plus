@@ -420,7 +420,7 @@
             d_lamp: 'L', d_plant: 'P', d_flag: 'F', d_paint: 'P',
             repair: '+', expand: '>', wall: 'W', mount: 'M', heart: 'H'
         };
-        return map[id] || id.charAt(0).toUpperCase();
+        return map[id] || String(id || '?').charAt(0).toUpperCase();
     }
     function drawIcon(g, W, H, info) {
         var id = info.sub;
@@ -771,8 +771,9 @@
 
     // ---------- 픽셀 캐시 (바닥/천장/하늘용) ----------
     function ensurePixels(key) {
-        if (pixelCache[key]) return pixelCache[key];
         var img = imageCache[key];
+        // 대체 그림으로 만든 캐시는 진짜 이미지가 오면 다시 만든다
+        if (pixelCache[key] && pixelCache[key].src === img) return pixelCache[key];
         if (!img) {
             img = makeFallback(parseKey(key));
             imageCache[key] = img;
@@ -798,7 +799,7 @@
             // little-endian ABGR
             u32[i] = (a << 24) | (b << 16) | (gg << 8) | r;
         }
-        pixelCache[key] = { w: w, h: h, data: u32 };
+        pixelCache[key] = { w: w, h: h, data: u32, src: img };
         return pixelCache[key];
     }
 

@@ -61,6 +61,7 @@
     var dashCooldown = 0;
     var dashQueued = false;
     var interactQueued = false;
+    var interactPulse = false;
     var interactCooldown = 0;
     var wheelCooldown = 0;
     var weaponQueued = -1;
@@ -245,8 +246,13 @@
         keys[e.code] = false;
     }
 
+    var lastTouchAt = 0;
+    function recentTouch() {
+        return Date.now() - lastTouchAt < 1000;
+    }
+
     function onMouseDown(e) {
-        if (isTouchDevice) return;
+        if (recentTouch()) return;
         if (e.button !== 0) return;
         mouse.down = true;
         mouse.x = e.clientX;
@@ -259,14 +265,14 @@
     }
 
     function onMouseUp(e) {
-        if (isTouchDevice) return;
+        if (recentTouch()) return;
         if (e.button !== 0) return;
         mouse.down = false;
         mouse.dragging = false;
     }
 
     function onMouseMove(e) {
-        if (isTouchDevice) return;
+        if (recentTouch()) return;
         mouse.x = e.clientX;
         mouse.y = e.clientY;
         if (pointerLocked && isGameplay()) {
@@ -283,7 +289,6 @@
     }
 
     function onWheel(e) {
-        if (isTouchDevice) return;
         if (!isGameplay()) return;
         if (wheelCooldown > 0) return;
         wheelCooldown = WHEEL_COOLDOWN;
@@ -310,7 +315,11 @@
     }
 
     function onTouchStart(e) {
-        if (!isTouchDevice) return;
+        lastTouchAt = Date.now();
+        mouse.down = false;
+        if (!isTouchDevice) {
+            isTouchDevice = true;
+        }
         if (DD.Audio && typeof DD.Audio.resume === 'function') {
             DD.Audio.resume();
         }
@@ -328,15 +337,16 @@
         var w = window.innerWidth || document.documentElement.clientWidth;
         var h = window.innerHeight || document.documentElement.clientHeight;
 
-        if (fireTouch.active) return;
-        if (lookTouch.active) return;
-        if (joy.active) return;
-
+        if (!isGameplay()) return;
         if (isOverButton(t.target)) {
+            return;
+        }
+        if (isOverUi(t.target)) {
             return;
         }
 
         if (x < w * 0.45) {
+            if (joy.active) return;
             joy.active = true;
             joy.id = id;
             joy.baseX = x;
@@ -347,7 +357,8 @@
             return;
         }
 
-        if (x >= w * 0.55) {
+        if (x >= w * 0.45) {
+            if (lookTouch.active) return;
             lookTouch.active = true;
             lookTouch.id = id;
             lookTouch.lastX = x;
@@ -357,7 +368,7 @@
     }
 
     function onTouchMove(e) {
-        if (!isTouchDevice) return;
+        lastTouchAt = Date.now();
         var touches = e.changedTouches;
         for (var i = 0; i < touches.length; i++) {
             var t = touches[i];
@@ -397,10 +408,10 @@
         }
 
         if (fireTouch.active && fireTouch.id === id) {
-            var fdx = x - lookTouch.lastX;
-            var fdy = y - lookTouch.lastY;
-            lookTouch.lastX = x;
-            lookTouch.lastY = y;
+            var fdx = x - fireTouch.lastX;
+            var fdy = y - fireTouch.lastY;
+            fireTouch.lastX = x;
+            fireTouch.lastY = y;
             look.dx += fdx * sensitivity * LOOK_DRAG_MULTIPLIER * MOBILE_LOOK_SENS_MUL;
             look.dy += fdy * sensitivity * LOOK_DRAG_MULTIPLIER;
             return;
@@ -408,7 +419,7 @@
     }
 
     function onTouchEnd(e) {
-        if (!isTouchDevice) return;
+        lastTouchAt = Date.now();
         var touches = e.changedTouches;
         for (var i = 0; i < touches.length; i++) {
             var t = touches[i];
@@ -438,11 +449,14 @@
         }
     }
 
+    // 조이스틱은 항상 왼쪽 아래에 보이고, 누른 곳으로 따라왔다가 놓으면 제자리로 돌아간다
     function positionJoystick(x, y) {
         if (!el.joystick) return;
-        el.joystick.style.display = 'block';
-        el.joystick.style.left = (x - JOY_RADIUS) + 'px';
-        el.joystick.style.top = (y - JOY_RADIUS) + 'px';
+        var half = (el.joystick.offsetWidth || 124) / 2;
+        el.joystick.style.left = (x - half) + 'px';
+        el.joystick.style.top = (y - half) + 'px';
+        el.joystick.style.bottom = 'auto';
+        el.joystick.classList.add('active');
         updateJoystickKnob(0, 0);
     }
 
@@ -453,10 +467,22 @@
 
     function hideJoystick() {
         if (!el.joystick) return;
-        el.joystick.style.display = 'none';
-        el.joystick.style.left = joyDefaultLeft;
-        el.joystick.style.top = joyDefaultTop;
+        el.joystick.style.left = '';
+        el.joystick.style.top = '';
+        el.joystick.style.bottom = '';
+        el.joystick.classList.remove('active');
         updateJoystickKnob(0, 0);
+    }
+
+    function isOverUi(target) {
+        var node = target;
+        while (node && node.nodeType === 1) {
+            if (node.id === 'top-center' || node.id === 'm-topbar' || (node.classList && (node.classList.contains('overlay') || node.classList.contains('screen')))) {
+                return true;
+            }
+            node = node.parentNode;
+        }
+        return false;
     }
 
     function bindButton(id, onDown, onUp) {
@@ -464,22 +490,28 @@
         if (!btn) return;
         btn.addEventListener('touchstart', function (e) {
             e.preventDefault();
+            lastTouchAt = Date.now();
+            btn.classList.add('pressed');
             if (DD.Audio && typeof DD.Audio.resume === 'function') {
                 DD.Audio.resume();
             }
-            if (onDown) onDown();
+            if (onDown) onDown(e);
         }, { passive: false });
         btn.addEventListener('touchend', function (e) {
             e.preventDefault();
-            if (onUp) onUp();
+            btn.classList.remove('pressed');
+            if (onUp) onUp(e);
         }, { passive: false });
         btn.addEventListener('touchcancel', function (e) {
             e.preventDefault();
-            if (onUp) onUp();
+            btn.classList.remove('pressed');
+            if (onUp) onUp(e);
         }, { passive: false });
         btn.addEventListener('mousedown', function (e) {
             e.preventDefault();
-            if (onDown) onDown();
+            e.stopPropagation();
+            if (recentTouch()) return;
+            if (onDown) onDown(e);
         });
         btn.addEventListener('mouseup', function (e) {
             e.preventDefault();
@@ -491,11 +523,15 @@
     }
 
     function bindMobileButtons() {
-        bindButton('btn-fire', function () {
+        bindButton('btn-fire', function (e) {
             fireTouch.active = true;
             fireTouch.id = null;
-            lookTouch.lastX = 0;
-            lookTouch.lastY = 0;
+            var t = e && e.changedTouches && e.changedTouches[0];
+            if (t) {
+                fireTouch.id = t.identifier;
+                fireTouch.lastX = t.clientX;
+                fireTouch.lastY = t.clientY;
+            }
         }, function () {
             fireTouch.active = false;
             fireTouch.id = null;
@@ -508,17 +544,8 @@
                 DD.Weapons.cycle(1);
             }
         }, null);
-        bindButton('btn-shop', function () {
-            shopQueued = true;
-        }, null);
-        bindButton('btn-house', function () {
-            houseQueued = true;
-        }, null);
         bindButton('btn-use', function () {
             interactQueued = true;
-        }, null);
-        bindButton('btn-night', function () {
-            nightQueued = true;
         }, null);
     }
 
@@ -529,9 +556,7 @@
             joyBase = el.joystick;
             joyKnob = el.joystick.querySelector('.joy-knob')
                 || el.joystick.querySelector('div');
-            joyDefaultLeft = el.joystick.style.left || '20px';
-            joyDefaultTop = el.joystick.style.top || '20px';
-            el.joystick.style.display = 'none';
+
         }
     }
 
@@ -543,10 +568,7 @@
         } catch (e) {
             isTouchDevice = false;
         }
-        if (isTouchDevice) {
-            var mc = document.getElementById('mobile-controls');
-            if (mc) mc.style.display = 'block';
-        }
+
     }
 
     function update(dt) {
@@ -568,11 +590,13 @@
             }
         }
 
+        // E(상호작용) 는 player.js 한 곳에서 처리한다: 여기서는 한 프레임짜리 신호만 만든다.
+        interactPulse = false;
         if (interactQueued) {
             interactQueued = false;
             if (isGameplay() && interactCooldown <= 0) {
                 interactCooldown = INTERACT_COOLDOWN;
-                tryInteract();
+                interactPulse = true;
             }
         }
 
@@ -645,6 +669,12 @@
             }
             return;
         }
+        if (isShop() || isHouse()) {
+            if (DD.UI && typeof DD.UI.closeOverlay === 'function') {
+                DD.UI.closeOverlay();
+            }
+            return;
+        }
         if (isGameplay()) {
             if (DD.UI && typeof DD.UI.togglePause === 'function') {
                 DD.UI.togglePause();
@@ -666,34 +696,6 @@
             var guns = DD.State.inv && DD.State.inv.guns;
             if (guns && guns[idx - 1]) {
                 DD.Weapons.switchTo(guns[idx - 1]);
-            }
-        }
-    }
-
-    function tryInteract() {
-        if (!DD.State) return;
-        var px = DD.State.px;
-        var py = DD.State.py;
-        var mounts = DD.Maps && DD.Maps.stages
-            && DD.Maps.stages[DD.State.expansion]
-            ? DD.Maps.stages[DD.State.expansion].mounts
-            : [];
-        for (var i = 0; i < mounts.length; i++) {
-            var m = mounts[i];
-            var mx = m.x + 0.5;
-            var my = m.y + 0.5;
-            var d = Math.sqrt((mx - px) * (mx - px) + (my - py) * (my - py));
-            if (d <= INTERACT_RANGE) {
-                if (DD.UI && typeof DD.UI.openMount === 'function') {
-                    DD.UI.openMount(m.id);
-                }
-                return;
-            }
-        }
-        if (DD.Map && typeof DD.Map.segmentAt === 'function') {
-            var segId = DD.Map.segmentAt(Math.floor(px), Math.floor(py));
-            if (segId && DD.House && typeof DD.House.repairSegment === 'function') {
-                DD.House.repairSegment(segId);
             }
         }
     }
@@ -741,8 +743,7 @@
 
     function isFiring() {
         if (!isGameplay()) return false;
-        if (isTouchDevice) return fireTouch.active;
-        return mouse.down;
+        return fireTouch.active || (mouse.down && !recentTouch());
     }
 
     function isReloading() {
@@ -750,7 +751,7 @@
     }
 
     function isInteracting() {
-        return interactQueued || interactTouch;
+        return interactPulse || interactTouch;
     }
 
     function isShopOpen() {
@@ -832,25 +833,26 @@
         window.addEventListener('keydown', onKeyDown);
         window.addEventListener('keyup', onKeyUp);
 
-        if (!isTouchDevice) {
-            window.addEventListener('mousedown', onMouseDown);
-            window.addEventListener('mouseup', onMouseUp);
-            window.addEventListener('mousemove', onMouseMove);
-            window.addEventListener('wheel', onWheel, { passive: true });
-            window.addEventListener('contextmenu', onContextMenu);
-        }
+        // 마우스와 터치를 모두 받는다 (터치 노트북·태블릿 겸용). 터치 직후 1초간 흉내 마우스 이벤트는 무시.
+        window.addEventListener('mousedown', onMouseDown);
+        window.addEventListener('mouseup', onMouseUp);
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('wheel', onWheel, { passive: true });
+        window.addEventListener('contextmenu', onContextMenu);
+        window.addEventListener('touchstart', onTouchStart, { passive: false });
+        window.addEventListener('touchmove', onTouchMove, { passive: false });
+        window.addEventListener('touchend', onTouchEnd, { passive: false });
+        window.addEventListener('touchcancel', onTouchEnd, { passive: false });
+        window.addEventListener('blur', function () {
+            keys = {};
+            mouse.down = false;
+            fireTouch.active = false;
+        });
+        bindMobileButtons();
 
-        if (isTouchDevice) {
-            window.addEventListener('touchstart', onTouchStart, { passive: false });
-            window.addEventListener('touchmove', onTouchMove, { passive: false });
-            window.addEventListener('touchend', onTouchEnd, { passive: false });
-            window.addEventListener('touchcancel', onTouchEnd, { passive: false });
-            bindMobileButtons();
-        }
-
-        if (el.canvas && !isTouchDevice) {
+        if (el.canvas) {
             el.canvas.addEventListener('click', function () {
-                if (isGameplay() && !pointerLocked) {
+                if (isGameplay() && !pointerLocked && !recentTouch()) {
                     tryLockPointer();
                 }
             });
@@ -877,6 +879,7 @@
         releasePointerLock: releasePointerLock,
         setSensitivity: setSensitivity,
         getSensitivity: getSensitivity,
-        adjustSensitivity: adjustSensitivity
+        adjustSensitivity: adjustSensitivity,
+        isTouch: function () { return isTouchDevice || recentTouch(); }
     };
 })();
