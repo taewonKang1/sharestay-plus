@@ -15,7 +15,7 @@
   var lastPhase = '';
   var touchBound = false;
   var steerHintTimer = 0;
-  var settings = { volume: 70, sfx: true, control: 'auto', graphics: 'normal' };
+  var settings = { volume: 0.7, sfx: true, control: 'auto', graphics: 'mid' };
 
   var POPUP_SLOTS = [
     { top: '26%', used: false },
@@ -95,6 +95,26 @@
     }
   }
 
+  function clearPopups() {
+    var layer = el('popup-layer');
+    if (layer) {
+      layer.innerHTML = '';
+    }
+    for (var i = 0; i < POPUP_SLOTS.length; i++) {
+      POPUP_SLOTS[i].used = false;
+    }
+    popups = [];
+  }
+
+  function hideSteerHint() {
+    var hint = el('steer-hint');
+    if (hint) {
+      hint.classList.toggle('show', false);
+      hint.style.display = 'none';
+    }
+    steerHintTimer = 0;
+  }
+
   function showScreen(name) {
     var menuBg = el('menu-bg');
     var showMenuBg = (name === 'menu' || name === 'garage');
@@ -122,13 +142,27 @@
     }
 
     if (name === 'menu') {
+      clearPopups();
+      hideSteerHint();
       updateMenuInfo();
     }
     if (name === 'garage') {
+      clearPopups();
+      hideSteerHint();
       buildGarage();
     }
     if (name === 'settings') {
+      clearPopups();
+      hideSteerHint();
       buildSettings();
+    }
+    if (name === 'pause') {
+      clearPopups();
+      hideSteerHint();
+    }
+    if (name === 'result') {
+      clearPopups();
+      hideSteerHint();
     }
   }
 
@@ -550,14 +584,66 @@
     }
   }
 
+  function loadSettings() {
+    if (DD.Save && typeof DD.Save.getSettings === 'function') {
+      var s = DD.Save.getSettings();
+      if (s && typeof s === 'object') {
+        if (typeof s.volume === 'number') { settings.volume = s.volume; }
+        if (typeof s.sfx === 'boolean') { settings.sfx = s.sfx; }
+        if (s.control) { settings.control = s.control; }
+        if (s.graphics) { settings.graphics = s.graphics; }
+      }
+    }
+  }
+
+  function saveSettings(patch) {
+    var merged = {};
+    merged.volume = settings.volume;
+    merged.sfx = settings.sfx;
+    merged.control = settings.control;
+    merged.graphics = settings.graphics;
+    for (var k in patch) {
+      if (patch.hasOwnProperty(k)) {
+        merged[k] = patch[k];
+        settings[k] = patch[k];
+      }
+    }
+    if (DD.Save && typeof DD.Save.setSettings === 'function') {
+      DD.Save.setSettings(merged);
+    }
+  }
+
+  function applySettings() {
+    if (DD.Audio && typeof DD.Audio.setVolume === 'function') {
+      DD.Audio.setVolume(settings.volume);
+    }
+    if (DD.Audio && typeof DD.Audio.setMuted === 'function') {
+      DD.Audio.setMuted(!settings.sfx);
+    }
+    if (DD.State) {
+      if (!DD.State.settings) { DD.State.settings = {}; }
+      DD.State.settings.graphics = settings.graphics;
+    }
+    if (DD.Render && typeof DD.Render.setQuality === 'function') {
+      var scale = 0.8;
+      if (settings.graphics === 'low') { scale = 0.6; }
+      else if (settings.graphics === 'high') { scale = 1.0; }
+      DD.Render.setQuality(scale);
+    }
+  }
+
   function buildSettings() {
+    loadSettings();
+
     var vol = el('set-volume');
     if (vol) {
-      vol.value = settings.volume;
-      vol.onchange = function () {
-        settings.volume = parseInt(vol.value, 10);
+      vol.value = Math.round(settings.volume * 100);
+      vol.oninput = function () {
+        var v = parseInt(vol.value, 10) / 100;
+        settings.volume = v;
+        saveSettings({ volume: v });
         if (DD.Audio && typeof DD.Audio.setVolume === 'function') {
-          DD.Audio.setVolume(settings.volume / 100);
+          DD.Audio.setVolume(v);
         }
       };
     }
@@ -566,6 +652,36 @@
       sfx.checked = settings.sfx;
       sfx.onchange = function () {
         settings.sfx = sfx.checked;
+        saveSettings({ sfx: sfx.checked });
+        if (DD.Audio && typeof DD.Audio.setMuted === 'function') {
+          DD.Audio.setMuted(!sfx.checked);
+        }
+      };
+    }
+    var control = el('set-control');
+    if (control) {
+      control.value = settings.control;
+      control.onchange = function () {
+        settings.control = control.value;
+        saveSettings({ control: control.value });
+      };
+    }
+    var graphics = el('set-graphics');
+    if (graphics) {
+      graphics.value = settings.graphics;
+      graphics.onchange = function () {
+        settings.graphics = graphics.value;
+        saveSettings({ graphics: graphics.value });
+        if (DD.State) {
+          if (!DD.State.settings) { DD.State.settings = {}; }
+          DD.State.settings.graphics = graphics.value;
+        }
+        if (DD.Render && typeof DD.Render.setQuality === 'function') {
+          var scale = 0.8;
+          if (graphics.value === 'low') { scale = 0.6; }
+          else if (graphics.value === 'high') { scale = 1.0; }
+          DD.Render.setQuality(scale);
+        }
       };
     }
     var back = el('btn-settings-back');
@@ -651,6 +767,7 @@
   }
 
   function popup(text, level) {
+    if (!DD.State || DD.State.phase !== 'playing') { return; }
     var layer = el('popup-layer');
     if (!layer) { return; }
 
@@ -793,31 +910,20 @@
     showScreen('garage');
   }
 
-  function clearPopups() {
-    for (var i = 0; i < popups.length; i++) {
-      var p = popups[i];
-      if (p.node && p.node.parentNode) {
-        p.node.parentNode.removeChild(p.node);
-      }
-      if (p.slotIndex >= 0 && p.slotIndex < POPUP_SLOTS.length) {
-        POPUP_SLOTS[p.slotIndex].used = false;
-      }
-    }
-    popups = [];
-  }
-
   function startGame() {
     lastHud = {
       speed: -1, dist: -1, score: -1, combo: -1, coins: -1,
       nitro: -1, dur: -1, crash: -1
     };
     clearPopups();
+    loadSettings();
+    applySettings();
     steerHintTimer = 4.0;
     var hint = el('steer-hint');
     if (hint) {
       hint.textContent = helpText();
       hint.classList.toggle('show', true);
-      hint.style.display = '';
+      hint.style.display = 'block';
     }
     if (DD.Bus) {
       DD.Bus.emit('race:start', null);
@@ -937,6 +1043,9 @@
     bindEvents();
     bindMobile();
     bindTouchClass();
+    hideSteerHint();
+    loadSettings();
+    applySettings();
     showScreen('menu');
   }
 
@@ -948,11 +1057,7 @@
       if (steerHintTimer > 0) {
         steerHintTimer -= dt;
         if (steerHintTimer <= 0) {
-          var hint = el('steer-hint');
-          if (hint) {
-            hint.classList.toggle('show', false);
-            hint.style.display = 'none';
-          }
+          hideSteerHint();
         }
       }
     }

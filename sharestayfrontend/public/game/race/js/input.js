@@ -41,24 +41,36 @@
   var touchMode = !!(window.matchMedia && matchMedia('(pointer:coarse)').matches) ||
     ('ontouchstart' in window && navigator.maxTouchPoints > 0);
   var lastPauseToggle = 0;
+  var controlMode = 'auto';
 
   function loadSettings() {
-    try {
-      var raw = window.localStorage.getItem('kr_settings_v1');
-      if (raw) {
-        settings = JSON.parse(raw);
+    settings = null;
+    if (DD.Save && typeof DD.Save.getSettings === 'function') {
+      try {
+        settings = DD.Save.getSettings();
+      } catch (e) {
+        settings = null;
       }
-    } catch (e) {
-      settings = null;
+    }
+    if (!settings) {
+      try {
+        var raw = window.localStorage.getItem('kr_settings_v1');
+        if (raw) {
+          settings = JSON.parse(raw);
+        }
+      } catch (e) {
+        settings = null;
+      }
     }
     if (!settings) {
       settings = {
         volume: 0.8,
-        controls: 'auto',
+        control: 'auto',
         graphics: 'high',
         tilt: false
       };
     }
+    controlMode = settings.control || 'auto';
   }
 
   function saveSettings() {
@@ -105,7 +117,9 @@
     var rect = btn.getBoundingClientRect();
     var x = touch.clientX;
     var y = touch.clientY;
-    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    var pad = 8;
+    return x >= rect.left - pad && x <= rect.right + pad &&
+           y >= rect.top - pad && y <= rect.bottom + pad;
   }
 
   function isButtonTarget(target) {
@@ -213,102 +227,132 @@
     }
   }
 
+  function attachButtonListeners(btn, onDown, onUp) {
+    if (!btn) {
+      return;
+    }
+    btn.addEventListener('touchstart', function (e) {
+      e.preventDefault();
+      touchMode = true;
+      onDown();
+    }, { passive: false });
+    btn.addEventListener('touchend', function (e) {
+      e.preventDefault();
+      onUp();
+    }, { passive: false });
+    btn.addEventListener('touchcancel', function (e) {
+      e.preventDefault();
+      onUp();
+    }, { passive: false });
+    btn.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      touchMode = true;
+      onDown();
+    }, false);
+    btn.addEventListener('pointerup', function (e) {
+      e.preventDefault();
+      onUp();
+    }, false);
+    btn.addEventListener('pointercancel', function (e) {
+      e.preventDefault();
+      onUp();
+    }, false);
+  }
+
   function createMobileButtons() {
-    var container = document.createElement('div');
-    container.id = 'mobile-controls';
-    container.style.cssText =
-      'position:fixed;bottom:0;left:0;right:0;height:120px;' +
-      'pointer-events:none;z-index:100;display:none;';
+    var existingNitro = document.getElementById('btn-nitro-touch');
+    var existingBrake = document.getElementById('btn-brake-touch');
+    var existingAccel = document.getElementById('btn-accel-touch');
+    var existingTilt = document.getElementById('btn-tilt-touch');
 
-    accelBtn = document.createElement('button');
-    accelBtn.id = 'btn-accel';
-    accelBtn.textContent = '▲';
-    accelBtn.style.cssText =
-      'position:absolute;left:10px;bottom:10px;width:60px;height:60px;' +
-      'border-radius:50%;background:rgba(0,255,100,0.3);border:2px solid #0f0;' +
-      'color:#fff;font-size:24px;pointer-events:auto;';
+    nitroBtn = existingNitro;
+    brakeBtn = existingBrake;
+    accelBtn = existingAccel;
+    tiltBtn = existingTilt;
 
-    brakeBtn = document.createElement('button');
-    brakeBtn.id = 'btn-brake';
-    brakeBtn.textContent = '▼';
-    brakeBtn.style.cssText =
-      'position:absolute;left:80px;bottom:10px;width:60px;height:60px;' +
-      'border-radius:50%;background:rgba(255,100,0,0.3);border:2px solid #f80;' +
-      'color:#fff;font-size:24px;pointer-events:auto;';
+    var hasExisting = !!(existingNitro && existingBrake);
 
-    nitroBtn = document.createElement('button');
-    nitroBtn.id = 'btn-nitro';
-    nitroBtn.textContent = 'N';
-    nitroBtn.style.cssText =
-      'position:absolute;right:10px;bottom:10px;width:70px;height:70px;' +
-      'border-radius:50%;background:rgba(0,100,255,0.4);border:2px solid #08f;' +
-      'color:#fff;font-size:28px;font-weight:bold;pointer-events:auto;';
+    if (!hasExisting) {
+      var container = document.createElement('div');
+      container.id = 'mobile-controls';
+      container.style.cssText =
+        'position:fixed;bottom:0;left:0;right:0;height:120px;' +
+        'pointer-events:none;z-index:100;display:none;';
 
-    tiltBtn = document.createElement('button');
-    tiltBtn.id = 'btn-tilt';
-    tiltBtn.textContent = 'T';
-    tiltBtn.style.cssText =
-      'position:absolute;right:90px;bottom:10px;width:50px;height:50px;' +
-      'border-radius:50%;background:rgba(255,255,0,0.3);border:2px solid #ff0;' +
-      'color:#fff;font-size:20px;pointer-events:auto;';
+      if (!accelBtn) {
+        accelBtn = document.createElement('button');
+        accelBtn.id = 'btn-accel';
+        accelBtn.textContent = '▲';
+        accelBtn.style.cssText =
+          'position:absolute;left:10px;bottom:10px;width:60px;height:60px;' +
+          'border-radius:50%;background:rgba(0,255,100,0.3);border:2px solid #0f0;' +
+          'color:#fff;font-size:24px;pointer-events:auto;';
+      }
 
-    container.appendChild(accelBtn);
-    container.appendChild(brakeBtn);
-    container.appendChild(nitroBtn);
-    container.appendChild(tiltBtn);
-    document.body.appendChild(container);
+      if (!brakeBtn) {
+        brakeBtn = document.createElement('button');
+        brakeBtn.id = 'btn-brake';
+        brakeBtn.textContent = '▼';
+        brakeBtn.style.cssText =
+          'position:absolute;left:80px;bottom:10px;width:60px;height:60px;' +
+          'border-radius:50%;background:rgba(255,100,0,0.3);border:2px solid #f80;' +
+          'color:#fff;font-size:24px;pointer-events:auto;';
+      }
 
-    if (isMobile) {
-      container.style.display = 'block';
+      if (!nitroBtn) {
+        nitroBtn = document.createElement('button');
+        nitroBtn.id = 'btn-nitro';
+        nitroBtn.textContent = 'N';
+        nitroBtn.style.cssText =
+          'position:absolute;right:10px;bottom:10px;width:70px;height:70px;' +
+          'border-radius:50%;background:rgba(0,100,255,0.4);border:2px solid #08f;' +
+          'color:#fff;font-size:28px;font-weight:bold;pointer-events:auto;';
+      }
+
+      if (!tiltBtn) {
+        tiltBtn = document.createElement('button');
+        tiltBtn.id = 'btn-tilt';
+        tiltBtn.textContent = 'T';
+        tiltBtn.style.cssText =
+          'position:absolute;right:90px;bottom:10px;width:50px;height:50px;' +
+          'border-radius:50%;background:rgba(255,255,0,0.3);border:2px solid #ff0;' +
+          'color:#fff;font-size:20px;pointer-events:auto;';
+      }
+
+      container.appendChild(accelBtn);
+      container.appendChild(brakeBtn);
+      container.appendChild(nitroBtn);
+      container.appendChild(tiltBtn);
+      document.body.appendChild(container);
+
+      if (isMobile) {
+        container.style.display = 'block';
+      }
     }
 
-    accelBtn.addEventListener('touchstart', function (e) {
-      e.preventDefault();
-      touchMode = true;
+    attachButtonListeners(accelBtn, function () {
       touchAccel = true;
-    }, { passive: false });
-    accelBtn.addEventListener('touchend', function (e) {
-      e.preventDefault();
+    }, function () {
       touchAccel = false;
-    }, { passive: false });
-    accelBtn.addEventListener('touchcancel', function (e) {
-      e.preventDefault();
-      touchAccel = false;
-    }, { passive: false });
+    });
 
-    brakeBtn.addEventListener('touchstart', function (e) {
-      e.preventDefault();
-      touchMode = true;
+    attachButtonListeners(brakeBtn, function () {
       touchBrake = true;
-    }, { passive: false });
-    brakeBtn.addEventListener('touchend', function (e) {
-      e.preventDefault();
+    }, function () {
       touchBrake = false;
-    }, { passive: false });
-    brakeBtn.addEventListener('touchcancel', function (e) {
-      e.preventDefault();
-      touchBrake = false;
-    }, { passive: false });
+    });
 
-    nitroBtn.addEventListener('touchstart', function (e) {
-      e.preventDefault();
-      touchMode = true;
+    attachButtonListeners(nitroBtn, function () {
       touchNitro = true;
-    }, { passive: false });
-    nitroBtn.addEventListener('touchend', function (e) {
-      e.preventDefault();
+    }, function () {
       touchNitro = false;
-    }, { passive: false });
-    nitroBtn.addEventListener('touchcancel', function (e) {
-      e.preventDefault();
-      touchNitro = false;
-    }, { passive: false });
+    });
 
-    tiltBtn.addEventListener('touchstart', function (e) {
-      e.preventDefault();
-      touchMode = true;
+    attachButtonListeners(tiltBtn, function () {
       toggleTilt();
-    }, { passive: false });
+    }, function () {
+      // no-op
+    });
   }
 
   function toggleTilt() {
@@ -500,7 +544,7 @@
     var s = {
       left: state.left || touchLeft,
       right: state.right || touchRight,
-      up: state.up || touchAccel || (touchMode && !touchBrake),
+      up: state.up || touchAccel || (touchMode && !touchBrake && controlMode !== 'keyboard'),
       down: state.down || touchBrake,
       nitro: state.nitro || touchNitro
     };
@@ -545,7 +589,10 @@
   }
 
   function isAccel() {
-    return state.up || touchAccel || (touchMode && !touchBrake);
+    if (touchBrake) {
+      return false;
+    }
+    return state.up || touchAccel || (touchMode && controlMode !== 'keyboard');
   }
 
   function isBrake() {

@@ -127,7 +127,7 @@
     call('Road', 'update', [dt]);
     call('Traffic', 'update', [dt]);
     call('FX', 'update', [dt]);
-    call('UI', 'update', []);
+    call('UI', 'update', [dt]);
   }
 
   function updatePlaying(dt) {
@@ -140,12 +140,13 @@
     call('Traffic', 'update', [dt]);
     call('FX', 'update', [dt]);
     call('Audio', 'update', [dt]);
-    call('UI', 'update', []);
+    call('UI', 'update', [dt]);
     call('AI', 'checkChallenge', []);
   }
 
   function updateResult(dt) {
     call('FX', 'update', [dt]);
+    call('UI', 'update', [dt]);
   }
 
   function update(dt) {
@@ -156,8 +157,9 @@
       updatePlaying(dt);
     } else if (phase === 'result') {
       updateResult(dt);
+    } else if (phase === 'paused') {
+      call('UI', 'update', [dt]);
     }
-    // paused: update 없음
   }
 
   function loop(ts) {

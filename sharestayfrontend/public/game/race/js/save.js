@@ -22,8 +22,10 @@
 
   var DEFAULT_SETTINGS = {
     volume: 0.7,
-    control: 'keyboard',
-    graphics: 'high'
+    control: 'auto',
+    graphics: 'mid',
+    sfx: true,
+    controlChosen: false
   };
 
   var PARTS = ['engine', 'tires', 'aero', 'nitro'];
@@ -246,11 +248,20 @@
     if (typeof _settings.volume !== 'number') {
       _settings.volume = 0.7;
     }
-    if (!_settings.control) {
-      _settings.control = 'keyboard';
+    if (typeof _settings.sfx !== 'boolean') {
+      _settings.sfx = true;
     }
     if (!_settings.graphics) {
-      _settings.graphics = 'high';
+      _settings.graphics = 'mid';
+    }
+    if (!_settings.control) {
+      _settings.control = 'auto';
+    }
+    if (_settings.control === 'keyboard' && !_settings.controlChosen) {
+      _settings.control = 'auto';
+    }
+    if (typeof _settings.controlChosen !== 'boolean') {
+      _settings.controlChosen = false;
     }
 
     _raceEndHandled = false;
@@ -282,9 +293,6 @@
   }
 
   function load() {
-    // 주의: load()는 저장 데이터의 복사본을 반환합니다.
-    // 이 복사본을 수정한 뒤 save()를 호출해도 실제 저장값(_save)에는 반영되지 않습니다.
-    // 코인 변경은 반드시 addCoins(n)을 사용해야 합니다.
     if (!_save) {
       init();
     }
@@ -427,8 +435,12 @@
     if (typeof patch.volume === 'number') {
       _settings.volume = Math.max(0, Math.min(1, patch.volume));
     }
+    if (typeof patch.sfx === 'boolean') {
+      _settings.sfx = patch.sfx;
+    }
     if (typeof patch.control === 'string') {
       _settings.control = patch.control;
+      _settings.controlChosen = true;
     }
     if (typeof patch.graphics === 'string') {
       _settings.graphics = patch.graphics;

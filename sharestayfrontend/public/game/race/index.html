@@ -762,6 +762,52 @@
   #garage-car-list {
     max-height: 46vh !important;
   }
+
+  /* ===== 2차 수정 1: 폰(가로 844x390) 차고 — 높이 ≤ 450px ===== */
+  @media (max-height: 450px) {
+    #screen-garage {
+      overflow-y: auto !important;
+      -webkit-overflow-scrolling: touch;
+      padding: 0 !important;
+    }
+    #screen-garage .panel {
+      max-height: none !important;
+      overflow: visible !important;
+      padding: 10px 12px !important;
+      gap: 8px !important;
+    }
+    #screen-garage .panel h2 { font-size: 18px !important; }
+    #garage-car-list {
+      max-height: none !important;
+      overflow: visible !important;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important;
+      gap: 6px !important;
+    }
+    .garage-car-item {
+      padding: 6px !important;
+      gap: 4px !important;
+    }
+    .garage-car-img { height: 46px !important; }
+    .garage-car-name { font-size: 11px !important; }
+    .garage-car-stats div { height: 12px !important; }
+    .garage-car-stats div span,
+    .garage-car-stats div label { font-size: 9px !important; width: 32px !important; }
+    #screen-garage .btn {
+      height: 32px !important;
+      padding: 4px 14px !important;
+      font-size: 13px !important;
+      min-width: 120px !important;
+    }
+    #garage-upgrade {
+      position: static !important;
+      margin: 6px auto 0 !important;
+      gap: 5px !important;
+    }
+    .upgrade-row { gap: 8px !important; }
+    .upgrade-name { width: 80px !important; font-size: 12px !important; }
+    .upgrade-dots .dot { width: 9px !important; height: 9px !important; }
+    .upgrade-btn { min-width: 100px !important; height: 32px !important; font-size: 12px !important; }
+  }
 </style>
 </head>
 <body data-phase="menu">
@@ -886,7 +932,7 @@
     <div id="touch-right"></div>
     <button id="btn-nitro-touch">니트로</button>
     <button id="btn-brake-touch">브레이크</button>
-    <div id="steer-hint">화면 왼쪽/오른쪽을 눌러 조향</div>
+    <div id="steer-hint"></div>
 
     <!-- 칼치기 팝업 레이어 -->
     <div id="popup-layer"></div>

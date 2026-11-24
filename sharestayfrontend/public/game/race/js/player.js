@@ -9,8 +9,6 @@
   var NITRO_REGEN = 2;
   var BASE_SPEED = 100;
   var BRAKE_DECEL = 40;
-  var OFFROAD_DECEL = 40;
-  var OFFROAD_SHAKE = 0.3;
   var CURVE_FORCE = 0.3;
   var GRAZE_DURABILITY = 8;
   var GRAZE_SPEED_MULT = 0.9;
@@ -25,12 +23,19 @@
   var STEER_RAMP_IN = 0.12;
   var STEER_RAMP_OUT = 0.10;
 
+  var OFFROAD_MARGIN = 0.2;
+  var OFFROAD_LIMIT_PAD = 0.15;
+  var OFFROAD_MAX_SPEED_PCT = 0.6;
+  var OFFROAD_DECEL = 40;
+  var OFFROAD_SHAKE_INTERVAL = 0.5;
+
   var _carId = 'car_01';
   var _stats = null;
   var _nitroTimer = 0;
   var _nitroInvincible = 0;
   var _reaccelTimer = 0;
   var _offroad = false;
+  var _offroadShakeTimer = 0;
   var _lastKm = 0;
   var _ended = false;
   var _log = {};
@@ -117,11 +122,13 @@
     return best;
   }
 
-  function _isOffroad() {
+  function _roadHalf() {
     var laneCount = window.DD.State.laneCount || 3;
-    var half = laneCount / 2;
-    var margin = 0.4;
-    return Math.abs(window.DD.State.playerX) > (half + margin);
+    return laneCount / 2;
+  }
+
+  function _isOffroad() {
+    return Math.abs(window.DD.State.playerX) > (_roadHalf() - OFFROAD_MARGIN);
   }
 
   function _emitCrash(kind) {
@@ -139,6 +146,11 @@
   function _emitNitroEnd() {
     var bus = window.DD.Bus;
     if (bus && typeof bus.emit === 'function') bus.emit('nitro:end', null);
+  }
+
+  function _emitOffroad() {
+    var bus = window.DD.Bus;
+    if (bus && typeof bus.emit === 'function') bus.emit('player:offroad', {});
   }
 
   function _emitRaceEnd() {
@@ -255,6 +267,7 @@
   function _updateSteering(dt, input) {
     var s = window.DD.State;
     var maxSteer = _stats.handling * STEER_MAX_MULT;
+    var limit = _roadHalf() + OFFROAD_LIMIT_PAD;
 
     if (input.steer !== 0) {
       var target = input.steer * maxSteer;
@@ -286,9 +299,13 @@
       s.playerX += force * dt;
     }
 
-    var laneCount = s.laneCount || 3;
-    var limit = laneCount / 2 + 0.5;
-    s.playerX = Math.max(-limit, Math.min(limit, s.playerX));
+    if (s.playerX > limit) {
+      s.playerX = limit;
+      _steerVel = 0;
+    } else if (s.playerX < -limit) {
+      s.playerX = -limit;
+      _steerVel = 0;
+    }
   }
 
   function _updateSpeed(dt, input) {
@@ -317,11 +334,17 @@
 
     _offroad = _isOffroad();
     if (_offroad) {
-      s.speed -= (s.speed * OFFROAD_DECEL / 100) * dt;
-      var fx = window.DD.FX;
-      if (fx && typeof fx.shake === 'function') {
-        fx.shake(OFFROAD_SHAKE);
+      var offroadCap = maxSpeed * OFFROAD_MAX_SPEED_PCT;
+      if (s.speed > offroadCap) {
+        s.speed = Math.max(offroadCap, s.speed - OFFROAD_DECEL * dt);
       }
+      _offroadShakeTimer += dt;
+      if (_offroadShakeTimer >= OFFROAD_SHAKE_INTERVAL) {
+        _offroadShakeTimer = 0;
+        _emitOffroad();
+      }
+    } else {
+      _offroadShakeTimer = 0;
     }
 
     s.speed = Math.max(0, Math.min(s.speed, effectiveMax));
@@ -363,6 +386,7 @@
     _nitroInvincible = 0;
     _reaccelTimer = 0;
     _offroad = false;
+    _offroadShakeTimer = 0;
     _lastKm = 0;
     _ended = false;
     _log = {};
@@ -438,6 +462,7 @@
     _nitroInvincible = 0;
     _reaccelTimer = 0;
     _offroad = false;
+    _offroadShakeTimer = 0;
     _lastKm = 0;
     _ended = false;
     _log = {};
