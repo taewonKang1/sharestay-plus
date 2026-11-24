@@ -106,7 +106,7 @@ function App() {
               <Route
                 path="/ai"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute requireRoles={["ADMIN"]}>
                     <AiChat />
                   </ProtectedRoute>
                 }

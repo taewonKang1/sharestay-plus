@@ -311,6 +311,7 @@ export default function Home() {
                 label={`${link.icon} ${link.label}`}
                 component={RouterLink}
                 to={link.href}
+                reloadDocument={link.external}
                 clickable
                 sx={{ bgcolor: "rgba(255,255,255,0.12)", color: "inherit" }}
               />
@@ -462,6 +463,7 @@ export default function Home() {
                         key={it.href}
                         component={RouterLink}
                         to={it.href}
+                        reloadDocument={it.external}
                         sx={{
                           display: "flex", gap: 1.25, alignItems: "flex-start", p: 1.5, borderRadius: 2.5, textDecoration: "none", color: "inherit",
                           border: 1, borderColor: "divider", bgcolor: "#fafbff", minWidth: 0,

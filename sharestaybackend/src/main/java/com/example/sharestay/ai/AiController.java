@@ -178,13 +178,14 @@ public class AiController {
 
     public record GeneralRequest(List<ChatTurn> messages) {}
 
-    /** 회원용 범용 AI 비서 (일상 질문 + 사이트 방 검색). 모델은 관리자 콘솔의 '범용 AI 비서 모델' 설정을 따른다 */
+    /** 운영진 전용 범용 AI 비서 (일상 질문 + 사이트 방 검색). 모델은 관리자 콘솔의 '범용 AI 비서 모델' 설정을 따른다 */
     @PostMapping("/ai/general")
     @Transactional(readOnly = true)
     public Map<String, Object> general(@RequestBody GeneralRequest req) {
         User me = currentUser.require();
         boolean admin = currentUser.isAdmin();
-        ai.takeQuota("general" + me.getId(), admin ? 300 : 30);
+        if (!admin) throw new org.springframework.security.access.AccessDeniedException("AI 비서는 운영진만 쓸 수 있어요.");
+        ai.takeQuota("general" + me.getId(), 300);
         List<MessageParam> msgs = toMessages(req == null ? null : req.messages(), 20, 4000);
         String model = settings.generalModel();
         String system = GENERAL_GUIDE + "\n오늘 날짜(한국 시간): " + LoginRecordService.now().toLocalDate() + "\n이용자 닉네임: " + me.getNickname() + "\n";

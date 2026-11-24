@@ -88,6 +88,7 @@ export default function PriorityNav({ items, tone = "default" }: { items: NavIte
               key={it.href}
               component={RouterLink}
               to={it.href}
+              reloadDocument={it.external}
               color={tone === "light" ? "inherit" : active ? "primary" : "inherit"}
               aria-current={active ? "page" : undefined}
               sx={btnSx(active)}
@@ -113,7 +114,7 @@ export default function PriorityNav({ items, tone = "default" }: { items: NavIte
 
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }}>
         {hidden.map((it) => (
-          <MenuItem key={it.href} component={RouterLink} to={it.href} onClick={() => setAnchor(null)} selected={isNavActive(pathname, it.href)} sx={{ minWidth: 220 }}>
+          <MenuItem key={it.href} component={RouterLink} to={it.href} reloadDocument={it.external} onClick={() => setAnchor(null)} selected={isNavActive(pathname, it.href)} sx={{ minWidth: 220 }}>
             <Typography sx={{ mr: 1.25, width: 22, textAlign: "center" }}>{it.icon}</Typography>
             <ListItemText primary={it.label} secondary={it.description} primaryTypographyProps={{ fontWeight: 700 }} />
           </MenuItem>

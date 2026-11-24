@@ -247,7 +247,7 @@ export default function SiteHeader(props: Props) {
             return (
               <List key={g} dense subheader={<ListSubheader sx={{ lineHeight: "32px" }}>{g}</ListSubheader>}>
                 {items.map((link) => (
-                  <ListItemButton key={link.href} component={RouterLink} to={link.href} selected={isActive(link.href)}>
+                  <ListItemButton key={link.href} component={RouterLink} to={link.href} reloadDocument={link.external} selected={isActive(link.href)}>
                     <Typography sx={{ width: 28 }}>{link.icon}</Typography>
                     <ListItemText primary={link.label} primaryTypographyProps={{ fontWeight: 600 }} />
                   </ListItemButton>

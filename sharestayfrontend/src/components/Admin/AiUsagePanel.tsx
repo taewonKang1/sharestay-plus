@@ -105,9 +105,9 @@ function AiSettingsCard({ u, onSaved }: { u: Usage; onSaved: (u: Usage) => void 
         AI에게 물어보기(떠 있는 도우미), 방 설명 초안, 궁합 설명, 약속서 다듬기, 메시지 사기 확인, 운영 브리핑
       </Typography>
       {picker(model, setModel)}
-      <Typography variant="body2" fontWeight={700} sx={{ mt: 2, mb: 0.25 }}>범용 AI 비서 모델</Typography>
+      <Typography variant="body2" fontWeight={700} sx={{ mt: 2, mb: 0.25 }}>운영진 AI 비서 모델</Typography>
       <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
-        회원이 일상 질문에 쓰는 AI 비서 화면(/ai)
+        운영진만 쓰는 AI 비서 화면(/ai)
       </Typography>
       {picker(generalModel, setGeneralModel)}
       <Typography variant="body2" fontWeight={700} sx={{ mt: 2, mb: 0.25 }}>운영진 AI 비서 모델</Typography>
@@ -165,7 +165,7 @@ const FEATURE: Record<string, string> = {
   compat: "룸메이트 궁합",
   agreement: "약속서 다듬기",
   briefing: "운영 브리핑",
-  general: "AI 비서(범용)",
+  general: "AI 비서(운영진 전용)",
   "admin-chat": "AI 비서(운영진)",
   "scam-check": "메시지 사기 점검",
   game: "미니게임 무전기 관리인",
