@@ -4,14 +4,16 @@
   var W = 480;
   var H = 270;
   var HORIZON = 113;
-  var PLAYER_SCREEN_Y = 232;
+  var PLAYER_SCREEN_Y = Math.floor(H * 0.96);
   var PLAYER_SCREEN_X = 240;
   var PLAYER_SPRITE_H = 40;
   var PLAYER_SPRITE_W = 30;
   var MAX_SPRITES = 160;
   var MAX_TRAFFIC = 30;
   var TRAFFIC_MAX_W = W * 0.45;
-  var PROP_MAX_H = H * 1.2;
+  var ITEM_MAX_H = H * 0.11;
+  var PROP_MAX_H = H * 0.9;
+  var PROP_MAX_W = W * 0.35;
 
   var moodTint = {
     day: { r: 0, g: 0, b: 0, a: 0 },
@@ -451,7 +453,7 @@
     ctx.fillRect(0, HORIZON, W, 100);
   }
 
-  function drawSprites(ctx, segments, trafficCars) {
+  function drawSprites(ctx, segments, trafficCars, phase) {
     var phys = getPhysics();
     var camZ = DD.State.playerZ - phys.CAM_BACK;
     var playerZ = DD.State.playerZ;
@@ -474,23 +476,27 @@
       count++;
     }
 
-    for (var i = 0; i < segments.length && count < MAX_SPRITES; i++) {
-      var seg = segments[i];
-      var dz = seg.z - camZ;
-      if (dz <= 0.1 || dz > phys.MAX_Z * phys.SEGMENT_LENGTH) continue;
+    var drawItems = (phase === 'playing');
 
-      var items = seg.items || [];
-      for (var it = 0; it < items.length && count < MAX_SPRITES; it++) {
-        var item = items[it];
-        if (!item.active || item.collected) continue;
-        sprites.push({
-          type: 'item',
-          data: item,
-          z: seg.z,
-          dz: dz,
-          xLane: item.x_lane
-        });
-        count++;
+    if (drawItems) {
+      for (var i = 0; i < segments.length && count < MAX_SPRITES; i++) {
+        var seg = segments[i];
+        var dz = seg.z - camZ;
+        if (dz <= 0.1 || dz > phys.MAX_Z * phys.SEGMENT_LENGTH) continue;
+
+        var items = seg.items || [];
+        for (var it = 0; it < items.length && count < MAX_SPRITES; it++) {
+          var item = items[it];
+          if (!item.active || item.collected) continue;
+          sprites.push({
+            type: 'item',
+            data: item,
+            z: seg.z,
+            dz: dz,
+            xLane: item.x_lane
+          });
+          count++;
+        }
       }
     }
 
@@ -554,7 +560,14 @@
     var h = Math.max(1, Math.floor(baseH * scale * 240));
     var w = Math.max(1, Math.floor(baseW * scale * 240));
 
-    if (h > PROP_MAX_H) return;
+    if (h > PROP_MAX_H) {
+      h = Math.floor(PROP_MAX_H);
+      w = Math.max(1, Math.floor(w * (PROP_MAX_H / (baseH * scale * 240))));
+    }
+    if (w > PROP_MAX_W) {
+      w = Math.floor(PROP_MAX_W);
+      h = Math.max(1, Math.floor(h * (PROP_MAX_W / (baseW * scale * 240))));
+    }
 
     var key = resolveSpriteKey(type, propSpriteMap, 'prop_');
     var img = null;
@@ -563,6 +576,10 @@
     }
     if (img && img.width > 0) {
       w = Math.max(1, Math.floor(h * (img.width / img.height)));
+      if (w > PROP_MAX_W) {
+        h = Math.max(1, Math.floor(h * (PROP_MAX_W / w)));
+        w = Math.floor(PROP_MAX_W);
+      }
       var dx = sx - Math.floor(w / 2);
       var dy = sy - h;
       if (dx + w < 0 || dx > W || dy + h < 0 || dy > H) return;
@@ -574,6 +591,58 @@
       ctx.fillStyle = shortName === 'cone' ? '#ff6600' : shortName === 'barrier' ? '#ffcc00' : '#4a7a4a';
       ctx.fillRect(dx2, dy2, w, h);
     }
+
+    if (shortName === 'sign') {
+      drawSignText(ctx, sx, sy, w, h);
+    }
+  }
+
+  function drawSignText(ctx, sx, sy, w, h) {
+    if (w < 40) return;
+    var region = getRegion();
+    var distance = DD.State.distance || 0;
+    var km = Math.floor(distance / 1000);
+    var line1, line2;
+    if (region === 'city') {
+      line1 = '서울';
+      line2 = (12 + km) + 'km';
+    } else if (region === 'coast') {
+      line1 = '부산';
+      line2 = (34 + km) + 'km';
+    } else {
+      line1 = '대관령';
+      line2 = (8 + km) + 'km';
+    }
+
+    var boardW = Math.floor(w * 0.8);
+    var boardH = Math.floor(h * 0.55);
+    var boardX = sx - Math.floor(boardW / 2);
+    var boardY = sy - h;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(boardX, boardY, boardW, boardH);
+    ctx.clip();
+
+    var maxChars = Math.max(line1.length, line2.length);
+    var fontSize = Math.min(
+      Math.floor(boardH * 0.32),
+      Math.floor(boardW / (maxChars * 0.62))
+    );
+    fontSize = Math.max(4, fontSize);
+
+    ctx.font = 'bold ' + fontSize + 'px sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    var centerX = sx;
+    var centerY = boardY + Math.floor(boardH / 2);
+    var lineSpacing = Math.floor(fontSize * 1.2);
+    ctx.fillText(line1, centerX, centerY - Math.floor(lineSpacing / 2));
+    ctx.fillText(line2, centerX, centerY + Math.floor(lineSpacing / 2));
+
+    ctx.restore();
   }
 
   function drawItem(ctx, item, sx, sy, scale) {
@@ -584,6 +653,11 @@
     var h = Math.max(1, Math.floor(baseH * scale * 240));
     var w = Math.max(1, Math.floor(baseW * scale * 240));
 
+    if (h > ITEM_MAX_H) {
+      h = Math.floor(ITEM_MAX_H);
+      w = Math.max(1, Math.floor(w * (ITEM_MAX_H / (baseH * scale * 240))));
+    }
+
     var key = resolveSpriteKey(type, itemSpriteMap, 'item_');
     var img = null;
     if (key && DD.Assets && DD.Assets.get) {
@@ -591,6 +665,10 @@
     }
     if (img && img.width > 0) {
       w = Math.max(1, Math.floor(h * (img.width / img.height)));
+      if (w > ITEM_MAX_H) {
+        h = Math.max(1, Math.floor(h * (ITEM_MAX_H / w)));
+        w = Math.floor(ITEM_MAX_H);
+      }
       var dx = sx - Math.floor(w / 2);
       var dy = sy - h;
       if (dx + w < 0 || dx > W || dy + h < 0 || dy > H) return;
@@ -688,7 +766,7 @@
 
     var px = PLAYER_SCREEN_X;
     var py = PLAYER_SCREEN_Y;
-    var pw = Math.floor(W * 0.22);
+    var pw = Math.floor(W * 0.17);
     var ph = Math.floor(pw * (PLAYER_SPRITE_H / PLAYER_SPRITE_W));
 
     ctx.save();
@@ -739,7 +817,7 @@
     var side = passFlashSide;
     var px = PLAYER_SCREEN_X;
     var py = PLAYER_SCREEN_Y;
-    var pw = Math.floor(W * 0.22);
+    var pw = Math.floor(W * 0.17);
     var ph = Math.floor(pw * (PLAYER_SPRITE_H / PLAYER_SPRITE_W));
 
     ctx.strokeStyle = 'rgba(255,255,255,' + alpha.toFixed(2) + ')';
@@ -858,6 +936,21 @@
     if (bgOffset < 0) bgOffset += 1024;
   }
 
+  function drawOverlay(ctx, phase) {
+    if (phase === 'result' || phase === 'paused') {
+      ctx.save();
+      if (ctx.filter !== undefined) {
+        ctx.filter = 'blur(3px)';
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(0, 0, W, H);
+      if (ctx.filter !== undefined) {
+        ctx.filter = 'none';
+      }
+      ctx.restore();
+    }
+  }
+
   function draw(ctx) {
     try {
       ctx.imageSmoothingEnabled = false;
@@ -878,7 +971,7 @@
       drawBackground(ctx);
       drawRoad(ctx, segments);
       drawFog(ctx);
-      drawSprites(ctx, segments, trafficCars);
+      drawSprites(ctx, segments, trafficCars, phase);
 
       var tint = moodTint[getMood()];
       if (tint && tint.a > 0) {
@@ -902,6 +995,8 @@
       if (DD.FX && DD.FX.draw) {
         DD.FX.draw(ctx);
       }
+
+      drawOverlay(ctx, phase);
     } catch (e) {
       if (!draw._lastErr || draw._lastErr !== e.message) {
         draw._lastErr = e.message;

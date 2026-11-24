@@ -38,7 +38,9 @@
   var accelBtn = null;
   var tiltBtn = null;
   var settings = null;
-  var touchMode = false;
+  var touchMode = !!(window.matchMedia && matchMedia('(pointer:coarse)').matches) ||
+    ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+  var lastPauseToggle = 0;
 
   function loadSettings() {
     try {
@@ -104,6 +106,19 @@
     var x = touch.clientX;
     var y = touch.clientY;
     return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  }
+
+  function isButtonTarget(target) {
+    if (!target) {
+      return false;
+    }
+    if (target.tagName === 'BUTTON') {
+      return true;
+    }
+    if (target.classList && target.classList.contains('hud-btn')) {
+      return true;
+    }
+    return false;
   }
 
   function getSteerFromTilt() {
@@ -335,6 +350,9 @@
   }
 
   function handleKeyDown(e) {
+    if (e.repeat) {
+      return;
+    }
     var key = e.key || '';
     var code = e.code || '';
 
@@ -384,7 +402,7 @@
   }
 
   function handleTouchStartEvent(e) {
-    if (e.target && e.target.tagName === 'BUTTON') {
+    if (isButtonTarget(e.target)) {
       return;
     }
     e.preventDefault();
@@ -396,6 +414,9 @@
   }
 
   function handleTouchEndEvent(e) {
+    if (isButtonTarget(e.target)) {
+      return;
+    }
     e.preventDefault();
     var touches = e.changedTouches;
     for (var i = 0; i < touches.length; i++) {
@@ -404,6 +425,9 @@
   }
 
   function handleTouchMoveEvent(e) {
+    if (isButtonTarget(e.target)) {
+      return;
+    }
     e.preventDefault();
     var touches = e.changedTouches;
     for (var i = 0; i < touches.length; i++) {
@@ -412,10 +436,24 @@
   }
 
   function handleTouchCancelEvent(e) {
+    if (isButtonTarget(e.target)) {
+      return;
+    }
     e.preventDefault();
     var touches = e.changedTouches;
     for (var i = 0; i < touches.length; i++) {
       handleTouchEnd(touches[i]);
+    }
+  }
+
+  function handlePausePointerUp(e) {
+    var now = Date.now();
+    if (now - lastPauseToggle < 300) {
+      return;
+    }
+    lastPauseToggle = now;
+    if (DD.Main && typeof DD.Main.togglePause === 'function') {
+      DD.Main.togglePause();
     }
   }
 
@@ -432,12 +470,21 @@
     window.addEventListener('keydown', handleKeyDown, false);
     window.addEventListener('keyup', handleKeyUp, false);
 
+    document.addEventListener('touchstart', function () {
+      touchMode = true;
+    }, { passive: true, capture: true });
+
     var c = getCanvas();
     if (c) {
       c.addEventListener('touchstart', handleTouchStartEvent, { passive: false });
       c.addEventListener('touchend', handleTouchEndEvent, { passive: false });
       c.addEventListener('touchmove', handleTouchMoveEvent, { passive: false });
       c.addEventListener('touchcancel', handleTouchCancelEvent, { passive: false });
+    }
+
+    var pauseBtn = document.getElementById('btn-pause');
+    if (pauseBtn) {
+      pauseBtn.addEventListener('pointerup', handlePausePointerUp, false);
     }
 
     if (tilt.enabled) {
@@ -453,7 +500,7 @@
     var s = {
       left: state.left || touchLeft,
       right: state.right || touchRight,
-      up: state.up || touchAccel,
+      up: state.up || touchAccel || (touchMode && !touchBrake),
       down: state.down || touchBrake,
       nitro: state.nitro || touchNitro
     };
@@ -498,10 +545,7 @@
   }
 
   function isAccel() {
-    if (touchMode) {
-      return !touchBrake;
-    }
-    return state.up || touchAccel;
+    return state.up || touchAccel || (touchMode && !touchBrake);
   }
 
   function isBrake() {

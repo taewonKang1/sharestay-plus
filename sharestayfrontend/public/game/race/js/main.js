@@ -13,6 +13,7 @@
   var rafId = 0;
   var running = false;
   var errors = {};
+  var hiddenAt = 0;
 
   var MODULES = [
     'Assets', 'Save', 'Input', 'Audio', 'FX',
@@ -70,9 +71,12 @@
 
   function setState(state) {
     var S = DD.State;
+    var prev = S.phase;
     S.phase = state;
     if (state === 'playing') {
-      resetRun();
+      if (prev === 'menu' || prev === 'result' || prev === 'garage') {
+        resetRun();
+      }
       call('UI', 'showScreen', ['hud']);
       call('Bus', 'emit', ['race:start', null]);
     } else if (state === 'menu') {
@@ -84,6 +88,31 @@
     } else if (state === 'result') {
       call('UI', 'showScreen', ['result']);
       call('UI', 'showResult', []);
+    }
+  }
+
+  function startRun() {
+    resetRun();
+    setState('playing');
+  }
+
+  function pause() {
+    if (DD.State.phase !== 'playing') { return; }
+    setState('paused');
+  }
+
+  function resume() {
+    if (DD.State.phase !== 'paused') { return; }
+    lastTs = 0;
+    setState('playing');
+    call('Audio', 'resume', []);
+  }
+
+  function togglePause() {
+    if (DD.State.phase === 'playing') {
+      pause();
+    } else if (DD.State.phase === 'paused') {
+      resume();
     }
   }
 
@@ -171,9 +200,27 @@
     }
   }
 
+  function isTouchDevice() {
+    return ('ontouchstart' in window) ||
+      (navigator.maxTouchPoints > 0);
+  }
+
+  function onOrientation() {
+    if (DD.State.phase !== 'playing') { return; }
+    if (!isTouchDevice()) { return; }
+    if (window.innerHeight > window.innerWidth) {
+      pause();
+    }
+  }
+
   function onVisibility() {
-    if (document.hidden && DD.State.phase === 'playing') {
-      setState('paused');
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      if (DD.State.phase === 'playing') {
+        pause();
+      }
+    } else {
+      hiddenAt = 0;
     }
   }
 
@@ -258,7 +305,14 @@
     call('Bus', 'on', ['race:end', function () {
       setState('result');
     }]);
+    if (DD.Input && typeof DD.Input.onPause === 'function') {
+      DD.Input.onPause(function () {
+        DD.Main.togglePause();
+      });
+    }
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('resize', onOrientation);
+    window.addEventListener('orientationchange', onOrientation);
     window.__race = buildHook();
     if (DD.Assets && DD.Assets.ready) {
       setState('menu');
@@ -269,7 +323,11 @@
   DD.Main = {
     init: init,
     setState: setState,
-    loop: loop
+    loop: loop,
+    startRun: startRun,
+    pause: pause,
+    resume: resume,
+    togglePause: togglePause
   };
 
   if (document.readyState === 'loading') {

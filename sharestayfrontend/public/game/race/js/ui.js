@@ -8,10 +8,14 @@
   var popups = [];
   var toastTimer = 0;
   var toastEl = null;
-  var isTouch = false;
-  var lastHud = { speed: -1, dist: -1, score: -1, combo: -1, coins: -1, nitro: -1, dur: -1, crash: -1 };
-  var lastDataPhase = '';
+  var lastHud = {
+    speed: -1, dist: -1, score: -1, combo: -1, coins: -1,
+    nitro: -1, dur: -1, crash: -1
+  };
+  var lastPhase = '';
   var touchBound = false;
+  var steerHintTimer = 0;
+  var settings = { volume: 70, sfx: true, control: 'auto', graphics: 'normal' };
 
   var POPUP_SLOTS = [
     { top: '26%', used: false },
@@ -20,7 +24,7 @@
   ];
 
   function clamp(v, a, b) {
-    if (typeof DD.Utils !== 'undefined' && DD.Utils.clamp) {
+    if (DD.Utils && typeof DD.Utils.clamp === 'function') {
       return DD.Utils.clamp(v, a, b);
     }
     return v < a ? a : (v > b ? b : v);
@@ -32,6 +36,23 @@
 
   function el(id) {
     return document.getElementById(id);
+  }
+
+  function isTouch() {
+    if (document.body && document.body.classList.contains('touch')) {
+      return true;
+    }
+    if (window.matchMedia && window.matchMedia('(pointer:coarse)').matches) {
+      return true;
+    }
+    return false;
+  }
+
+  function helpText() {
+    if (isTouch()) {
+      return '화면 왼쪽/오른쪽을 눌러 조향 · 자동 가속';
+    }
+    return '↑ 가속 · ←→ 조향 · Space 니트로 · ↓ 브레이크 · Esc 일시정지';
   }
 
   function getCoins() {
@@ -48,9 +69,16 @@
     return 0;
   }
 
-  function getHighScore() {
-    var hs = (DD.State && DD.State.save) ? DD.State.save.highScores : {};
-    return hs.endless || 0;
+  function getBest() {
+    if (DD.Save && typeof DD.Save.getBest === 'function') {
+      var b = DD.Save.getBest();
+      if (b && typeof b === 'object') { return b.score || 0; }
+      if (typeof b === 'number') { return b; }
+    }
+    if (DD.State && DD.State.save && DD.State.save.highScores) {
+      return DD.State.save.highScores.endless || 0;
+    }
+    return 0;
   }
 
   function setScreen(id, show) {
@@ -61,7 +89,7 @@
   }
 
   function hideAllScreens() {
-    var ids = ['screen-menu', 'screen-garage', 'screen-result', 'screen-pause'];
+    var ids = ['screen-menu', 'screen-garage', 'screen-result', 'screen-pause', 'screen-settings'];
     for (var i = 0; i < ids.length; i++) {
       setScreen(ids[i], false);
     }
@@ -99,19 +127,26 @@
     if (name === 'garage') {
       buildGarage();
     }
+    if (name === 'settings') {
+      buildSettings();
+    }
   }
 
   function updateMenuInfo() {
-    var info = el('menu-info');
-    if (info) {
-      info.textContent = '최고 기록 ' + getHighScore() + '점 · 보유 코인 ' + getCoins();
+    var stats = el('menu-stats');
+    if (stats) {
+      stats.textContent = '최고 기록 ' + getBest() + '점 · 보유 코인 ' + getCoins();
+    }
+    var help = el('menu-help');
+    if (help) {
+      help.textContent = helpText();
     }
   }
 
   function buildMenu() {
     var start = el('btn-start');
     var garage = el('btn-garage');
-    var settings = el('btn-settings');
+    var settingsBtn = el('btn-settings');
     var best = el('btn-best');
     var daily = el('btn-daily');
 
@@ -127,14 +162,10 @@
         if (DD.Main) { DD.Main.setState('garage'); }
       };
     }
-    if (settings) {
-      settings.textContent = '⚙️ 설정';
-      settings.onclick = function () {
-        var vol = 70;
-        if (DD.Audio && typeof DD.Audio.getVolume === 'function') {
-          vol = round(DD.Audio.getVolume() * 100);
-        }
-        UI.showToast('설정: 볼륨 ' + vol + '%');
+    if (settingsBtn) {
+      settingsBtn.textContent = '⚙️ 설정';
+      settingsBtn.onclick = function () {
+        showScreen('settings');
       };
     }
     if (best) {
@@ -158,11 +189,6 @@
       };
     }
     updateMenuInfo();
-  }
-
-  function statBar(value, max, cls) {
-    var pct = clamp(round((value / max) * 100), 0, 100);
-    return '<div class="hud-bar"><div class="hud-fill ' + cls + '" style="width:' + pct + '%"></div></div>';
   }
 
   function getCarImageSrc(car, idx) {
@@ -212,6 +238,120 @@
     return stats;
   }
 
+  function statBar(label, valueText, pct, better) {
+    var barColor = better === 'up' ? '#4ade80' : (better === 'down' ? '#f87171' : '#4ade80');
+    var arrow = '';
+    if (better === 'up') {
+      arrow = '<span style="color:#4ade80;font-size:10px">▲</span>';
+    } else if (better === 'down') {
+      arrow = '<span style="color:#f87171;font-size:10px">▼</span>';
+    }
+    return '<div style="display:flex;align-items:center;gap:6px;font-size:11px;height:15px">' +
+      '<span style="width:40px;text-align:left;color:#9fb0cc">' + label + '</span>' +
+      '<span style="flex:1;height:6px;background:#333a48;border-radius:3px;overflow:hidden">' +
+      '<span style="display:block;height:100%;width:' + pct + '%;background:' + barColor + '"></span></span>' +
+      '<span style="width:46px;text-align:right">' + valueText + '</span>' +
+      arrow +
+      '</div>';
+  }
+
+  function getBaseCarStats(carId) {
+    if (DD.Data && DD.Data.CARS) {
+      for (var i = 0; i < DD.Data.CARS.length; i++) {
+        if (DD.Data.CARS[i].id === carId) {
+          return {
+            maxSpeed: DD.Data.CARS[i].maxSpeed || 0,
+            accel: DD.Data.CARS[i].accel || 0,
+            handling: DD.Data.CARS[i].handling || 0,
+            durability: DD.Data.CARS[i].durability || 0
+          };
+        }
+      }
+    }
+    return { maxSpeed: 200, accel: 20, handling: 2.0, durability: 100 };
+  }
+
+  function getEffectiveStats(car) {
+    var base = getBaseCarStats(car.id);
+    var eff = {
+      maxSpeed: base.maxSpeed,
+      accel: base.accel,
+      handling: base.handling,
+      durability: base.durability
+    };
+    if (DD.Garage && typeof DD.Garage.getStats === 'function') {
+      var gs = DD.Garage.getStats(car.id);
+      if (gs) {
+        if (gs.maxSpeed) { eff.maxSpeed = gs.maxSpeed; }
+        if (gs.accel) { eff.accel = gs.accel; }
+        if (gs.handling) { eff.handling = gs.handling; }
+        if (gs.durability) { eff.durability = gs.durability; }
+      }
+    }
+    return eff;
+  }
+
+  function getGlobalMaxStats() {
+    var max = { maxSpeed: 0, accel: 0, handling: 0, durability: 0 };
+    if (DD.Data && DD.Data.CARS) {
+      for (var i = 0; i < DD.Data.CARS.length; i++) {
+        var c = DD.Data.CARS[i];
+        if ((c.maxSpeed || 0) > max.maxSpeed) { max.maxSpeed = c.maxSpeed; }
+        if ((c.accel || 0) > max.accel) { max.accel = c.accel; }
+        if ((c.handling || 0) > max.handling) { max.handling = c.handling; }
+        if ((c.durability || 0) > max.durability) { max.durability = c.durability; }
+      }
+    }
+    if (max.maxSpeed === 0) { max.maxSpeed = 350; }
+    if (max.accel === 0) { max.accel = 60; }
+    if (max.handling === 0) { max.handling = 4.0; }
+    if (max.durability === 0) { max.durability = 100; }
+    return max;
+  }
+
+  function compareStat(val, refVal) {
+    if (val > refVal) { return 'up'; }
+    if (val < refVal) { return 'down'; }
+    return '';
+  }
+
+  function getSelectedCarId() {
+    if (DD.Garage && typeof DD.Garage.getCars === 'function') {
+      var cars = DD.Garage.getCars();
+      if (cars) {
+        for (var i = 0; i < cars.length; i++) {
+          if (cars[i].selected) {
+            return cars[i].id;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  function getSelectedCarStats() {
+    if (DD.Garage && typeof DD.Garage.getCars === 'function') {
+      var cars = DD.Garage.getCars();
+      if (cars) {
+        for (var i = 0; i < cars.length; i++) {
+          if (cars[i].selected) {
+            var car = cars[i];
+            if (car.stats) {
+              return {
+                maxSpeed: car.stats.maxSpeed || 0,
+                accel: car.stats.accel || 0,
+                handling: car.stats.handling || 0,
+                durability: car.stats.durability || 0
+              };
+            }
+            return getBaseCarStats(car.id);
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   function buildGarage() {
     var list = el('garage-car-list');
     if (!list) { return; }
@@ -230,15 +370,15 @@
       cars = DD.Data.CARS;
     }
 
+    var selectedId = getSelectedCarId();
+    var selectedStats = getSelectedCarStats();
+    var globalMax = getGlobalMaxStats();
+
     for (var i = 0; i < cars.length; i++) {
       (function (car, idx) {
         var owned = car.owned || false;
         var selected = car.selected || false;
-        var stats = getCarStats(car);
-        var maxSpeed = stats.maxSpeed || 200;
-        var accel = stats.accel || 20;
-        var handling = stats.handling || 2.0;
-        var nitroEff = stats.nitroEff || 1.0;
+        var eff = getEffectiveStats(car);
         var price = car.price || 0;
 
         var item = document.createElement('div');
@@ -259,11 +399,26 @@
 
         var statsDiv = document.createElement('div');
         statsDiv.className = 'garage-car-stats';
-        statsDiv.innerHTML =
-          statBar(maxSpeed, 350, 'bar-speed') +
-          statBar(accel, 60, 'bar-accel') +
-          statBar(handling, 4.0, 'bar-handling') +
-          statBar(nitroEff, 2.0, 'bar-nitro');
+
+        var rows = [
+          { label: '최고속', val: eff.maxSpeed, max: globalMax.maxSpeed, ref: selectedStats ? selectedStats.maxSpeed : 0 },
+          { label: '가속', val: eff.accel, max: globalMax.accel, ref: selectedStats ? selectedStats.accel : 0 },
+          { label: '핸들링', val: eff.handling, max: globalMax.handling, ref: selectedStats ? selectedStats.handling : 0 },
+          { label: '내구', val: eff.durability, max: globalMax.durability, ref: selectedStats ? selectedStats.durability : 0 }
+        ];
+
+        var html = '';
+        for (var r = 0; r < rows.length; r++) {
+          var row = rows[r];
+          var pct = clamp(round((row.val / row.max) * 100), 0, 100);
+          var better = '';
+          if (selectedStats && car.id !== selectedId) {
+            better = compareStat(row.val, row.ref);
+          }
+          var valText = row.val;
+          html += statBar(row.label, valText, pct, better);
+        }
+        statsDiv.innerHTML = html;
         item.appendChild(statsDiv);
 
         var action = document.createElement('button');
@@ -302,6 +457,14 @@
     }
 
     buildUpgradePanel();
+
+    var garageScreen = el('screen-garage');
+    if (garageScreen) {
+      var panel = garageScreen.querySelector('.panel');
+      if (panel) {
+        panel.scrollTop = 0;
+      }
+    }
   }
 
   function buildUpgradePanel() {
@@ -311,7 +474,12 @@
 
     var parts = ['engine', 'tires', 'nitro', 'aero'];
     var partNames = { engine: '엔진', tires: '타이어', nitro: '니트로', aero: '차체' };
-
+    var effectTexts = {
+      engine: '최고속 +5km/h/단계',
+      tires: '핸들링 +5%/단계',
+      nitro: '니트로 +10%/단계',
+      aero: '내구 +10/단계'
+    };
     var coins = getCoins();
 
     for (var i = 0; i < parts.length; i++) {
@@ -322,8 +490,28 @@
 
         var label = document.createElement('span');
         label.className = 'upgrade-name';
-        label.textContent = partNames[part] + ' Lv.' + level;
+        label.textContent = partNames[part] + ' Lv.' + level + '/5';
         row.appendChild(label);
+
+        var effectSpan = document.createElement('span');
+        effectSpan.style.fontSize = '11px';
+        effectSpan.style.color = '#888';
+        effectSpan.style.marginLeft = '4px';
+        effectSpan.style.marginRight = '4px';
+        var cumulative = '';
+        if (level > 0) {
+          if (part === 'engine') {
+            cumulative = '지금 +' + (level * 5) + 'km/h';
+          } else if (part === 'tires') {
+            cumulative = '지금 +' + (level * 5) + '%';
+          } else if (part === 'nitro') {
+            cumulative = '지금 +' + (level * 10) + '%';
+          } else if (part === 'aero') {
+            cumulative = '지금 +' + (level * 10);
+          }
+        }
+        effectSpan.textContent = effectTexts[part] + (cumulative ? ' · ' + cumulative : '');
+        row.appendChild(effectSpan);
 
         var dots = document.createElement('span');
         dots.className = 'upgrade-dots';
@@ -362,6 +550,32 @@
     }
   }
 
+  function buildSettings() {
+    var vol = el('set-volume');
+    if (vol) {
+      vol.value = settings.volume;
+      vol.onchange = function () {
+        settings.volume = parseInt(vol.value, 10);
+        if (DD.Audio && typeof DD.Audio.setVolume === 'function') {
+          DD.Audio.setVolume(settings.volume / 100);
+        }
+      };
+    }
+    var sfx = el('set-sfx');
+    if (sfx) {
+      sfx.checked = settings.sfx;
+      sfx.onchange = function () {
+        settings.sfx = sfx.checked;
+      };
+    }
+    var back = el('btn-settings-back');
+    if (back) {
+      back.onclick = function () {
+        showScreen('menu');
+      };
+    }
+  }
+
   function updateHud() {
     var S = DD.State;
     if (!S) { return; }
@@ -371,8 +585,8 @@
     var score = round(S.score);
     var combo = S.combo;
     var coins = round(S.coins);
-    var nitro = round(S.nitro);
-    var dur = round(S.durability);
+    var nitro = round(S.nitro || 0);
+    var dur = round(S.durability || 0);
     var crash = S.crashes;
 
     if (speed !== lastHud.speed) {
@@ -403,11 +617,15 @@
     if (nitro !== lastHud.nitro) {
       var f = el('hud-nitro-fill');
       if (f) { f.style.width = clamp(nitro, 0, 100) + '%'; }
+      var np = el('hud-nitro-pct');
+      if (np) { np.textContent = nitro + '%'; }
       lastHud.nitro = nitro;
     }
     if (dur !== lastHud.dur) {
       var f2 = el('hud-durability-fill');
       if (f2) { f2.style.width = clamp(dur, 0, 100) + '%'; }
+      var dp = el('hud-durability-pct');
+      if (dp) { dp.textContent = dur + '%'; }
       lastHud.dur = dur;
     }
     if (crash !== lastHud.crash) {
@@ -589,49 +807,58 @@
   }
 
   function startGame() {
-    lastHud = { speed: -1, dist: -1, score: -1, combo: -1, coins: -1, nitro: -1, dur: -1, crash: -1 };
+    lastHud = {
+      speed: -1, dist: -1, score: -1, combo: -1, coins: -1,
+      nitro: -1, dur: -1, crash: -1
+    };
     clearPopups();
+    steerHintTimer = 4.0;
+    var hint = el('steer-hint');
+    if (hint) {
+      hint.textContent = helpText();
+      hint.classList.toggle('show', true);
+      hint.style.display = '';
+    }
     if (DD.Bus) {
       DD.Bus.emit('race:start', null);
     }
     if (DD.Main) {
-      DD.Main.setState('playing');
+      DD.Main.startRun();
     }
   }
 
   function bindMobile() {
-    isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
     var left = el('btn-mobile-left');
     var right = el('btn-mobile-right');
     var nitro = el('btn-mobile-nitro');
     var brake = el('btn-mobile-brake');
 
     if (left) {
-      left.classList.toggle('show', isTouch);
-      left.style.display = isTouch ? '' : 'none';
+      left.classList.toggle('show', isTouch());
+      left.style.display = isTouch() ? '' : 'none';
       left.addEventListener('touchstart', function (e) { e.preventDefault(); DD.State.input.left = true; }, { passive: false });
       left.addEventListener('touchend', function (e) { e.preventDefault(); DD.State.input.left = false; }, { passive: false });
       left.addEventListener('touchcancel', function () { DD.State.input.left = false; });
     }
     if (right) {
-      right.classList.toggle('show', isTouch);
-      right.style.display = isTouch ? '' : 'none';
+      right.classList.toggle('show', isTouch());
+      right.style.display = isTouch() ? '' : 'none';
       right.addEventListener('touchstart', function (e) { e.preventDefault(); DD.State.input.right = true; }, { passive: false });
       right.addEventListener('touchend', function (e) { e.preventDefault(); DD.State.input.right = false; }, { passive: false });
       right.addEventListener('touchcancel', function () { DD.State.input.right = false; });
     }
     if (nitro) {
       nitro.textContent = '니트로';
-      nitro.classList.toggle('show', isTouch);
-      nitro.style.display = isTouch ? '' : 'none';
+      nitro.classList.toggle('show', isTouch());
+      nitro.style.display = isTouch() ? '' : 'none';
       nitro.addEventListener('touchstart', function (e) { e.preventDefault(); DD.State.input.nitro = true; }, { passive: false });
       nitro.addEventListener('touchend', function (e) { e.preventDefault(); DD.State.input.nitro = false; }, { passive: false });
       nitro.addEventListener('touchcancel', function () { DD.State.input.nitro = false; });
     }
     if (brake) {
       brake.textContent = '브레이크';
-      brake.classList.toggle('show', isTouch);
-      brake.style.display = isTouch ? '' : 'none';
+      brake.classList.toggle('show', isTouch());
+      brake.style.display = isTouch() ? '' : 'none';
       brake.addEventListener('touchstart', function (e) { e.preventDefault(); DD.State.input.down = true; }, { passive: false });
       brake.addEventListener('touchend', function (e) { e.preventDefault(); DD.State.input.down = false; }, { passive: false });
       brake.addEventListener('touchcancel', function () { DD.State.input.down = false; });
@@ -651,7 +878,7 @@
     if (resume) {
       resume.textContent = '계속';
       resume.onclick = function () {
-        if (DD.Main) { DD.Main.setState('playing'); }
+        if (DD.Main) { DD.Main.resume(); }
       };
     }
     var quit = el('btn-quit');
@@ -687,9 +914,8 @@
       DD.Bus.on('pass:close', function (payload) {
         if (!payload) { return; }
         var isSuper = payload.level === 'super';
-        var base = isSuper ? 'SUPER CLOSE!' : 'CLOSE!';
         var pts = payload.score || (isSuper ? 500 : 150);
-        var text = base + ' +' + pts;
+        var text = isSuper ? '초근접 칼치기! +' + pts : '칼치기! +' + pts;
         popup(text, isSuper ? 'super' : 'close');
       });
       DD.Bus.on('crash', function (payload) {
@@ -719,11 +945,21 @@
     updateToast(dt);
     if (DD.State && DD.State.phase === 'playing') {
       updateHud();
+      if (steerHintTimer > 0) {
+        steerHintTimer -= dt;
+        if (steerHintTimer <= 0) {
+          var hint = el('steer-hint');
+          if (hint) {
+            hint.classList.toggle('show', false);
+            hint.style.display = 'none';
+          }
+        }
+      }
     }
     if (DD.State) {
       var phase = DD.State.phase;
-      if (phase !== lastDataPhase) {
-        lastDataPhase = phase;
+      if (phase !== lastPhase) {
+        lastPhase = phase;
         document.body.setAttribute('data-phase', phase);
       }
     }

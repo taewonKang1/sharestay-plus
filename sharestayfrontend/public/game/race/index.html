@@ -206,7 +206,7 @@
   #hud-nitro-wrap {
     position: absolute;
     top: 56px; left: 10px;
-    width: 130px;
+    width: 150px;
     display: flex; flex-direction: column; gap: 4px;
   }
   #hud-nitro-wrap .lbl {
@@ -218,7 +218,7 @@
   #hud-dur-wrap {
     position: absolute;
     top: 96px; left: 10px;
-    width: 130px;
+    width: 150px;
     display: flex; flex-direction: column; gap: 4px;
   }
   #hud-dur-wrap .lbl {
@@ -453,6 +453,8 @@
   }
   .garage-car-item {
     min-width: 0;
+    height: auto;
+    overflow: visible;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -479,15 +481,15 @@
     text-align: center;
   }
   .garage-car-stats {
+    display: block;
     width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
+    font-size: 11px;
   }
   .garage-car-stats div {
     display: flex;
     align-items: center;
     gap: 6px;
+    height: 14px;
   }
   .garage-car-stats div span,
   .garage-car-stats div label {
@@ -595,6 +597,171 @@
     #portrait-warn { display: flex; }
   }
   .hidden { display: none !important; }
+
+  /* ===== 수정 1: 설정 화면 ===== */
+  #screen-settings .panel {
+    width: min(92vw, 420px);
+    max-width: 420px;
+    max-height: 92vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .set-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    font-size: 15px;
+    color: #cdd6ea;
+  }
+  .set-row label { flex: 0 0 auto; }
+  .set-row input[type="range"] {
+    flex: 1;
+    accent-color: #ffd23f;
+    cursor: pointer;
+  }
+  .set-row input[type="checkbox"] {
+    width: 22px; height: 22px;
+    accent-color: #4ade80;
+    cursor: pointer;
+  }
+  .set-row select {
+    flex: 1;
+    max-width: 180px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(0,0,0,0.4);
+    color: #fff;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  @media (max-height: 450px) {
+    #screen-settings .panel {
+      padding: 14px 18px;
+      gap: 8px;
+      max-height: 95vh;
+    }
+    #screen-settings .panel h2 { font-size: 20px; }
+    .set-row { font-size: 13px; }
+    .set-row select { font-size: 12px; padding: 4px 8px; }
+  }
+
+  /* ===== 수정 2: 메뉴 도움말 ===== */
+  #menu-help {
+    z-index: 2;
+    font-size: 13px;
+    color: rgba(255,255,255,0.6);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+    line-height: 1.5;
+    max-width: 80vw;
+  }
+
+  /* ===== 수정 3: HUD % 텍스트 (막대 오른쪽 옆, 13px 굵게) ===== */
+  #hud-nitro-pct,
+  #hud-durability-pct {
+    position: absolute;
+    right: -44px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 13px;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.9);
+    pointer-events: none;
+    z-index: 3;
+    white-space: nowrap;
+  }
+  #hud-nitro-pct { color: #38bdf8; }
+  #hud-durability-pct { color: #4ade80; }
+  /* 막대 폭 150px */
+  #hud-nitro-wrap,
+  #hud-dur-wrap { width: 150px; }
+  /* 모바일 축소 시에도 막대 150px 유지 */
+  @media (max-width: 844px) {
+    #hud-nitro-wrap,
+    #hud-dur-wrap { width: 150px; }
+    #hud-nitro-pct,
+    #hud-durability-pct { font-size: 13px; right: -40px; }
+  }
+
+  /* ===== 수정 4: body.touch 에서 충돌 박스 위치 ===== */
+  body.touch #hud-crashes {
+    top: 52px;
+    right: 12px;
+    bottom: auto;
+  }
+
+  /* ===== 수정 5: 차고 강화 줄 ===== */
+  #garage-upgrade {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 560px;
+    margin: 10px auto 0;
+  }
+  .upgrade-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+  }
+  .upgrade-name {
+    flex: none;
+    width: 110px;
+    text-align: left;
+    font-weight: 700;
+  }
+  .upgrade-dots {
+    flex: 1;
+    display: flex;
+    gap: 5px;
+  }
+  .upgrade-dots .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #3a4252;
+    display: inline-block;
+  }
+  .upgrade-dots .dot-on {
+    background: #ffd23f;
+  }
+  .upgrade-btn {
+    flex: none;
+    width: auto;
+    min-width: 130px;
+    margin: 0;
+  }
+
+  /* ===== 차고: 패널이 화면보다 크면 위에서 시작 ===== */
+  #screen-garage {
+    overflow-y: auto;
+    align-items: flex-start;
+    padding-top: 2vh;
+  }
+  #screen-garage .panel {
+    margin: auto;
+    max-height: none;
+  }
+
+  /* ===== 차고 제목 잘림 수정 (우선순위 확실히) ===== */
+  #screen-garage.show,
+  #screen-garage {
+    justify-content: flex-start !important;
+    align-items: center !important;
+    overflow-y: auto !important;
+    padding: 12px 0 !important;
+  }
+  #screen-garage .panel {
+    margin: 0 auto !important;
+    max-height: none !important;
+  }
+  #garage-car-list {
+    max-height: 46vh !important;
+  }
 </style>
 </head>
 <body data-phase="menu">
@@ -616,6 +783,7 @@
         <button id="btn-garage" class="btn yellow">🚗 차고</button>
         <button id="btn-settings" class="btn ghost">⚙️ 설정</button>
       </div>
+      <div id="menu-help"></div>
       <div id="menu-stats">최고 기록 0점 · 보유 코인 0</div>
     </div>
 
@@ -627,6 +795,38 @@
         <div id="garage-car-list"></div>
         <div id="garage-upgrade"></div>
         <button id="btn-back-menu" class="btn ghost">← 뒤로</button>
+      </div>
+    </div>
+
+    <!-- 설정 -->
+    <div id="screen-settings" class="screen">
+      <div class="panel">
+        <h2>⚙️ 설정</h2>
+        <div class="set-row">
+          <label for="set-volume">볼륨</label>
+          <input type="range" id="set-volume" min="0" max="100" value="80">
+        </div>
+        <div class="set-row">
+          <label for="set-sfx">효과음</label>
+          <input type="checkbox" id="set-sfx" checked>
+        </div>
+        <div class="set-row">
+          <label for="set-control">조작</label>
+          <select id="set-control">
+            <option value="auto">자동</option>
+            <option value="keyboard">키보드</option>
+            <option value="touch">터치</option>
+          </select>
+        </div>
+        <div class="set-row">
+          <label for="set-graphics">그래픽</label>
+          <select id="set-graphics">
+            <option value="low">낮음</option>
+            <option value="mid" selected>중간</option>
+            <option value="high">높음</option>
+          </select>
+        </div>
+        <button id="btn-settings-back" class="btn ghost">← 뒤로</button>
       </div>
     </div>
 
