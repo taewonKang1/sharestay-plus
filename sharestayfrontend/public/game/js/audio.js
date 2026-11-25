@@ -166,6 +166,13 @@
         syncMusicMode(true);
     }
 
+    // 쉬는 화면(일시정지·게임 오버·숨긴 탭): 오디오 장치를 멈추고 100ms 타이머도 끈다 (Howler.js autoSuspend 개념, MIT)
+    function suspend() {
+        if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+        if (!ctx || ctx.state !== 'running') return;
+        try { var p = ctx.suspend(); if (p && p.catch) p.catch(noop); } catch (e) { /* 무시 */ }
+    }
+
     function gestureHandler() {
         resume();
         if (running()) {
@@ -180,8 +187,8 @@
     function onVisibility() {
         if (!ctx) return;
         try {
-            if (document.hidden) { ctx.suspend(); }
-            else { var p = ctx.resume(); if (p && p.catch) p.catch(noop); }
+            // 다시 보일 때 소리를 켤지는 main.js 가 정한다(일시정지·게임 오버 화면이면 끈 채로 둠)
+            if (document.hidden) { suspend(); }
         } catch (e) { /* 무시 */ }
     }
 
@@ -964,6 +971,7 @@
         play: play,
         setVolume: setVolume,
         resume: resume,
+        suspend: suspend,
         setMusicVolume: setMusicVolume,
         setSfxVolume: setSfxVolume,
         setMasterVolume: setVolume,

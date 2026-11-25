@@ -317,6 +317,8 @@
   }
 
   function canvasDims() {
+    // 그리는 버퍼 크기(품질 단계에 따라 캔버스보다 작을 수 있음 — 무기 흔들림 등은 이 좌표로 그려짐)
+    if (DD.Render && typeof DD.Render.size === 'function') { var rs = DD.Render.size(); if (rs && rs.w && rs.h) return { w: rs.w, h: rs.h }; }
     var cv = document.getElementById('game-canvas');
     var w = cv && cv.width ? cv.width : 640;
     var h = cv && cv.height ? cv.height : 360;
@@ -1002,7 +1004,10 @@
     if (!ctx) return;
     // 일시정지·상점 등 update 가 안 돌 때도 효과가 멈춰 있지 않게
     var nowMs = (window.performance && performance.now) ? performance.now() : Date.now();
-    if (!W.fxTicked && lastOverlayAt) tickFx(Math.min(0.05, (nowMs - lastOverlayAt) / 1000));
+    // (낮·밤에는 시뮬레이션 스텝이 진행시킴: 스텝 없이 그려지는 화면(고주사율·절전)에서 실제 시간으로 돌리면
+    //  W.time·탄 퍼짐이 화면 주사율에 따라 달라지므로 그때는 건드리지 않는다)
+    var simSt = DD.State.state === 'day' || DD.State.state === 'night';
+    if (!W.fxTicked && lastOverlayAt && !simSt) tickFx(Math.min(0.05, (nowMs - lastOverlayAt) / 1000));
     W.fxTicked = false;
     lastOverlayAt = nowMs;
     var S = DD.State;

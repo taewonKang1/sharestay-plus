@@ -1532,7 +1532,7 @@
     var sens = typeof s.sens === 'number' && s.sens >= 0.3 ? s.sens : 1;
     var vraw = typeof s.vol === 'number' ? s.vol : (typeof s.volume === 'number' ? s.volume : 0.7);
     var vol = Math.max(0, Math.min(1, vraw));
-    return { sens: sens, vol: vol };
+    return { sens: sens, vol: vol, power: s.power === true };
   }
   function writeSettings(patch) {
     var s = lsGet(SET_KEY) || {};
@@ -1548,6 +1548,21 @@
     if (ve) ve.value = s.vol;
     setText('out-sens', (+s.sens).toFixed(1));
     setText('out-vol', Math.round(s.vol * 100) + '%');
+    var pe = $('set-power');
+    if (pe) pe.checked = !!s.power;
+    refreshPowerNote();
+  }
+  // 절전 모드 안내: 배터리가 부족해 자동으로 켜졌을 때 한 줄 표시
+  function refreshPowerNote() {
+    var M = DD.Main, el = $('power-note');
+    if (!el) return;
+    var auto = !!(M && M.isBatteryLow && M.isBatteryLow());
+    var userOn = !!readSettings().power;
+    el.hidden = !(auto && !userOn);
+    if (auto && !userOn) el.textContent = '🔋 배터리가 부족해 자동으로 절전 모드로 하고 있어요 (충전하면 돌아와요)';
+  }
+  function applyPower(on) {
+    try { if (DD.Main && DD.Main.setPowerSave) DD.Main.setPowerSave(!!on); } catch (e) { }
   }
   function applyVolume(v) {
     try { if (DD.Audio && DD.Audio.setVolume) DD.Audio.setVolume(v); } catch (e) { }
@@ -1603,7 +1618,12 @@
     delegate($('house-content'), houseAction);
     delegate($('mount-content'), houseAction);
 
-    var se = $('set-sens'), ve = $('set-vol');
+    var se = $('set-sens'), ve = $('set-vol'), pe = $('set-power');
+    if (pe) pe.addEventListener('change', function () {
+      writeSettings({ power: !!pe.checked });
+      applyPower(pe.checked);
+      refreshPowerNote();
+    });
     if (se) se.addEventListener('input', function () {
       var v = parseFloat(se.value) || 1;
       if (DD.Input && DD.Input.setSensitivity) DD.Input.setSensitivity(v);
@@ -1709,6 +1729,7 @@
     fillHelp('pause-help', false);
     var s = readSettings();
     applyVolume(s.vol);
+    applyPower(s.power);
     if (DD.Input && DD.Input.setSensitivity && s.sens) { try { DD.Input.setSensitivity(s.sens); } catch (e) { } }
     wire();
     showMenu();
@@ -1746,6 +1767,7 @@
   UI.openMount = openMount;
   UI.closeOverlay = closeOverlay;
   UI.togglePause = togglePause;
+  UI.refreshPowerNote = refreshPowerNote;
   UI.showToast = showToast;
   UI.showBanner = showBanner;
   UI.showAI = showAI;

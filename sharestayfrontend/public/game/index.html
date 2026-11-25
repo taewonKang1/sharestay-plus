@@ -252,6 +252,8 @@
   .set label{flex:0 0 82px;}
   .set input[type=range]{flex:1;accent-color:var(--green);height:30px;touch-action:pan-x;}
   .set output{flex:0 0 44px;text-align:right;color:var(--yellow);font-variant-numeric:tabular-nums;}
+  .set input[type=checkbox]{flex:0 0 auto;width:24px;height:24px;margin:3px 0;accent-color:var(--green);}
+  .set .pws{flex:1;font-size:12px;font-weight:700;color:var(--dim);}
   .note{font-size:12px;color:var(--dim);line-height:1.45;word-break:keep-all;}
   .stats{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
   .stats div{background:var(--bg2);border:2px solid var(--line);border-radius:10px;padding:6px 8px;}
@@ -461,6 +463,8 @@
       <button class="btn green" id="btn-resume">계속하기 <span class="pc-key">(Esc)</span></button>
       <div class="set"><label for="set-sens">시야 감도</label><input type="range" id="set-sens" min="0.3" max="3" step="0.1"><output id="out-sens"></output></div>
       <div class="set"><label for="set-vol">소리 크기</label><input type="range" id="set-vol" min="0" max="1" step="0.05"><output id="out-vol"></output></div>
+      <div class="set pw"><label for="set-power">절전 모드</label><input type="checkbox" id="set-power"><span class="pws" id="power-sub">30fps · 해상도 낮춤 · 발열↓</span></div>
+      <div class="note" id="power-note" hidden></div>
       <div class="ctrl" id="pause-help"></div>
       <div class="note">💾 매일 아침 자동 저장돼요. 메뉴로 나가면 오늘 아침부터 이어할 수 있어요.</div>
       <button class="btn ghost" id="btn-quit">메뉴로</button>
@@ -538,25 +542,25 @@
 
   <div id="toast-container"></div>
 
-  <script src="js/core.js?v=1126z1"></script>
-  <script src="js/config.js?v=1126z1"></script>
-  <script src="js/data.js?v=1126z1"></script>
-  <script src="js/maps.js?v=1126z1"></script>
-  <script src="js/assets.js?v=1126z1"></script>
-  <script src="js/map.js?v=1126z1"></script>
-  <script src="js/input.js?v=1126z1"></script>
-  <script src="js/audio.js?v=1126z1"></script>
-  <script src="js/player.js?v=1126z1"></script>
-  <script src="js/weapons.js?v=1126z1"></script>
-  <script src="js/zombies.js?v=1126z1"></script>
-  <script src="js/turrets.js?v=1126z1"></script>
-  <script src="js/house.js?v=1126z1"></script>
-  <script src="js/economy.js?v=1126z1"></script>
-  <script src="js/daynight.js?v=1126z1"></script>
-  <script src="js/ai.js?v=1126z1"></script>
-  <script src="js/gfx.js?v=1126z1"></script>
-  <script src="js/render.js?v=1126z1"></script>
-  <script src="js/ui.js?v=1126z1"></script>
-  <script src="js/main.js?v=1126z1"></script>
+  <script src="js/core.js?v=1126z2"></script>
+  <script src="js/config.js?v=1126z2"></script>
+  <script src="js/data.js?v=1126z2"></script>
+  <script src="js/maps.js?v=1126z2"></script>
+  <script src="js/assets.js?v=1126z2"></script>
+  <script src="js/map.js?v=1126z2"></script>
+  <script src="js/input.js?v=1126z2"></script>
+  <script src="js/audio.js?v=1126z2"></script>
+  <script src="js/player.js?v=1126z2"></script>
+  <script src="js/weapons.js?v=1126z2"></script>
+  <script src="js/zombies.js?v=1126z2"></script>
+  <script src="js/turrets.js?v=1126z2"></script>
+  <script src="js/house.js?v=1126z2"></script>
+  <script src="js/economy.js?v=1126z2"></script>
+  <script src="js/daynight.js?v=1126z2"></script>
+  <script src="js/ai.js?v=1126z2"></script>
+  <script src="js/gfx.js?v=1126z2"></script>
+  <script src="js/render.js?v=1126z2"></script>
+  <script src="js/ui.js?v=1126z2"></script>
+  <script src="js/main.js?v=1126z2"></script>
 </body>
 </html>

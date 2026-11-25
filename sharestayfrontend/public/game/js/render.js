@@ -62,6 +62,7 @@
     var LO = new Float32Array(LUTN * 6), LI = new Float32Array(LUTN * 6);
     var nightT = 0;                // 0 낮 .. 1 밤 (전환 2초)
     var lamps = [];                // {x,y}
+    var lampVer = 0;
     var muzzleT = 0;
 
     // 상태/애니메이션
@@ -587,7 +588,7 @@
     function init() {
         cv = document.getElementById('game-canvas');
         if (!cv) return;
-        ctx = cv.getContext('2d');
+        ctx = cv.getContext('2d', { alpha: false });   // 화면은 늘 불투명 → 합성 단계에서 섞지 않아도 됨
         resizeCanvas();
         window.addEventListener('resize', resizeCanvas);
         window.addEventListener('orientationchange', function () { setTimeout(resizeCanvas, 120); });
@@ -631,6 +632,13 @@
         DD.Bus.on('weapon:fired', function (p) { if (p && (p.gid === 'g_rocket' || p.gid === 'g_shotgun')) shakeT = Math.max(shakeT, p.gid === 'g_rocket' ? 0.2 : 0.1); });
     }
 
+    // 품질 단계(자동 조절, main.js): 그리는 해상도(세로) 360 → 300 → 252 → 216.
+    // 캔버스 크기 자체를 줄이고 CSS 가 화면 크기로 늘린다(HEAD 와 같은 방식, 추가 복사 없음).
+    // 무기·조준경은 화면 높이 비례라 크기가 그대로, 작은 글자·체력바는 조금 커지고 거칠어진다.
+    // 단계 0 은 바닥·천장을 2열마다 한 번 계산(벽·스프라이트는 그대로).
+    var QH = [216, 252, 300, 360];
+    var qLevel = 3, halfFloor = false;
+    var fullW = 640, fullH = 360;          // 최고 품질일 때의 크기
     function resizeCanvas() {
         var iw = window.innerWidth || 1280, ih = window.innerHeight || 720;
         var aspect = iw / Math.max(1, ih);
@@ -638,7 +646,17 @@
         var nw = Math.round(nh * aspect);
         if (nw < 400) nw = 400;
         if (nw > 960) nw = 960;
-        setResolution(nw, nh);
+        fullW = nw; fullH = nh;
+        var rh = QH[qLevel] || 360;
+        if (rh >= nh) setResolution(nw, nh);
+        else setResolution(Math.round(nw * rh / nh), rh);
+    }
+    function setQuality(lv) {
+        lv = Math.max(0, Math.min(QH.length - 1, lv | 0));
+        if (lv === qLevel && cv && imgData) return;
+        qLevel = lv;
+        halfFloor = lv === 0;
+        if (cv) resizeCanvas();
     }
 
     function calcColU() {
@@ -658,7 +676,7 @@
         PLANE = W / (2 * FOCAL);
         if (!cv) return;
         cv.width = W; cv.height = H;
-        if (!ctx) ctx = cv.getContext('2d');
+        if (!ctx) ctx = cv.getContext('2d', { alpha: false });
         imgData = ctx.createImageData(W, H);
         buf8 = imgData.data;
         buf32 = new Uint32Array(buf8.buffer);
@@ -797,7 +815,8 @@
     function update(dt) {
         time += dt;
         phaseT += dt;
-        if (S.phase && S.phase !== lastPhase) { phaseT = 0; lastPhase = S.phase; }
+        // 게임을 막 시작한 첫 화면은 전환 효과 없이 바로 그 시간대로 (예전엔 새 게임 직후 2초쯤 밤처럼 보였다)
+        if (S.phase && S.phase !== lastPhase) { phaseT = lastPhase === '' ? 999 : 0; lastPhase = S.phase; }
         weaponAnim.recoil = Math.max(0, weaponAnim.recoil - dt * 6);
         weaponAnim.fireT = Math.max(0, weaponAnim.fireT - dt);
         weaponAnim.switchT = Math.max(0, weaponAnim.switchT - dt);
@@ -818,10 +837,12 @@
             damageIndicators[i].time -= dt;
             if (damageIndicators[i].time <= 0) damageIndicators.splice(i, 1);
         }
-        for (var p = parts.length - 1; p >= 0; p--) {
+        var pn = 0;
+        for (var p = 0; p < parts.length; p++) {
             var q = parts[p];
             q.t += dt;
-            if (q.t >= q.life) { parts.splice(p, 1); continue; }
+            if (q.t >= q.life) continue;
+            parts[pn++] = q;
             q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
             if (q.puff) { q.vz *= (1 - dt * 1.5); }
             else {
@@ -829,15 +850,24 @@
                 if (q.z < 0.02) { q.z = 0.02; q.vz = -q.vz * 0.3; q.vx *= 0.6; q.vy *= 0.6; }
             }
         }
-        for (var d = decals.length - 1; d >= 0; d--) {
+        parts.length = pn;
+        var dn = 0;
+        for (var d = 0; d < decals.length; d++) {
             decals[d].t += dt;
-            if (decals[d].t >= decals[d].life) decals.splice(d, 1);
+            if (decals[d].t < decals[d].life) decals[dn++] = decals[d];
         }
-        lamps.length = 0;
-        var dec = S.decor || [];
+        decals.length = dn;
+        if (S.state === 'menu') menuCam += dt;   // 메뉴 카메라는 시뮬레이션 시간으로(화면 주사율과 무관)
+        // 장식 등불 목록: 객체를 다시 쓰고, 바뀌었을 때만 lampVer 를 올린다(매 스텝 새 객체를 만들지 않음)
+        var dec = S.decor || [], nl = 0;
         for (var j = 0; j < dec.length; j++) {
-            if (dec[j].did === 'd_lamp') lamps.push({ x: cpos(dec[j].x), y: cpos(dec[j].y) });
+            if (dec[j].did !== 'd_lamp') continue;
+            var lx = cpos(dec[j].x), ly = cpos(dec[j].y), L = lamps[nl];
+            if (!L) { L = lamps[nl] = { x: lx, y: ly }; lampVer++; }
+            else if (L.x !== lx || L.y !== ly) { L.x = lx; L.y = ly; lampVer++; }
+            nl++;
         }
+        if (lamps.length !== nl) { lamps.length = nl; lampVer++; }
     }
 
     function cpos(v) { return (v === (v | 0)) ? v + 0.5 : v; }
@@ -1212,7 +1242,7 @@
     // 등불 지도(장식 등불 + 현관등) — 등불이 바뀔 때만
     function ensureLampMap() {
         if (!LAMPF) return;
-        var key = lamps.map(function (l) { return l.x + ',' + l.y; }).join(';') + '|' + doorLamps.length;
+        var key = lampVer * 1000 + doorLamps.length;
         if (key === lampKey) return;
         lampKey = key;
         LAMPF.fill(0);
@@ -1267,7 +1297,6 @@
         }
         var isMenu = (st === 'menu');
         if (isMenu) {
-            menuCam += 1 / 60;
             var a = menuCam * 0.12;
             setCam(15.5 + Math.cos(a) * 9.5, 15.5 + Math.sin(a) * 9.5, a + Math.PI + 0.35);
             nightT = 0.85;
@@ -1285,8 +1314,7 @@
         var pitch = isMenu ? 0 : clamp(+S.pitch || 0, VFL > 0 ? -PITCH_MIN_UP : -PITCH_MAX, PITCH_MAX);
         HOR = Math.round(H / 2 + Math.tan(pitch) * FOCAL);
 
-        var PF = window.__rprof, pt = PF ? performance.now() : 0;
-        function pmark(n) { if (PF) { var t = performance.now(); PF[n] = (PF[n] || 0) + t - pt; pt = t; } }
+        PF = window.__rprof; pt = PF ? performance.now() : 0;
         buildGrid(); buildLUT(); pmark('grid');
         castWalls(); pmark('walls');
         drawFloorCeil(); pmark('floor');
@@ -1301,7 +1329,14 @@
         var sx = shake ? Math.round((rrnd() * 2 - 1) * shake * 3) : 0;
         var sy = shake ? Math.round((rrnd() * 2 - 1) * shake * 3) : 0;
         ctx.putImageData(imgData, sx, sy);
+        pmark('put');
+        drawOverlays(st, isMenu, vm);
+        pmark('over');
+    }
+    var PF = null, pt = 0;
+    function pmark(n) { if (PF) { var t = performance.now(); PF[n] = (PF[n] || 0) + t - pt; pt = t; } }
 
+    function drawOverlays(st, isMenu, vm) {
         if (isMenu) { drawVignette(0.55); return; }
         drawHpBars();
         drawVignette(0.25 + 0.3 * nightT);
@@ -1727,6 +1762,7 @@
         var mDeck = M_DECK, mGrass = M_GRASS;
         var b32 = buf32, zp = zpix;
         var lastWpp = -1, lastWppG = -1, lastWppB = -1;
+        var hf = halfFloor, lastX = -2;   // 품질 0: 홀수 열은 왼쪽 이웃 값을 그대로 씀
 
         for (var y = 0; y < H; y++) {
             var isFloor = y >= half;
@@ -1760,10 +1796,12 @@
             if (Math.abs(wpp - lastWpp) > lastWpp * 0.2 || (lastWpp > 0 && (y === half))) { rowMips(RD, RW, wpp, isFloor ? 1.2 : 1.5); lastWpp = wpp; }
             var row = y * W;
             var skyRowOff = skyRowAt(y) * SKY_W;
+            lastX = -2;
             for (var x = 0; x < W; x++, wx += stepX, wy += stepY, gx += gStepX, gy += gStepY, bx += bStepX, by += bStepY) {
                 var inSpan = y >= wTop[x] && y < wBot[x];
                 if (inSpan && isFloor && !up) continue;   // 1층: 벽 열의 바닥 행은 늘 벽 뒤
                 var p = row + x;
+                if (hf && (x & 1) && lastX === x - 1 && !inSpan) { b32[p] = b32[p - 1]; zp[p] = zp[p - 1]; continue; }
                 var inT = wx >= fx0 && wx <= fx1 && wy >= fy0 && wy <= fy1;
                 var cx = wx >= 0 ? wx | 0 : -1, cy = wy >= 0 ? wy | 0 : -1;
                 var inb = cx < GW && cy < GH && cx >= 0 && cy >= 0;
@@ -1816,6 +1854,7 @@
                         b32[p] = (skyMix <= 0 ? skyD[skyRowOff + su] : sc2) | 0xff000000;
                     }
                     zp[p] = 1e9;
+                    lastX = x;
                     continue;
                 }
                 if (inSpan && dist >= zp[p]) continue;   // 벽이 더 가까움
@@ -1832,6 +1871,7 @@
                 if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
                 b32[p] = 0xff000000 | (b << 16) | (g << 8) | r;
                 zp[p] = dist;
+                lastX = x;
             }
         }
     }
@@ -2201,9 +2241,19 @@
     }
 
     // ---------- 스프라이트 ----------
-    var sprList = [];
+    var sprList = [], sprPool = [], sprN = 0;
+    // 프레임마다 새 객체를 만들지 않도록 기록 객체를 다시 쓴다
+    function pushSpr(t, o, d, seg) {
+        var r = sprPool[sprN];
+        if (!r) r = sprPool[sprN] = { t: '', o: null, d: 0, seg: null };
+        sprN++;
+        r.t = t; r.o = o; r.d = d; r.seg = seg || null;
+        sprList.push(r);
+    }
+    function sprCmp(a, b) { return b.d - a.d; }
     function drawSprites(isMenu) {
         sprList.length = 0;
+        sprN = 0;
         hpBars.length = 0;
         var i, z;
         var zs = S.zombies || [];
@@ -2213,45 +2263,45 @@
             if (z.state === 'dying' && z.dyingT <= 0) continue;
             if (!project(z.x, z.y)) continue;
             if (pj.ty > MAXD) continue;
-            sprList.push({ t: 'z', o: z, d: pj.ty });
+            pushSpr('z', z, pj.ty);
         }
         var ts = S.turrets || [];
         for (i = 0; i < ts.length; i++) {
             var tp0 = turretDrawPos(ts[i]);
             if (!project(tp0[0], tp0[1])) continue;
-            sprList.push({ t: 't', o: ts[i], d: pj.ty });
+            pushSpr('t', ts[i], pj.ty);
         }
         var tr = S.traps || [];
         for (i = 0; i < tr.length; i++) {
             if (!project(cpos(tr[i].x), cpos(tr[i].y))) continue;
-            sprList.push({ t: 'trap', o: tr[i], d: pj.ty });
+            pushSpr('trap', tr[i], pj.ty);
         }
         var dc = S.decor || [];
         for (i = 0; i < dc.length; i++) {
             if (!project(cpos(dc[i].x), cpos(dc[i].y))) continue;
-            sprList.push({ t: 'decor', o: dc[i], d: pj.ty });
+            pushSpr('decor', dc[i], pj.ty);
         }
         var pr = S.projectiles || [];
         for (i = 0; i < pr.length; i++) {
             if (!project(pr[i].x, pr[i].y)) continue;
-            sprList.push({ t: 'proj', o: pr[i], d: pj.ty });
+            pushSpr('proj', pr[i], pj.ty);
         }
         var es = S.enemyShots || [];
         for (i = 0; i < es.length; i++) {
             if (!project(es[i].x, es[i].y)) continue;
-            sprList.push({ t: 'spit', o: es[i], d: pj.ty });
+            pushSpr('spit', es[i], pj.ty);
         }
         var h = heartXY();
-        if (project(h[0], h[1])) sprList.push({ t: 'heart', o: null, d: pj.ty });
+        if (project(h[0], h[1])) pushSpr('heart', null, pj.ty);
         // 현관등(밤) · 집 안 구석 소품(지금 층)
         if (nightT > 0.05 && !camIn && VFL === 0) for (i = 0; i < doorLamps.length; i++) {
             var dl = doorLamps[i];
-            if (project(dl.x + (dl.side === 1 ? 0.12 : dl.side === -1 ? -0.12 : 0) * 0 , dl.y + (dl.side === 1 ? 0.13 : dl.side === -1 ? -0.13 : 0))) sprList.push({ t: 'dlamp', o: dl, d: pj.ty });
+            if (project(dl.x + (dl.side === 1 ? 0.12 : dl.side === -1 ? -0.12 : 0) * 0 , dl.y + (dl.side === 1 ? 0.13 : dl.side === -1 ? -0.13 : 0))) pushSpr('dlamp', dl, pj.ty);
         }
         for (i = 0; i < housePropsList.length; i++) {
             var hp = housePropsList[i];
             if (hp.fl !== VFL) continue;
-            if (project(hp.x, hp.y)) sprList.push({ t: 'hprop', o: hp, d: pj.ty });
+            if (project(hp.x, hp.y)) pushSpr('hprop', hp, pj.ty);
         }
         var segs = S.segments || [];
         for (i = 0; i < segs.length; i++) {
@@ -2259,10 +2309,10 @@
             var c = segs[i].cells;
             for (var j = 0; j < c.length; j++) {
                 if (!project(c[j][0] + 0.5, c[j][1] + 0.5)) continue;
-                sprList.push({ t: 'rubble', o: c[j], d: pj.ty, seg: segs[i] });
+                pushSpr('rubble', c[j], pj.ty, segs[i]);
             }
         }
-        sprList.sort(function (a, b) { return b.d - a.d; });
+        sprList.sort(sprCmp);
 
         for (i = 0; i < sprList.length; i++) {
             var s = sprList[i];
@@ -2818,10 +2868,13 @@
         update: update,
         draw: draw,
         setResolution: setResolution,
+        setQuality: setQuality,
+        quality: function () { return qLevel; },
         project: projectPublic,
         zombieHeight: zombieHeight,
         zombieHalfWidth: zombieHalfWidth,
-        pxToWorld: function () { return 1 / FOCAL; },     // 깊이 1에서 화면 1픽셀의 세계 폭
+        // 깊이 1에서 화면 1픽셀의 세계 폭 — 판정 여유(±6px)는 품질 단계와 무관하게 세로 360 기준 화면 픽셀로 (난이도 그대로)
+        pxToWorld: function () { return 1 / (FOCAL * fullH / H); },
         horizon: function () { return HOR; },              // 지금 지평선 화면 행 (pitch 반영)
         pitchMax: PITCH_MAX,
         size: function () { return { w: W, h: H, focal: FOCAL, plane: PLANE, zoom: ZOOM }; },
