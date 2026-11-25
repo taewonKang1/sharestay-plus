@@ -30,6 +30,13 @@ import org.springframework.web.multipart.MultipartFile;
 public class RoomController {
 
     private final RoomService roomService;
+    private final com.example.sharestay.security.IpRateLimiter searchLimiter = new com.example.sharestay.security.IpRateLimiter(60_000, 120, 20_000);
+
+    private static String cut(String v, int max) {
+        if (v == null) return null;
+        String t = v.trim();
+        return t.length() > max ? t.substring(0, max) : t;
+    }
     private final com.example.sharestay.moderation.PersonalFilterService personalFilter;
 
     /** 로그인 회원: 숨긴 방과 차단한 사용자의 방을 뺀다 */
@@ -57,10 +64,15 @@ public class RoomController {
          @RequestParam(required = false) Double minPrice,
          @RequestParam(required = false) Double maxPrice,
          @RequestParam(required = false) String option,
-         @RequestParam(required = false) String keyword
+         @RequestParam(required = false) String keyword,
+         jakarta.servlet.http.HttpServletRequest http
     ) {
+        // 공개 검색은 IP 당 1분 120회까지, 검색어·지역은 길이를 자른다 (임의 검색어로 캐시를 피해 DB를 무겁게 만드는 것 방지)
+        if (!searchLimiter.tryAcquire(com.example.sharestay.loginlog.LoginRecordService.clientIp(http))) {
+            throw new IllegalArgumentException("검색을 너무 자주 했어요. 잠시 뒤에 다시 시도해 주세요.");
+        }
         return ResponseEntity.ok(personal(
-                roomService.searchRooms(region, district, type, minPrice, maxPrice, option, keyword)
+                roomService.searchRooms(cut(region, 40), cut(district, 40), cut(type, 20), minPrice, maxPrice, cut(option, 100), cut(keyword, 50))
         ));
     }
 
