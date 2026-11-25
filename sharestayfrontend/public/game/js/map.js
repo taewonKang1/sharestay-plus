@@ -5,7 +5,9 @@
   var W = 32;
   var H = 32;
   var FLOW_INF = 32000;
-  var FLOW_TICK = 0.5;
+  // 1층 흐름장 다시 계산: 벽 비용이 바뀌었을 때만(groundDirty), 시뮬레이션 시간으로 GROUND_MIN_GAP 초에 한 번까지.
+  // 벽이 뚫리거나 고쳐지거나 터렛이 놓이면(길 모양이 바뀜) 다음 스텝에 바로(groundUrgent).
+  var GROUND_MIN_GAP = 0.25;
 
   var Map = {};
   var grid = [];
@@ -22,8 +24,12 @@
   var heartFl = 2;
   var stairs = [];                     // {fl,x,y,to,land:[x,y]}
   var foot = [0, 0, -1, -1];           // 집 바닥 영역 x0,y0,x1,y1 (바깥벽 포함)
-  var flowTimer = 0;
-  var flowDirty = true;
+  var groundDirty = true;
+  var groundUrgent = true;
+  var groundSince = 0;
+  var seedCost1F = 20000;              // 1층 오름 계단 칸의 시작 비용(위층 흐름장에서, 불러올 때 한 번 계산)
+  var segBand = {};                    // 구간 id → 마지막 1층 계산 때의 ceil((hp+barricade)/40)
+  var refreshCount = { ground: 0, upper: 0 };
   var stageIndex = 0;
   var loaded = false;
 
@@ -169,7 +175,7 @@
         grid[y] = arr.join('');
       }
     }
-    flowDirty = true;
+    groundDirty = true; groundUrgent = true;
     DD.Bus.emit('segment:broken', { id: id, type: seg.type });
   }
 
@@ -189,7 +195,7 @@
       arr[x] = ch;
       grid[y] = arr.join('');
     }
-    flowDirty = true;
+    groundDirty = true; groundUrgent = true;
     DD.Bus.emit('segment:repaired', { id: id, hp: hp });
   }
 
@@ -321,12 +327,14 @@
   }
 
   // 3층 금고에서 시작해 계단을 거슬러 1층 바깥까지 퍼진다.
-  // 1층: 바닥 1, 멀쩡한 벽·문·창문 칸은 남은 HP 에 비례한 비용 → 좀비는 약한 곳으로 몰려 들어와 계단(U)으로 간다.
-  function refreshFlow() {
+  // 위층(2·3층)은 벽이 부서지지 않고 실내 터렛도 길을 막지 않으므로 불러올 때 한 번만 계산한다(refreshUpper).
+  // 1층은 벽·문·창문 HP 와 바깥 터렛에 따라 바뀌므로 바뀔 때만 다시 계산한다(refreshGround).
+  function refreshUpper() {
     var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     var hx = heart[0];
     var hy = heart[1];
     var top = heartFl;
+    if (top <= 0) { seedCost1F = 0; refreshCount.upper++; return; }
     var seeds = [];
     for (var d0 = 0; d0 < 4; d0++) {
       var sx = hx + dirs[d0][0];
@@ -335,15 +343,62 @@
       if (c0 >= 0) seeds.push([idx(sx, sy), c0]);
     }
     flowFloor(top, seeds);
-    for (var fl = top - 1; fl >= 0; fl--) {
+    for (var fl = top - 1; fl >= 1; fl--) {
       var st = stairUp(fl);
-      var F = flows[fl];
-      if (!st) { F.fill(FLOW_INF); continue; }
-      var above = flows[fl + 1][idx(st.land[0], st.land[1])];
-      if (above >= FLOW_INF) above = 20000;
-      flowFloor(fl, [[idx(st.x, st.y), Math.min(29000, above + 2)]]);
+      if (!st) { flows[fl].fill(FLOW_INF); continue; }
+      flowFloor(fl, [[idx(st.x, st.y), upSeed(fl)]]);
     }
-    flowDirty = false;
+    for (var f2 = top + 1; f2 < NFL; f2++) flows[f2].fill(FLOW_INF);
+    seedCost1F = upSeed(0);
+    refreshCount.upper++;
+  }
+  // fl 층 오름 계단 칸의 비용 = 위층 도착 칸의 비용 + 2
+  function upSeed(fl) {
+    var st = stairUp(fl);
+    if (!st) return FLOW_INF;
+    var above = flows[fl + 1][idx(st.land[0], st.land[1])];
+    if (above >= FLOW_INF) above = 20000;
+    return Math.min(29000, above + 2);
+  }
+  function refreshGround() {
+    var segs = DD.State.segments || [];
+    for (var i = 0; i < segs.length; i++) segBand[segs[i].id] = band(segs[i]);
+    if (heartFl === 0) {
+      var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]], seeds = [];
+      for (var d0 = 0; d0 < 4; d0++) {
+        var sx = heart[0] + dirs[d0][0], sy = heart[1] + dirs[d0][1], c0 = cellCost(sx, sy, 0);
+        if (c0 >= 0) seeds.push([idx(sx, sy), c0]);
+      }
+      flowFloor(0, seeds);
+    } else {
+      // TODO(계단이 여러 개인 단계가 생기면): 계단마다 줄 선 좀비 수 × 2 를 시작 비용에 더해 다른 계단으로 나뉘게
+      var st = stairUp(0);
+      if (!st) flows[0].fill(FLOW_INF);
+      else flowFloor(0, [[idx(st.x, st.y), seedCost1F]]);
+    }
+    groundDirty = false;
+    groundUrgent = false;
+    groundSince = 0;
+    refreshCount.ground++;
+  }
+  function band(seg) {
+    if (!seg || seg.broken) return -1;
+    return Math.ceil(((seg.hp || 0) + (seg.barricade || 0)) / 40);
+  }
+  // 구간 HP·바리케이드가 바뀐 뒤 부른다: 길찾기 비용 단계(40 HP 마다)가 바뀌었을 때만 1층을 다시 계산하도록 표시
+  function noteSegHp(id) {
+    var b = band(findSegment(id));
+    if (segBand[id] !== b) groundDirty = true;
+  }
+  // 매 시뮬레이션 스텝(밤, Zombies.update 에서): 바뀐 게 있으면 1층 흐름장을 다시 계산
+  function tick(dt) {
+    if (!loaded) return;
+    groundSince += dt;
+    if (groundDirty && (groundUrgent || groundSince >= GROUND_MIN_GAP)) refreshGround();
+  }
+  function refreshFlow() {
+    refreshUpper();
+    refreshGround();
   }
 
   // 다음 칸. 멀쩡한 구간 칸이면 seg 에 id 를 담아 준다(그 칸을 공격해야 함).
@@ -444,14 +499,21 @@
   }
 
   // viewFl 층에서 좀비 z 가 보이는가(쏘거나 겨눌 수 있는가):
-  // 같은 층이거나, 위층에서 창 밖 땅(집 바깥)의 좀비를 내려다볼 때
+  // - 같은 층이면 보인다(계단을 오르는 좀비는 앞 절반은 아래층, 뒤 절반은 위층에 있다: z.fl 이 중간에 바뀜).
+  // - 집 안(얇은 벽 사각형 안)의 좀비는 다른 층에서 안 보인다(바닥·천장이 가림).
+  // - 집 밖 좀비(마당·2층 발코니)는 다른 층에서도 보인다. 단 위층에서 볼 때 2층 발코니 바로 밑 마당은 발코니 바닥이 가린다.
   function zVisible(viewFl, z) {
-    var zf = (z && z.fl) | 0;
+    if (!z) return false;
+    var zf = z.fl | 0;
     viewFl = viewFl | 0;
     if (zf === viewFl) return true;
-    // 위층에서: 집 밖 땅 좀비. 단 2층 발코니 바로 밑은 발코니 바닥에 가려짐
-    if (viewFl > 0 && zf === 0) var zc = cell(Math.floor(z.x), Math.floor(z.y), 1); return !inThinRect(z.x, z.y) && zc !== 'B' && zc !== 'G';
-    return false;
+    if (z.climb) return false;
+    if (inThinRect(z.x, z.y)) return false;
+    if (zf === 0 && viewFl > 0) {
+      var zc = cell(Math.floor(z.x), Math.floor(z.y), 1);
+      return zc !== 'B' && zc !== 'G';
+    }
+    return true;
   }
 
   // 스폰 지점의 방향 이름(북/남/동/서)
@@ -629,7 +691,7 @@
     playerStart = stage.playerStart || [16, 16, 0];
     stageIndex = si;
     loaded = true;
-    flowDirty = true;
+    segBand = {};
     refreshFlow();
 
     DD.State.turrets = syncTurrets(prevTurrets);
@@ -715,7 +777,6 @@
     var after = JSON.stringify(next.map(function (t) { return [t.mountId, t.x, t.y, t.fl || 0]; }));
     if (before === after) return;
     DD.State.turrets = next;
-    flowDirty = true;
     refreshFlow();
   }
 
@@ -731,32 +792,18 @@
     return Math.round(data.wallHp * mul);
   }
 
-  function update(dt) {
-    if (!loaded) return;
-    flowTimer += dt;
-    if (flowDirty || flowTimer >= FLOW_TICK) {
-      flowTimer = 0;
-      refreshFlow();
-    }
-  }
-
   function init() {
-    DD.Bus.on('segment:broken', function () {
-      flowDirty = true;
-      refreshFlow();
-    });
-    DD.Bus.on('segment:repaired', function () {
-      flowDirty = true;
-      refreshFlow();
-    });
-    DD.Bus.on('turret:placed', function () {
-      flowDirty = true;
-      refreshFlow();
-    });
-    DD.Bus.on('turret:removed', function () {
-      flowDirty = true;
-      refreshFlow();
-    });
+    // 길 모양이 바뀌는 일: 밤에는 다음 스텝에 1층만 다시 계산(tick), 낮·상점에서는 바로(밤 스텝이 돌지 않으므로)
+    function groundChanged() {
+      groundDirty = true; groundUrgent = true;
+      if (DD.State.state !== 'night') refreshGround();
+    }
+    DD.Bus.on('segment:broken', groundChanged);
+    DD.Bus.on('segment:repaired', groundChanged);   // 금고 수리·아침 보수도 이 이벤트
+    DD.Bus.on('turret:placed', groundChanged);
+    DD.Bus.on('turret:removed', groundChanged);
+    // 밤 시작: 1~2일차 앞벽 가중치(segCost)·낮 동안의 바리케이드·보강이 반영되게
+    DD.Bus.on('night:start', function () { groundDirty = true; groundUrgent = true; });
     DD.Bus.on('expansion:done', function (payload) {
       var stage = payload ? payload.stage : DD.State.expansion;
       load(stage);
@@ -782,11 +829,15 @@
   Map.repairSegment = repairSegment;
   Map.flowAt = flowAt;
   Map.refreshFlow = refreshFlow;
+  Map.refreshGround = refreshGround;
+  Map.noteSegHp = noteSegHp;
+  Map.tick = tick;
+  Map._refreshCount = refreshCount;
+  Map.isGroundDirty = function () { return groundDirty; };
   Map.castRay = castRay;
   Map.castColumn = castColumn;
   Map.nextStep = nextStep;
   Map.targetNear = targetNear;
-  Map.update = update;
   Map.getHeart = function () {
     return heart;
   };
@@ -811,7 +862,7 @@
   };
   Map.spawnSide = spawnSide;
   Map.isInside = isInside;
-  Map.markDirty = function () { flowDirty = true; };
+  Map.markDirty = function () { groundDirty = true; groundUrgent = true; };
   Map.getPlayerStart = function () {
     return playerStart;
   };

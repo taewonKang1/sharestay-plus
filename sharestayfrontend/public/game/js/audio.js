@@ -583,6 +583,32 @@
         lastPlay.alarm = undefined;
         alarm(3, 0);
     }
+    // 좀비가 계단에 발을 디딤(나무 계단 쿵쿵) — 다른 층이면 먹먹하게
+    function playStairStep(p) {
+        if (!canPlay('stair', 0.3)) return;
+        var st = S();
+        var other = p && typeof p.fl === 'number' && (p.fl | 0) !== (st.floor | 0) && (p.to | 0) !== (st.floor | 0);
+        var sp = p && typeof p.x === 'number' ? spatial(p.x, p.y) : { gain: 0.6, pan: 0, lp: 3000 };
+        var g = clamp(sp.gain * 1.4, 0.15, 0.7) * (other ? 0.6 : 1);
+        var lp = other ? 900 : Math.min(2400, sp.lp);
+        var t = ctx.currentTime;
+        for (var i = 0; i < 3; i++) {
+            var ti = t + i * 0.17;
+            tone({ t: ti, type: 'sine', freq: 95 - i * 6, freqEnd: 50, dur: 0.1, peak: 0.32 * g, pan: sp.pan, filter: { type: 'lowpass', freq: lp } });
+            noise({ t: ti, dur: 0.06, peak: 0.16 * g, type: 'bandpass', freq: Math.min(lp, 600), q: 1.4, pan: sp.pan });
+        }
+    }
+    // 좀비가 위층에 올라옴 / 집 안으로 들어옴: 짧은 경고음(금고 층이면 더 높고 두 번)
+    function playFloorAlert(p, enter) {
+        var hf = DD.Map && DD.Map.getHeartFloor ? DD.Map.getHeartFloor() : 2;
+        var top = !enter && p && (p.fl | 0) >= hf;
+        if (!canPlay(top ? 'fl_top' : 'fl_warn', top ? 1.2 : 2.5)) return;
+        var t = ctx.currentTime;
+        var n = top ? 2 : 1;
+        for (var i = 0; i < n; i++) {
+            tone({ t: t + i * 0.22, type: 'triangle', freq: top ? 740 : 520, freqEnd: top ? 980 : 620, dur: 0.12, peak: 0.1, filter: { type: 'lowpass', freq: 3000 } });
+        }
+    }
     function playHeartHit() {
         if (!canPlay('heart', 0.4)) return;
         var t = ctx.currentTime;
@@ -871,6 +897,9 @@
         bus.on('segment:hit', safe(playWallHit));
         bus.on('segment:broken', safe(playSegmentBroken));
         bus.on('heart:hit', safe(playHeartHit));
+        bus.on('zombie:climbstart', safe(playStairStep));
+        bus.on('zombie:climb', safe(function (p) { playFloorAlert(p, false); }));
+        bus.on('zombie:enter', safe(function (p) { playFloorAlert(p, true); }));
         bus.on('game:over', safe(function () { playGameOver(); syncMusicMode(true); }));
         bus.on('game:ending', safe(function () { playEnding(); syncMusicMode(true); }));
         bus.on('coins:changed', safe(function (p) { if (!p || p.amount > 0) playCoin(); }));

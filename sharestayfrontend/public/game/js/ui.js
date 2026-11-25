@@ -552,6 +552,16 @@
         x.beginPath(); x.arc(z.x * sc, z.y * sc, boss ? 4 : 2.4, 0, Math.PI * 2); x.stroke();
       }
     }
+    // 좀비가 들어온·올라온 곳: 주황 고리(2초). 다른 층이면 점선
+    var tn = now();
+    for (var fa = 0; fa < floorAlerts.length; fa++) {
+      var al = floorAlerts[fa], age = tn - al.t;
+      if (age > 2000 || State.state !== 'night') continue;
+      x.strokeStyle = 'rgba(255,150,40,' + (1 - age / 2000).toFixed(2) + ')'; x.lineWidth = 2;
+      if (x.setLineDash) x.setLineDash(al.fl === vf ? [] : [3, 2]);
+      x.beginPath(); x.arc(al.x * sc, al.y * sc, 4 + (age / 2000) * 7, 0, Math.PI * 2); x.stroke();
+      if (x.setLineDash) x.setLineDash([]);
+    }
     if (State.state === 'night' && now() - heartHitAt < 1600) {
       var hpp = heartPos();
       x.strokeStyle = '#ff2a2a'; x.lineWidth = 2.5;
@@ -688,6 +698,37 @@
       if (!sd) continue;
       threats['w' + p.sides[i]] = { x: sd[0] + 0.5, y: sd[1] + 0.5, label: (p.boss ? '👹 ' : '⚠ ') + (SIDE_KO[p.sides[i]] || '') + ' 무리', t: now() + hold - 2200, prio: 3 };
     }
+  }
+  // 좀비 침입 알림: 집 안(1층)에 들어옴 / 2층으로 올라옴 / 3층(금고 층)으로 올라옴 → 알림 + 미니맵 고리 + (같은 층이면) 화살표
+  var floorAlerts = [];            // {x,y,fl,t} 미니맵 고리(실제 시간 2초)
+  var floorToastAt = {};           // 종류별 마지막 알림 시각(너무 자주 뜨지 않게)
+  var FLOOR_TOAST_GAP = { enter: 7000, f1: 5000, f2: 3500 };
+  function zombiesOnFloor(fl) {
+    var zs = State.zombies || [], n = 0;
+    for (var i = 0; i < zs.length; i++) if (zs[i].state !== 'dying' && (zs[i].fl | 0) === fl) n++;
+    return n;
+  }
+  function onZombieFloor(kind, p) {
+    if (!p || State.state !== 'night') return;
+    var MP = DD.Map;
+    var hfl = MP && MP.getHeartFloor ? MP.getHeartFloor() : 2;
+    var fl = kind === 'enter' ? 0 : (p.fl | 0);
+    var ax = p.x, ay = p.y;
+    floorAlerts.push({ x: ax, y: ay, fl: fl, t: now() });
+    if (floorAlerts.length > 8) floorAlerts.shift();
+    var key = kind === 'enter' ? 'enter' : (fl >= hfl ? 'f2' : 'f1');
+    var pfl = State.floor | 0;
+    var label = kind === 'enter' ? '집 안 침입' : (fl + 1) + '층 침입';
+    if (pfl === fl) threats['c' + fl] = { x: ax, y: ay, label: (fl >= hfl ? '🚨 ' : '⚠ ') + label, t: now(), prio: fl >= hfl ? 3 : 2 };
+    var t = now();
+    if (t - (floorToastAt[key] || -1e9) < FLOOR_TOAST_GAP[key]) return;
+    floorToastAt[key] = t;
+    var who = p.boss ? '보스가' : '좀비가';
+    var text;
+    if (kind === 'enter') text = '⚠️ ' + who + ' 1층 집 안으로 들어왔어요 — 계단을 지키세요!';
+    else if (fl >= hfl) text = '🚨 ' + who + ' ' + (fl + 1) + '층 금고 층까지 올라왔어요! (' + zombiesOnFloor(fl) + '마리)';
+    else text = '⚠️ ' + who + ' ' + (fl + 1) + '층으로 올라왔어요 (' + zombiesOnFloor(fl) + '마리)';
+    showToast(text, fl >= hfl && kind !== 'enter' ? 2800 : 2200, fl >= hfl && kind !== 'enter' ? 'bad' : null);
   }
   var heartWarnAt = 0, heartHitAt = 0, vaultTimer = null;
   function heartAttacker(hp) {
@@ -1677,6 +1718,9 @@
     });
     Bus.on('segment:hit', onSegHit);
     Bus.on('heart:hit', onHeartHit);
+    Bus.on('zombie:enter', function (p) { onZombieFloor('enter', p); });
+    Bus.on('zombie:climb', function (p) { onZombieFloor('climb', p); });
+    Bus.on('night:start', function () { floorAlerts.length = 0; });
     Bus.on('wave:incoming', onWaveIncoming);
     Bus.on('weapon:empty', function () {
       if (State.weapon !== 'g_pistol') showToast('탄이 떨어졌어요! 1번(권총)으로 바꾸거나 낮에 탄약을 사요', 2500, 'bad');

@@ -1,6 +1,11 @@
 /* 좀비: 스폰(등장 연출·무적), 길찾기(가중치 흐름장), 플레이어 추적, 특수 좀비·보스 능력.
  * 렌더러용 필드: z.spawnT(0→1 등장), z.alpha(0~1 투명도), z.windupT(>0 이면 보스/돌진 준비 중),
- *               z.dir(바라보는 각도), z.state('spawn'|'walk'|'attack'|'windup'|'dying').
+ *               z.dir(바라보는 각도), z.state('spawn'|'walk'|'attack'|'windup'|'queue'|'climb'|'dying'),
+ *               z.climbZ(계단 오르는 중 높이 보정, 층 단위), z.climb(계단 이동 중이면 {t:0→1, from, to, ...}).
+ * 층 이동: 1층 좀비는 뚫린 곳으로 들어와 오름 계단(U)으로, 2층 좀비는 다음 계단으로, 3층 좀비는 금고로 간다(흐름장).
+ *   계단은 순간 이동이 아니라 시간이 걸리는 '오르기'(앞 절반은 아래층 계단 칸으로 들어가고, 뒤 절반은 위층 계단에서 나온다).
+ *   계단 하나에는 CLIMB_GAP 초에 한 마리씩만 들어간다(나머지는 계단 앞에서 줄 섬). 위층(2·3층)에는 UPPER_CAP 마리까지만.
+ *   좀비는 아래층으로 내려가지 않는다.
  * 적 투사체: DD.State.enemyShots = [{x,y,vx,vy,life,dmg,kind:'spit'}]
  */
 (function () {
@@ -19,15 +24,32 @@
   var SEG_REACH = 1.08;       // 벽 칸 중심까지 이 거리면 벽을 친다
   var SEP_R = 0.5;            // 서로 밀어내는 반경
   var BODY_R = 0.22;          // 벽 충돌 반경
+  // 계단 오르기
+  var CLIMB_GAP = 0.45;       // 같은 계단에 다음 좀비가 들어가기까지(초)
+  var CLIMB_GAP_BIG = 0.8;    // 큰 좀비(탱커)
+  var CLIMB_GAP_BOSS = 1.2;   // 보스
+  var CLIMB_BASE = 0.85;      // 오르는 시간 = CLIMB_BASE / 속도 (0.6~1.6초, 보스 ×1.3)
+  var CLIMB_LIFT = 0.3;       // 그림 높이 보정(층 단위): 들어갈 때 0→+0.3, 나올 때 -0.3→0
+  var STAIR_ENTER_R = 0.9;    // 계단 칸 중심까지 이 거리 안이면 오르기 시작(또는 줄 서기)
+  var UPPER_CAP = 10;         // 위층(2·3층)에 동시에 있을 수 있는 좀비 수. 넘으면 1층 계단 앞에서 기다림
+  // 목표 고르기(추적 ↔ 집)
+  var CHASE_COMMIT = 0.6;     // 집으로 가던 좀비가 플레이어 추적으로 바꾸기 전 최소 시간(경계에서 왔다 갔다 방지)
+  var CHASE_MEMORY = 1.5;     // 추적 중 플레이어가 안 보여도 이 시간 동안은 마지막 방향으로 계속 쫓음
+  var CHASE_LEAVE = 2;        // 추적을 그만두는 거리 = aggro + CHASE_LEAVE
+  var VAULT_RUSH_FLOW = 6;    // 위층에서 금고까지 이 걸음 안이면 3칸보다 먼 플레이어는 무시하고 금고로
+  var VAULT_RUSH_PD = 3;
+  var REMOTE_VAULT_R = 3.2;   // 리모컨 리: 금고 층에서 이 거리 안이면 금고에 침을 뱉음
 
   var Z = {
     _nextId: 1,
     _lastKillTime: -999,
     _time: 0,
-    _flowTimer: 0,
     _turretSlowUntil: 0,
     _turretSlowMul: 1.0,
-    _nanErrorLogged: false
+    _nanErrorLogged: false,
+    _stairBusy: [],           // 계단 번호(Map.getStairs 순서) → 다음 좀비가 들어갈 수 있는 시각(Z._time)
+    _upper: 0,                // 이번 스텝 위층(오르는 중 포함) 좀비 수
+    _blk: []                  // 이번 스텝 줄 서기 기준 좀비(queue/climb/attack)
   };
 
   function S() { return DD.State; }
@@ -158,12 +180,26 @@
     return moved;
   }
 
-  function moveToward(z, tx, ty, speed, dt, useLane) {
+  // 바로 앞(0.6칸 안, 진행 방향 ±45°)에 줄 선·오르는·벽 치는 좀비가 있으면 앞으로는 천천히(옆걸음은 그대로)
+  function brakeFactor(z, ux, uy) {
+    var blk = Z._blk, fl = z.fl | 0;
+    for (var i = 0; i < blk.length; i++) {
+      var b = blk[i];
+      if (b === z || (b.fl | 0) !== fl) { continue; }
+      var bx = b.x - z.x, by = b.y - z.y, d2 = bx * bx + by * by;
+      if (d2 > 0.36 || d2 < 1e-6) { continue; }
+      if ((bx * ux + by * uy) > 0.7 * Math.sqrt(d2)) { return 0.3; }
+    }
+    return 1;
+  }
+
+  function moveToward(z, tx, ty, speed, dt, useLane, brake) {
     var dx = tx - z.x, dy = ty - z.y;
     var d = Math.sqrt(dx * dx + dy * dy);
     if (d < 0.001) { return; }
     var ux = dx / d, uy = dy / d;
     var step = Math.min(speed * dt, d);
+    if (brake && Z._blk.length) { step *= brakeFactor(z, ux, uy); }
     var mx = ux * step, my = uy * step;
     if (useLane) {
       // 줄 서기 방지: 좀비마다 고유한 옆걸음(lane) + 러너는 지그재그
@@ -222,8 +258,14 @@
       blinkT: 0,
       stuckT: 0, lastX: x, lastY: y,
       dir: Math.atan2((DD.Map && DD.Map.getHeart ? DD.Map.getHeart()[1] : 16) - y, (DD.Map && DD.Map.getHeart ? DD.Map.getHeart()[0] : 16) - x),
-      mode: 'house'
+      mode: 'house',
+      modeT: 0, lostT: 99,
+      siege: !!d.siege,
+      climb: null, climbZ: 0, _cl: null,
+      _inH: false
     };
+    // 처음부터 집 안·위층에서 생긴 좀비(보스가 부른 부하 등)는 '침입' 알림을 내지 않는다
+    if (z.fl || (DD.Map && DD.Map.isInside && DD.Map.isInside(x, y, 0))) { z._inH = true; }
     if (opts && opts.instant) { z.spawnT = 1; z.state = 'walk'; }
     S().zombies.push(z);
     var pf = curFl; curFl = z.fl;
@@ -272,6 +314,7 @@
   function killZombie(z, by) {
     z.state = 'dying';
     z.dyingT = 0.5;
+    z.climb = null;
     z.hp = 0;
     z.windupT = 0;
     var pf = curFl; curFl = z.fl | 0;
@@ -348,7 +391,7 @@
         return true;
       }
     }
-    if (d.dash && z.abilityCd <= 0 && z.dashT <= 0) {
+    if (d.dash && z.abilityCd <= 0 && z.dashT <= 0 && sameFloor(z.fl)) {
       z.windupT = d.dash.windup; z._pending = 'dash'; z.state = 'windup';
       if (DD.Bus) { DD.Bus.emit('boss:windup', { id: z.id, type: z.type, kind: 'dash', t: d.dash.windup }); }
       return true;
@@ -409,6 +452,12 @@
         gone = true;
       }
       if (!gone && DD.Map && DD.Map.isSolid && DD.Map.isSolid(Math.floor(p.x), Math.floor(p.y), 'ray', p.fl | 0)) {
+        // 금고 층에서 금고(H)에 맞은 침은 금고를 상하게 한다
+        if ((p.fl | 0) > 0 && DD.Map.cell && DD.Map.cell(Math.floor(p.x), Math.floor(p.y), p.fl | 0) === 'H' &&
+            DD.Map.getHeartFloor && (p.fl | 0) === DD.Map.getHeartFloor()) {
+          if (DD.House) { DD.House.damageHeart(p.dmg); }
+          if (DD.Bus) { DD.Bus.emit('house:hit', { segId: 'heart', x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5, damage: p.dmg, type: 'z_remote' }); }
+        }
         var sid = (!p.fl && DD.Map.segmentAt) ? DD.Map.segmentAt(p.x, p.y) : null;
         if (sid) { hitSegment(sid, p.dmg, Math.floor(p.x) + 0.5, Math.floor(p.y) + 0.5); }
         fx('slime', p.x - p.vx * 0.03, p.y - p.vy * 0.03, { z: 0.4, life: 0.4, color: '#7CFC00' });
@@ -420,13 +469,24 @@
   }
 
   // ---------------------------------------------------------------- 한 마리 갱신
+  function setMode(z, m) {
+    if (z.mode !== m) { z.mode = m; z.modeT = 0; }
+  }
+
   function updateZombie(z, dt) {
     var d = zdef(z.type) || {};
     if (z.hitFlash > 0) { z.hitFlash -= dt; }
     if (z.slowT > 0) { z.slowT -= dt; if (z.slowT <= 0) { z.slowMul = 1.0; } }
     if (z.freezeT > 0) { z.freezeT -= dt; }
     if (z.attackCd > 0) { z.attackCd -= dt; }
-    if (z.freezeT > 0) { z.frame = 0; return; }
+    if (z.freezeT > 0) {
+      z.frame = 0;
+      // 계단 입구에서 얼면 계단을 막고 있다(뒤 좀비도 못 들어감)
+      if (z.climb && z.climb.t < 0.5) { Z._stairBusy[z.climb.si] = Math.max(Z._stairBusy[z.climb.si] || 0, Z._time + 0.1); }
+      return;
+    }
+    if (z.climb) { updateClimb(z, dt); return; }
+    z.modeT += dt;
 
     if (updateAbilities(z, dt, d)) { return; }
 
@@ -441,11 +501,18 @@
     var inside = map && map.isInside ? map.isInside(z.x, z.y, fl) : false;
     var pInside = map && map.isInside ? map.isInside(px, py, S().floor | 0) : false;
     var pd = same ? dist(z.x, z.y, px, py) : 999;
+    var heartFl = map && map.getHeartFloor ? map.getHeartFloor() : 0;
+
+    // 집 안으로 처음 들어온 순간(1층): 알림
+    if (!fl && inside && !z._inH) {
+      z._inH = true;
+      if (DD.Bus) { DD.Bus.emit('zombie:enter', { id: z.id, x: z.x, y: z.y, type: z.type, boss: z.boss }); }
+    }
 
     // 1) 금고 옆이면 금고 공격 (금고는 3층 — 그 층까지 올라온 좀비만)
     var near = map && map.targetNear ? map.targetNear(z.x, z.y, fl) : null;
     if (near && near.kind === 'heart') {
-      z.state = 'attack'; z.mode = 'heart';
+      z.state = 'attack'; setMode(z, 'heart');
       z.dir = Math.atan2(near.y + 0.5 - z.y, near.x + 0.5 - z.x);
       if (pd < MELEE_PLAYER && isPlayerAlive()) { attackPlayer(z); return; }
       if (z.attackCd <= 0) {
@@ -457,13 +524,31 @@
       return;
     }
 
-    // 2) 플레이어 추적(가까이 있고 보이면). 집 안/밖이 다르면 추적하지 않는다.
+    // 2) 플레이어 추적. 집 안/밖이 다르면 추적하지 않는다.
+    //  - 공성형(탱커·거인·하이브리드)은 붙어 있을 때만 때리고 계속 집·금고로 간다.
+    //  - 그 밖은: 보이고 aggro 안이면 쫓기 시작(집으로 간 지 CHASE_COMMIT 초가 지난 뒤), 쫓는 중엔 aggro+2 까지,
+    //    안 보여도 CHASE_MEMORY 초는 쫓는다. 위층에서 금고가 코앞이면(VAULT_RUSH_FLOW) 3칸보다 먼 플레이어는 무시(러너 제외).
     var chase = false;
-    if (same && isPlayerAlive() && pd < z.aggro && inside === pInside && hasLineOfSight(z.x, z.y, px, py, fl)) { chase = true; }
+    if (same && isPlayerAlive() && inside === pInside) {
+      if (z.siege) {
+        chase = pd < MELEE_PLAYER;
+      } else {
+        var chasing = z.mode === 'player';
+        var reach = z.aggro + (chasing ? CHASE_LEAVE : 0);
+        var vis = pd < reach && hasLineOfSight(z.x, z.y, px, py, fl);
+        if (vis) { z.lostT = 0; } else { z.lostT += dt; }
+        if (chasing) { chase = pd < reach && (vis || z.lostT < CHASE_MEMORY); }
+        else { chase = vis && pd < z.aggro && (z.modeT >= CHASE_COMMIT || pd < 2); }
+        if (chase && fl > 0 && z.type !== 'z_runner' && pd > VAULT_RUSH_PD && map && map.flowAt &&
+            map.flowAt(z.x, z.y, fl) < VAULT_RUSH_FLOW) { chase = false; }
+      }
+    } else {
+      z.lostT += dt;
+    }
     if (chase) {
-      z.mode = 'player';
+      setMode(z, 'player');
       if (pd < MELEE_PLAYER) { attackPlayer(z); return; }
-      if (d.ranged && pd < d.ranged.range && pd > 2) {
+      if (d.ranged && pd < d.ranged.range && pd > 2 && z.lostT === 0) {
         // 원거리: 멈춰 서서 침을 뱉는다
         z.state = 'attack';
         z.dir = Math.atan2(py - z.y, px - z.x);
@@ -472,21 +557,43 @@
         return;
       }
       z.state = 'walk';
-      moveToward(z, px, py, speed, dt, pd > 2);
+      moveToward(z, px, py, speed, dt, pd > 2, false);
       animate(z, dt, speed);
       return;
     }
 
-    // 3) 집으로: 흐름장을 따라가다 막힌 구간을 부순다
-    z.mode = 'house';
-    // 계단 칸에 들어왔으면 위층으로
-    var stIn = map && map.stairAt ? map.stairAt(z.x, z.y, fl) : null;
-    if (stIn && stIn.to > fl) { climb(z, stIn); return; }
+    // 3) 집으로: 흐름장을 따라가다 막힌 구간을 부수고, 계단을 오르고, 금고로
+    setMode(z, 'house');
+    // 리모컨 리: 금고 층에서 금고가 가까우면 멈춰 서서 금고에 침을 뱉는다
+    if (d.ranged && fl === heartFl && fl > 0 && map && map.getHeart) {
+      var hh = map.getHeart(), hcx = hh[0] + 0.5, hcy = hh[1] + 0.5, hdist = dist(z.x, z.y, hcx, hcy);
+      if (hdist < REMOTE_VAULT_R && hdist > 1.2 && vaultInSight(z, hcx, hcy, hdist, fl)) {
+        z.state = 'attack';
+        z.dir = Math.atan2(hcy - z.y, hcx - z.x);
+        z.rangedCd -= dt;
+        if (z.rangedCd <= 0) { z.rangedCd = d.ranged.cd; spit(z, hcx, hcy, d); }
+        return;
+      }
+    }
     var ns = map && map.nextStep ? map.nextStep(z.x, z.y, z.bias, fl) : null;
+    // 계단: 계단 칸 안이거나, 다음 칸이 오름 계단이고 거의 다 왔으면 오르기(계단이 차 있으면 줄 서기)
+    var stIn = map && map.stairAt ? map.stairAt(z.x, z.y, fl) : null;
+    var stW = (stIn && stIn.to > fl) ? stIn : null;
+    if (!stW && ns && ns.stair && ns.stair.to > fl && dist(z.x, z.y, ns.x, ns.y) < STAIR_ENTER_R) { stW = ns.stair; }
+    if (stW) {
+      if (startClimb(z, stW)) { return; }
+      z.state = 'queue';
+      z.frame = 0;
+      z.dir = Math.atan2(stW.y + 0.5 - z.y, stW.x + 0.5 - z.x);
+      return;
+    }
     if (!ns) {
-      // 흐름장이 없는 칸(드물게): 금고 쪽으로 직진
-      var h = map && map.getHeart ? map.getHeart() : [16, 16];
-      moveToward(z, h[0] + 0.5, h[1] + 0.5, speed, dt, true);
+      // 흐름장이 없는 칸(드물게): 이 층의 오름 계단으로, 금고 층이면 금고로
+      var up = upStairOn(fl, z.x, z.y);
+      var tgt = up ? [up.x, up.y] : (fl === heartFl && map && map.getHeart ? map.getHeart() : null);
+      if (!tgt) { tgt = map && map.getHeart ? map.getHeart() : [16, 16]; }
+      z.state = 'walk';
+      moveToward(z, tgt[0] + 0.5, tgt[1] + 0.5, speed, dt, true, true);
       animate(z, dt, speed);
       return;
     }
@@ -509,12 +616,12 @@
       }
       // 벽 앞까지 다가간다(벽 칸 안으로는 못 들어감)
       z.state = 'walk';
-      moveToward(z, ns.x, ns.y, speed, dt, true);
+      moveToward(z, ns.x, ns.y, speed, dt, true, true);
       animate(z, dt, speed);
       return;
     }
     z.state = 'walk';
-    moveToward(z, ns.x, ns.y, speed, dt, true);
+    moveToward(z, ns.x, ns.y, speed, dt, true, true);
     animate(z, dt, speed);
 
     // 끼임 방지
@@ -529,14 +636,93 @@
     }
   }
 
-  // 계단으로 다음 층 도착 칸에 올라선다
-  function climb(z, st) {
-    z.fl = st.to;
-    z.x = st.land[0] + 0.5 + rand(-0.2, 0.2);
-    z.y = st.land[1] + 0.5 + rand(-0.2, 0.2);
-    z.lastX = z.x; z.lastY = z.y; z.stuckT = 0;
-    z.dir = Math.atan2(st.land[1] - st.y, st.land[0] - st.x);
-    if (DD.Bus) { DD.Bus.emit('zombie:climb', { id: z.id, fl: z.fl, x: z.x, y: z.y, type: z.type }); }
+  // 금고(H)까지 막힘 없이 보이는가(ray 가 H 칸에 닿거나 그 앞까지 비어 있음)
+  function vaultInSight(z, hx, hy, hd, fl) {
+    var m = DD.Map;
+    if (!m || !m.castRay) { return true; }
+    var ray = m.castRay(z.x, z.y, Math.atan2(hy - z.y, hx - z.x), hd, fl);
+    return !ray || ray.ch === 'H' || ray.dist >= hd - 0.75;
+  }
+
+  // fl 층에서 위로 가는 계단 중 가장 가까운 것
+  function upStairOn(fl, x, y) {
+    var sts = DD.Map && DD.Map.getStairs ? DD.Map.getStairs() : [];
+    var best = null, bd = 1e9;
+    for (var i = 0; i < sts.length; i++) {
+      var st = sts[i];
+      if (st.fl !== fl || !(st.to > fl)) { continue; }
+      var dd = dist(x, y, st.x + 0.5, st.y + 0.5);
+      if (dd < bd) { bd = dd; best = st; }
+    }
+    return best;
+  }
+
+  function stairIndex(st) {
+    var sts = DD.Map && DD.Map.getStairs ? DD.Map.getStairs() : [];
+    for (var i = 0; i < sts.length; i++) { if (sts[i] === st) { return i; } }
+    return 0;
+  }
+
+  // 계단 오르기 시작. 계단이 차 있거나(앞 좀비가 들어간 지 얼마 안 됨) 위층이 꽉 찼으면 false(줄 서기)
+  function startClimb(z, st) {
+    var si = stairIndex(st);
+    if ((Z._stairBusy[si] || 0) > Z._time) { return false; }
+    var from = z.fl | 0;
+    if (from === 0 && Z._upper >= UPPER_CAP) { return false; }
+    var gap = z.boss ? CLIMB_GAP_BOSS : (z.size > 1.1 ? CLIMB_GAP_BIG : CLIMB_GAP);
+    Z._stairBusy[si] = Z._time + gap;
+    if (from === 0) { Z._upper++; }
+    var c = z._cl || (z._cl = {});
+    c.si = si; c.from = from; c.to = st.to; c.t = 0; c.half = false;
+    c.dur = clamp(CLIMB_BASE / Math.max(0.2, z.speed), 0.6, 1.6) * (z.boss ? 1.3 : 1);
+    c.x0 = z.x; c.y0 = z.y;
+    c.sx = st.x + 0.5; c.sy = st.y + 0.5;
+    // 도착 칸 안에서 좀비마다 옆으로 조금씩 다른 자리(lane)에 내려서 겹치지 않게
+    var ldx = st.land[0] - st.x, ldy = st.land[1] - st.y, ll = Math.sqrt(ldx * ldx + ldy * ldy) || 1;
+    c.lx = st.land[0] + 0.5 - (ldy / ll) * z.lane; c.ly = st.land[1] + 0.5 + (ldx / ll) * z.lane;
+    if (solid(c.lx, c.ly, st.to)) { c.lx = st.land[0] + 0.5; c.ly = st.land[1] + 0.5; }
+    z.climb = c;
+    z.climbZ = 0;
+    z.state = 'climb';
+    z.dir = Math.atan2(c.sy - z.y, c.sx - z.x);
+    if (DD.Bus) { DD.Bus.emit('zombie:climbstart', { id: z.id, fl: from, to: st.to, x: c.sx, y: c.sy, type: z.type, stair: si, boss: z.boss }); }
+    return true;
+  }
+
+  // 계단을 오르는 중(레일 위 이동: 밀리지 않고 벽 판정도 없음). 맞으면 다치고 얼면 멈춘다.
+  function updateClimb(z, dt) {
+    var c = z.climb;
+    var sp = z.slowMul || 1;
+    c.t += dt * sp / c.dur;
+    z.state = 'climb';
+    animate(z, dt, z.speed * sp);
+    if (c.t < 0.5) {
+      var u = c.t / 0.5;
+      z.x = c.x0 + (c.sx - c.x0) * u;
+      z.y = c.y0 + (c.sy - c.y0) * u;
+      z.climbZ = CLIMB_LIFT * u;
+      return;
+    }
+    if (!c.half) {
+      // 가운데: 위층으로 넘어감(이제 위층에서 보이고 맞음)
+      c.half = true;
+      z.fl = c.to;
+      z.dir = Math.atan2(c.ly - c.sy, c.lx - c.sx);
+    }
+    if (c.t >= 1) {
+      z.x = c.lx; z.y = c.ly;
+      z.climb = null;
+      z.climbZ = 0;
+      z.state = 'walk';
+      z.lastX = z.x; z.lastY = z.y; z.stuckT = 0;
+      z.modeT = 0; z.mode = 'house';
+      if (DD.Bus) { DD.Bus.emit('zombie:climb', { id: z.id, fl: z.fl, x: z.x, y: z.y, type: z.type, stair: c.si, boss: z.boss }); }
+      return;
+    }
+    var u2 = (c.t - 0.5) / 0.5;
+    z.x = c.sx + (c.lx - c.sx) * u2;
+    z.y = c.sy + (c.ly - c.sy) * u2;
+    z.climbZ = -CLIMB_LIFT * (1 - u2);
   }
 
   function attackPlayer(z) {
@@ -561,10 +747,10 @@
     var n = zs.length;
     for (var i = 0; i < n; i++) {
       var a = zs[i];
-      if (a.state === 'dying') { continue; }
+      if (a.state === 'dying' || a.climb) { continue; }
       for (var j = i + 1; j < n; j++) {
         var b = zs[j];
-        if (b.state === 'dying') { continue; }
+        if (b.state === 'dying' || b.climb) { continue; }
         if ((a.fl | 0) !== (b.fl | 0)) { continue; }
         var r = SEP_R * Math.max(1, (a.size + b.size) * 0.5);
         var dx = b.x - a.x, dy = b.y - a.y;
@@ -587,11 +773,8 @@
   function update(dt) {
     if (S().state !== 'night') { return; }
     Z._time += dt;
-    Z._flowTimer -= dt;
-    if (Z._flowTimer <= 0) {
-      Z._flowTimer = 0.4;
-      if (DD.Map && DD.Map.refreshFlow) { DD.Map.refreshFlow(); }
-    }
+    // 1층 흐름장: 벽 비용이 바뀌었을 때만 다시 계산(위층은 불러올 때 한 번)
+    if (DD.Map && DD.Map.tick) { DD.Map.tick(dt); }
     if (Z._turretSlowUntil > 0 && Z._time >= Z._turretSlowUntil) {
       Z._turretSlowUntil = 0;
       Z._turretSlowMul = 1.0;
@@ -600,6 +783,16 @@
 
     var zs = S().zombies;
     var removeAny = false;
+    // 이번 스텝: 위층 좀비 수(계단 제한), 줄 서기 기준 좀비
+    var up = 0, blk = Z._blk;
+    blk.length = 0;
+    for (var q = 0; q < zs.length; q++) {
+      var zq = zs[q];
+      if (zq.state === 'dying') { continue; }
+      if ((zq.fl | 0) > 0 || zq.climb) { up++; }
+      if (zq.state === 'queue' || zq.state === 'climb' || zq.state === 'attack') { blk.push(zq); }
+    }
+    Z._upper = up;
     for (var i = 0; i < zs.length; i++) {
       var z = zs[i];
       if (z.state === 'dying') {
@@ -634,7 +827,9 @@
     Z._nextId = 1;
     Z._lastKillTime = -999;
     Z._time = 0;
-    Z._flowTimer = 0;
+    Z._stairBusy = [];
+    Z._upper = 0;
+    Z._blk.length = 0;
     Z._turretSlowUntil = 0;
     Z._turretSlowMul = 1.0;
     Z._nanErrorLogged = false;
@@ -645,6 +840,8 @@
   }
 
   function clear() {
+    Z._stairBusy = [];
+    Z._blk.length = 0;
     S().zombies.length = 0;
     S().enemyShots.length = 0;
   }
@@ -717,6 +914,10 @@
     getSpawnPoint: getSpawnPoint,
     sidesByDistance: sidesByDistance,
     getTurretSlowMul: function () { return Z._turretSlowMul; },
+    upperCount: function () { return Z._upper; },
+    stairBusyUntil: function (i) { return Z._stairBusy[i] || 0; },
+    time: function () { return Z._time; },
+    UPPER_CAP: UPPER_CAP,
     getRemoteReloadBonus: function () { return 0; }
   };
 })();

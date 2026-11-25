@@ -2418,6 +2418,8 @@
             var qx = clamp(zx, FX0, FX1), qy = clamp(zy, FY0, FY1), qd = Math.hypot(zx - qx, zy - qy);
             if (qd > 0.36 && qd < 1.0) { var qk = (qd - 0.36) / qd; zx -= (zx - qx) * qk; zy -= (zy - qy) * qk; }
         }
+        // 계단을 오르는 중: 들어갈 때 살짝 올라가고 위층에선 계단에서 솟아 나옴(z.climbZ), 앞으로 조금 숙임
+        if (z.climb) { elev += z.climbZ || 0; if (!o.shear) o.shear = (o.flip ? -0.12 : 0.12); }
         var shown = drawWorldSprite(info, zx, zy, elev + (z.fl | 0), hgt, o);
         if (shown && z.state !== 'dying' && z.state !== 'spawn' && z.hp < z.maxHp && pj.ty < 14 && z.maxHp > 0) {
             hpBars.push({ x: shown.cx, y: shown.top - 5, w: Math.max(14, Math.min(60, shown.w * 0.55)), f: clamp(z.hp / z.maxHp, 0, 1), boss: !!z.boss });

@@ -5,6 +5,7 @@
   window.DD = window.DD || {};
 
   // dmgHeart: 금고(H) 공격력(경제의 heartDmgMul 이 추가로 곱해짐). speed: 칸/초, aggro: 플레이어를 쫓기 시작하는 거리(칸), atkRate: 공격 간격(초)
+  // siege: 공성형 — 플레이어를 쫓지 않고(붙으면 때림) 벽·계단·금고로만 간다
   var zombies = {
     z_slow: {
       name: '슬로우 짐', hp: 30, speed: 0.75, dmgHouse: 8, dmgHeart: 8, dmgPlayer: 8,
@@ -20,7 +21,7 @@
     },
     z_tank: {
       name: '탱커 톰', hp: 150, speed: 0.55, dmgHouse: 32, dmgHeart: 14, dmgPlayer: 22,
-      reward: 45, isBoss: false, size: 1.2, atkRate: 2.2, aggro: 5, slowResist: 0.5,
+      reward: 45, isBoss: false, size: 1.2, atkRate: 2.2, aggro: 5, slowResist: 0.5, siege: true,
       desc: '두꺼운 코트를 입은 거구. 느리지만 벽을 한 번에 크게 부숴요',
       icon: 'zombie_z_tank_0'
     },
@@ -47,7 +48,7 @@
     },
     z_boss_grant: {
       name: '거인 그랜트', hp: 1400, speed: 0.7, dmgHouse: 60, dmgHeart: 30, dmgPlayer: 25,
-      reward: 500, isBoss: true, size: 1.6, atkRate: 1.8, aggro: 4,
+      reward: 500, isBoss: true, size: 1.6, atkRate: 1.8, aggro: 4, siege: true,
       slam: { every: 5, windup: 0.9, r: 2.2, dmgHouse: 90, dmgPlayer: 25 },
       desc: '거대한 좀비. 땅을 내리쳐 주변 벽을 한꺼번에 부숴요',
       icon: 'boss_z_boss_grant_0'
@@ -61,7 +62,7 @@
     },
     z_boss_hybrid: {
       name: '하이브리드', hp: 2400, speed: 0.95, dmgHouse: 50, dmgHeart: 30, dmgPlayer: 30,
-      reward: 1000, isBoss: true, size: 1.6, atkRate: 1.6, aggro: 6,
+      reward: 1000, isBoss: true, size: 1.6, atkRate: 1.6, aggro: 6, siege: true,
       slam: { every: 6, windup: 0.9, r: 2.4, dmgHouse: 80, dmgPlayer: 25 },
       summon: { every: 18, type: 'z_runner', n: 2 },
       desc: '그랜트의 몸 + 데몬의 부하들. 터렛을 잠시 느리게 만들어요',

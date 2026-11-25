@@ -379,7 +379,7 @@
       if (lat > half) continue;
       // 세로: 조준선(화면 가운데)이 이 깊이에서 가리키는 높이 — 위아래 시점(pitch) 반영
       var zh = (R && typeof R.zombieHeight === 'function') ? R.zombieHeight(z) : 0.84 * zombieSize(z);
-      var aimZ = EYE_Z + (vfl - (z.fl | 0)) + tanP * depth; // 좀비 발 기준 조준 높이(위층이면 그만큼 높음)
+      var aimZ = EYE_Z + (vfl - (z.fl | 0) - (z.climbZ || 0)) + tanP * depth; // 좀비 발 기준 조준 높이(위층이면 그만큼 높음, 계단 오르는 중이면 그 높이만큼)
       var tolV = Math.max(4 * pxToWorldAt1 * depth, extraR || 0);
       if (depth < 1.0 && tolV < 0.12) tolV = 0.12;
       if (aimZ < -tolV || aimZ > zh + tolV) continue; // 머리 위로 지나가거나 발밑 땅에 박힘

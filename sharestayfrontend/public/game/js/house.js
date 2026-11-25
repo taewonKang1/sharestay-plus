@@ -22,7 +22,9 @@
   ];
   var HEART_REPAIR_PER_HP = 0.2;
   var HEART_REPAIR_MIN = 5;
-  var HEART_AUTO_HEAL_FRAC = 0.4;
+  // 아침 자동 금고 회복(잃은 체력의 비율). 0: 금고 회복은 아침 응급 보수(DayNight.endNight → morningPatch: 5일차까지 최대치의 25%, 이후 10%)
+  // 한 번만 — 예전엔 0.4 로 두 번 회복돼 밤에 입은 피해가 거의 다 사라졌다. 나머지는 낮에 코인으로 수리(getHeartRepairCost).
+  var HEART_AUTO_HEAL_FRAC = 0;
 
   var heartWarn50 = false;
   var heartWarn25 = false;
@@ -270,6 +272,7 @@
       window.DD.Economy.spend(price);
     }
     s.barricade = r ? r.barricadeHp : 10;
+    noteSeg(segId);
     Bus.emit('purchase', { id: 'barricade', type: 'barricade', price: price });
   }
 
@@ -476,6 +479,11 @@
     return dirName + typeName;
   }
 
+  // 좀비 길찾기(1층 흐름장)에 구간 HP 변화를 알린다: 비용 단계가 바뀔 때만 다시 계산됨
+  function noteSeg(id) {
+    if (window.DD.Map && window.DD.Map.noteSegHp) window.DD.Map.noteSegHp(id);
+  }
+
   function damageSegment(id, dmg) {
     var s = getSeg(id);
     if (!s || s.broken) return;
@@ -485,9 +493,11 @@
         s.barricade = 0;
         Bus.emit('barricade:broken', { segmentId: id });
       }
+      noteSeg(id);
       return;
     }
     s.hp -= dmg;
+    noteSeg(id);
     Bus.emit('segment:hit', { id: id, damage: dmg, remaining: Math.max(0, s.hp) });
     if (s.hp <= 0) {
       s.hp = 0;
