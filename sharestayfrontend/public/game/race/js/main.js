@@ -46,6 +46,21 @@
     }
   }
 
+  function getSelectedCarId() {
+    var G = DD.Garage;
+    if (G && typeof G.getCars === 'function') {
+      var cars = G.getCars();
+      if (cars && cars.length) {
+        for (var i = 0; i < cars.length; i++) {
+          if (cars[i] && cars[i].selected) {
+            return cars[i].id;
+          }
+        }
+      }
+    }
+    return 'car_01';
+  }
+
   function resetRun() {
     var S = DD.State;
     S.time = 0;
@@ -66,6 +81,10 @@
     S.mood = 'day';
     S.closePasses = 0;
     S.trafficCount = 0;
+
+    var carId = getSelectedCarId();
+    S.carId = carId;
+    call('Player', 'setCarId', [carId]);
 
     call('Player', 'reset', []);
     call('Traffic', 'reset', []);
@@ -290,7 +309,7 @@
       get region() { return S.region; },
       get mood() { return S.mood; },
       get playerX() { return S.playerX; },
-      get carId() { return DD.save ? DD.save.selectedCar : 'car_01'; },
+      get carId() { return DD.State.carId || 'car_01'; },
       get fps() { return S.fps; },
       get closePasses() { return S.closePasses; },
       get traffic() { return S.trafficCount; }

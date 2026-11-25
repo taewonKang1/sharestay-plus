@@ -702,7 +702,9 @@
     var combo = S.combo;
     var coins = round(S.coins);
     var nitro = round(S.nitro || 0);
-    var dur = round(S.durability || 0);
+    var maxDur = S.maxDurability > 0 ? S.maxDurability : 100;
+    var dur = round((S.durability || 0) / maxDur * 100);
+    dur = clamp(dur, 0, 100);
     var crash = S.crashes;
 
     if (speed !== lastHud.speed) {
