@@ -2,11 +2,13 @@
   'use strict';
 
   var P = window.DD.Data.PHYSICS;
-  var NITRO_DURATION = 2.0;
-  var NITRO_BOOST = 1.5;
+  var NITRO_DURATION = 2.0;      // (예전 고정 시간, 지금은 게이지가 남아 있는 동안 계속)
+  var NITRO_BOOST = 1.5;         // 니트로 중 최고속도 배수 (최고속도 돌파)
   var NITRO_INVINCIBLE = 1.0;
-  var NITRO_DRAIN = 50;
+  var NITRO_DRAIN = 30;          // 초당 게이지 소모 (100 → 약 3.3초). 쓰는 중에 충전하면 그만큼 길어진다
   var NITRO_REGEN = 2;
+  var NITRO_ACCEL_MULT = 2.5;    // 니트로 중 가속 배수 (가속을 안 눌러도 밀어 준다)
+  var OVERSPEED_DECEL = 35;      // 니트로가 끝난 뒤 최고속도로 돌아오는 감속 (km/h per s)
   var BASE_SPEED = 100;
   var BRAKE_DECEL = 40;
   var CURVE_FORCE = 0.3;
@@ -271,23 +273,27 @@
     var s = window.DD.State;
     var eff = _stats.nitroEff;
 
+    // 게이지가 가득일 때 켠다. 켜진 뒤에는 게이지가 남아 있는 동안 계속 유지되고,
+    // 쓰는 중에 아슬아슬 추월·아이템으로 충전하면 그만큼 더 오래 (계속 충전하면 끝없이) 쓸 수 있다.
     if (input.nitro && s.nitro >= 100 && !_nitroTimer) {
-      _nitroTimer = NITRO_DURATION;
+      _nitroTimer = 1;
       _nitroInvincible = NITRO_INVINCIBLE;
+      s.nitroActive = true;
       _emitNitroStart();
     }
 
     if (_nitroTimer > 0) {
-      _nitroTimer -= dt;
-      _nitroInvincible -= dt;
+      _nitroInvincible = Math.max(0, _nitroInvincible - dt);
       s.nitro = Math.max(0, s.nitro - NITRO_DRAIN * dt);
-      if (_nitroTimer <= 0) {
+      if (s.nitro <= 0) {
         _nitroTimer = 0;
         _nitroInvincible = 0;
         s.nitro = 0;
+        s.nitroActive = false;
         _emitNitroEnd();
       }
     } else {
+      s.nitroActive = false;
       s.nitro = Math.min(100, s.nitro + NITRO_REGEN * eff * dt);
     }
   }
@@ -348,11 +354,15 @@
     }
 
     var effectiveMax = maxSpeed;
-    if (_nitroTimer > 0) {
+    var boosting = _nitroTimer > 0;
+    if (boosting) {
       effectiveMax = maxSpeed * NITRO_BOOST;
     }
 
-    if (input.accel) {
+    if (boosting && !input.brake) {
+      // 니트로: 최고속도를 넘어 boost 최고치까지 밀어 주고, 켜져 있는 동안 그 속도를 유지한다
+      s.speed += accel * NITRO_ACCEL_MULT * dt;
+    } else if (input.accel) {
       s.speed += accel * dt;
     } else if (input.brake) {
       s.speed -= BRAKE_DECEL * dt;
@@ -375,7 +385,11 @@
       _offroadShakeTimer = 0;
     }
 
-    s.speed = Math.max(0, Math.min(s.speed, effectiveMax));
+    if (s.speed > effectiveMax) {
+      // 니트로가 끝난 뒤에는 한 번에 잘리지 않고 부드럽게 최고속도로 돌아온다 (오프로드는 위에서 따로 줄인다)
+      s.speed = boosting ? effectiveMax : Math.max(effectiveMax, s.speed - OVERSPEED_DECEL * dt);
+    }
+    s.speed = Math.max(0, s.speed);
   }
 
   function _updateDistance(dt) {
@@ -409,6 +423,7 @@
 
   function init() {
     _carId = 'car_01';
+    if (window.DD.State) window.DD.State.nitroActive = false;
     _readCfg();
     _stats = _computeStats();
     _nitroTimer = 0;
@@ -508,6 +523,7 @@
     s.speed = 0;
     s.playerX = 0;
     s.nitro = 0;
+    s.nitroActive = false;
   }
 
   window.DD.Player = {

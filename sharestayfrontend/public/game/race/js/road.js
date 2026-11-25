@@ -402,7 +402,7 @@
     var dx = worldX_m - camX_m - offset;
 
     var dy = y_m - phys.CAM_H;
-    var scale = phys.D / dz;
+    var scale = phys.D * (DD.State.fovScale || 1) / dz;   // 니트로 때 시야가 넓어진다 (render.js updateFx)
 
     var screenX = 240 + scale * dx * 240;
     var screenY = phys.HORIZON_Y - scale * dy * 240;

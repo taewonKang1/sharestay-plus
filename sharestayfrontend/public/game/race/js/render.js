@@ -126,6 +126,7 @@
     ctx.imageSmoothingEnabled = false;
     initRain();
     initStars();
+    initFx();
     if (DD.Bus && DD.Bus.on) {
       DD.Bus.on('pass:close', onPassClose);
     }
@@ -542,6 +543,7 @@
       var sx = Math.floor(p.x);
       var sy = Math.floor(p.y);
 
+      collectLight(spr, sx, sy, scale);
       if (spr.type === 'prop') {
         drawProp(ctx, spr.data, sx, sy, scale);
       } else if (spr.type === 'item') {
@@ -772,9 +774,16 @@
     var py = PLAYER_SCREEN_Y;
     var pw = Math.floor(W * 0.17);
     var ph = Math.floor(pw * (PLAYER_SPRITE_H / PLAYER_SPRITE_W));
+    // 속도에 따른 미세한 노면 진동
+    var bounce = Math.sin(animT * 38) * clamp(speed / 250, 0, 1) * 0.8;
+    var braking = false;
+    if (DD.Input && DD.Input.getState) { var ist = DD.Input.getState(); braking = !!ist.down; }
+
+    drawPlayerShadow(ctx, px, py, pw);
+    drawNitroFlame(ctx, px, py, pw);
 
     ctx.save();
-    ctx.translate(px, py);
+    ctx.translate(px, py + bounce);
     ctx.rotate(steerAngle);
 
     if (invincible > 0 && Math.floor(invincible * 10) % 2 === 0) {
@@ -794,25 +803,9 @@
       ctx.fillRect(Math.floor(pw / 2) - Math.floor(pw * 0.3) - 3, -ph + 5, Math.floor(pw * 0.3), Math.floor(ph * 0.35));
     }
 
-    if (nitroActive) {
-      ctx.fillStyle = '#ff6600';
-      ctx.beginPath();
-      ctx.moveTo(-6, 0);
-      ctx.lineTo(0, 12 + Math.random() * 8);
-      ctx.lineTo(6, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#ffcc00';
-      ctx.beginPath();
-      ctx.moveTo(-3, 0);
-      ctx.lineTo(0, 8 + Math.random() * 5);
-      ctx.lineTo(3, 0);
-      ctx.closePath();
-      ctx.fill();
-    }
-
     ctx.restore();
     ctx.globalAlpha = 1;
+    drawPlayerLights(ctx, px, py + bounce, pw, ph, braking);
   }
 
   function drawPassEffect(ctx) {
@@ -955,6 +948,302 @@
     }
   }
 
+  // ===================== 조명·니트로 효과 (2026-11 그래픽 개선) =====================
+  // 참고: jakesgordon/javascript-racer (MIT) 의 렌더 구조, MDN/web.dev 캔버스 최적화 문서,
+  // 어둠 마스크(destination-out) + 미리 그린 빛 스프라이트('lighter') 기법. 코드는 이 게임에 맞게 새로 작성.
+  var LS = 0.5;                          // 조명 층은 절반 해상도로 그리고 늘려서 가장자리를 부드럽게
+  var lightCv = null, lctx = null;
+  var nightLights = [];                  // 매 프레임 drawSprites 에서 채운다
+  var G_MASK = null, G_RED = null, G_LAMP = null, G_WHITE = null, G_SHADOW = null;
+  var vignetteCv = null, flameFrames = [];
+  var BEAM_Z = [1.2, 4, 8, 14, 22, 32, 44, 58];
+  var nitroK = 0, fovScale = 1, fovVel = 0, nitroLines = [];
+  var shakeT = 0, shakeAmp = 0, lastFrameT = 0, animT = 0;
+  var skyGradCache = {};
+
+  function makeCanvas(w, h) {
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c;
+  }
+
+  function makeGlow(size, r, g, b, mid) {
+    var c = makeCanvas(size, size);
+    var x = c.getContext('2d');
+    var hh = size / 2;
+    var gr = x.createRadialGradient(hh, hh, 0, hh, hh, hh);
+    gr.addColorStop(0, 'rgba(' + r + ',' + g + ',' + b + ',1)');
+    gr.addColorStop(0.35, 'rgba(' + r + ',' + g + ',' + b + ',' + (mid || 0.45) + ')');
+    gr.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+    x.fillStyle = gr;
+    x.fillRect(0, 0, size, size);
+    return c;
+  }
+
+  function initFx() {
+    if (lightCv) return;
+    lightCv = makeCanvas(Math.round(W * LS), Math.round(H * LS));
+    lctx = lightCv.getContext('2d');
+    G_MASK = makeGlow(64, 0, 0, 0, 0.75);
+    G_RED = makeGlow(32, 255, 45, 30, 0.5);
+    G_LAMP = makeGlow(64, 255, 200, 120, 0.4);
+    G_WHITE = makeGlow(64, 255, 250, 225, 0.35);
+    G_SHADOW = makeGlow(64, 0, 0, 0, 0.55);
+    // 니트로 비네트 (가장자리 푸른 어둠)
+    vignetteCv = makeCanvas(W, H);
+    var v = vignetteCv.getContext('2d');
+    var vg = v.createRadialGradient(W / 2, H * 0.58, H * 0.28, W / 2, H * 0.58, W * 0.62);
+    vg.addColorStop(0, 'rgba(0,40,120,0)');
+    vg.addColorStop(0.62, 'rgba(0,70,200,0.16)');
+    vg.addColorStop(1, 'rgba(0,12,60,0.72)');
+    v.fillStyle = vg;
+    v.fillRect(0, 0, W, H);
+    // 파란 니트로 불꽃 3프레임
+    for (var f = 0; f < 3; f++) {
+      var c = makeCanvas(16, 44);
+      var x = c.getContext('2d');
+      x.translate(8, 3);
+      x.scale(1, 3.3 + f * 0.45);
+      var fg = x.createRadialGradient(0, 0, 0, 0, 0, 8);
+      fg.addColorStop(0, '#ffffff');
+      fg.addColorStop(0.28, 'rgba(140,225,255,0.95)');
+      fg.addColorStop(0.65, 'rgba(50,100,255,0.55)');
+      fg.addColorStop(1, 'rgba(30,0,140,0)');
+      x.fillStyle = fg;
+      x.fillRect(-8, 0, 16, 13);
+      flameFrames.push(c);
+    }
+    for (var i = 0; i < 40; i++) {
+      nitroLines.push({ a: Math.random() * Math.PI * 2, r: Math.random(), l: 0.07 + Math.random() * 0.12 });
+    }
+    if (DD.Bus && DD.Bus.on) {
+      DD.Bus.on('nitro:start', function () { addShake(2.2, 0.35); fovVel -= 0.9; });
+      DD.Bus.on('crash', function (p) { addShake(p && p.type === 'major' ? 4 : 2, p && p.type === 'major' ? 0.45 : 0.25); });
+    }
+  }
+
+  function addShake(amp, dur) {
+    shakeAmp = Math.max(shakeAmp, amp);
+    shakeT = Math.max(shakeT, dur);
+  }
+
+  function isNightLike() {
+    var m = getMood();
+    return m === 'night';
+  }
+
+  function nightAmbient() {
+    var m = getMood();
+    if (m === 'night') return 0.82;
+    return 0;
+  }
+
+  // 프레임마다 호출: 니트로 강도·시야(FOV) 스프링·흔들림·속도선 갱신
+  function updateFx(dt) {
+    animT += dt;
+    var on = DD.State.nitroActive ? 1 : 0;
+    nitroK += (on - nitroK) * Math.min(1, dt * (on ? 6 : 2.2));
+    var target = 1 - 0.14 * on;                 // 니트로: 시야가 넓어져 세상이 밀려 나간다
+    fovVel += ((target - fovScale) * 120 - fovVel * 14) * dt;
+    fovScale += fovVel * dt;
+    if (fovScale < 0.75) fovScale = 0.75;
+    if (fovScale > 1.1) fovScale = 1.1;
+    DD.State.fovScale = fovScale;
+    for (var i = 0; i < nitroLines.length; i++) {
+      var L = nitroLines[i];
+      L.r += (0.4 + L.r) * dt * 2.6;
+      if (L.r > 1.15) { L.r = 0.42 + Math.random() * 0.18; L.a = Math.random() * Math.PI * 2; }
+    }
+    if (shakeT > 0) { shakeT -= dt; if (shakeT <= 0) { shakeT = 0; shakeAmp = 0; } }
+  }
+
+  function shakeOffset() {
+    var amp = shakeAmp * (shakeT > 0 ? Math.min(1, shakeT * 4) : 0);
+    if (nitroK > 0.5) amp = Math.max(amp, 0.6 * nitroK);   // 니트로 중 미세한 진동
+    if (amp <= 0) return null;
+    return { x: (Math.random() * 2 - 1) * amp, y: (Math.random() * 2 - 1) * amp * 0.7 };
+  }
+
+  // drawSprites 에서 부른다: 밤이면 차량 미등·가로등 빛을 모아 둔다
+  function collectLight(spr, sx, sy, scale) {
+    if (!isNightLike() && getMood() !== 'rain') return;
+    if (spr.type === 'traffic') {
+      var key = spr.data.type || 'sedan';
+      var short = getShortName(key, 'traffic_');
+      var bh = trafficBaseH[short] || 1.5, bw = trafficBaseW[short] || 1.8;
+      var h = Math.max(1, bh * scale * 240), w = Math.max(1, bw * scale * 240);
+      if (w > TRAFFIC_MAX_W) { h = h * (TRAFFIC_MAX_W / w); w = TRAFFIC_MAX_W; }
+      var img = DD.Assets && DD.Assets.get ? DD.Assets.get(resolveSpriteKey(key, trafficSpriteMap, 'traffic_')) : null;
+      if (img && img.width > 0) { w = h * (img.width / img.height); if (w > TRAFFIC_MAX_W) { h = h * (TRAFFIC_MAX_W / w); w = TRAFFIC_MAX_W; } }
+      if (w < 3) return;
+      var ty = sy - h * 0.38, r = Math.max(1.2, w * 0.1);
+      nightLights.push({ k: 'tail', x: sx - w * 0.33, y: ty, r: r });
+      nightLights.push({ k: 'tail', x: sx + w * 0.33, y: ty, r: r });
+    } else if (spr.type === 'prop' && getShortName(spr.data.type, 'prop_') === 'lamp') {
+      var lh = Math.min(PROP_MAX_H, 7 * scale * 240);
+      if (lh < 6) return;
+      var side = spr.xLane < 0 ? 1 : -1;        // 길 쪽으로 뻗은 팔 끝
+      var headX = sx + side * lh * 0.2, headY = sy - lh * 0.93;
+      var pool = project(spr.xLane + side * 1.6, 0, spr.z, 0);
+      var pz1 = project(spr.xLane, 0, spr.z - 3, 0), pz2 = project(spr.xLane, 0, spr.z + 3, 0);
+      var pw = pool ? Math.max(8, pool.scale * 240 * 6) : 0;
+      var ph = (pz1 && pz2) ? Math.max(3, pz1.y - pz2.y) : pw * 0.25;
+      nightLights.push({ k: 'lamp', hx: headX, hy: headY, hs: Math.max(6, lh * 0.18), px: pool ? pool.x : headX, py: pool ? pool.y : sy, pw: pw, ph: ph });
+    }
+  }
+
+  function beamPath(c, s) {
+    var px = DD.State.playerX || 0, z0 = DD.State.playerZ || 0, i, p, hw, first = true;
+    c.beginPath();
+    for (i = 0; i < BEAM_Z.length; i++) {
+      hw = 0.28 + BEAM_Z[i] * 0.028;
+      p = project(px - hw, 0, z0 + BEAM_Z[i], 0);
+      if (!p) continue;
+      if (first) { c.moveTo(p.x * s, p.y * s); first = false; } else c.lineTo(p.x * s, p.y * s);
+    }
+    for (i = BEAM_Z.length - 1; i >= 0; i--) {
+      hw = 0.28 + BEAM_Z[i] * 0.028;
+      p = project(px + hw, 0, z0 + BEAM_Z[i], 0);
+      if (p) c.lineTo(p.x * s, p.y * s);
+    }
+    c.closePath();
+  }
+
+  // 밤: 어둠 층에 전조등 빛줄기·차 앞 빛웅덩이·가로등 빛을 오려 내고, 그 위에 빛 번짐을 더한다
+  function drawNightLighting(ctx, phase) {
+    var ambient = nightAmbient();
+    if (ambient <= 0) return;
+    var lw = lightCv.width, lh = lightCv.height, i, L;
+    lctx.globalCompositeOperation = 'source-over';
+    lctx.clearRect(0, 0, lw, lh);
+    // 하늘은 조금 덜 어둡게 (별·달·도시 불빛이 보이도록)
+    var dg = lctx.createLinearGradient(0, 0, 0, lh);
+    dg.addColorStop(0, 'rgba(4,6,22,' + (ambient * 0.45).toFixed(2) + ')');
+    dg.addColorStop(HORIZON / H, 'rgba(3,5,18,' + (ambient * 0.8).toFixed(2) + ')');
+    dg.addColorStop(1, 'rgba(2,3,12,' + ambient.toFixed(2) + ')');
+    lctx.fillStyle = dg;
+    lctx.fillRect(0, 0, lw, lh);
+    lctx.globalCompositeOperation = 'destination-out';
+    if (phase === 'playing') {
+      var bg = lctx.createLinearGradient(0, PLAYER_SCREEN_Y * LS, 0, (HORIZON + 4) * LS);
+      bg.addColorStop(0, 'rgba(0,0,0,0.97)');
+      bg.addColorStop(0.55, 'rgba(0,0,0,0.75)');
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      lctx.fillStyle = bg;
+      beamPath(lctx, LS);
+      lctx.fill();
+      lctx.drawImage(G_MASK, (PLAYER_SCREEN_X - 80) * LS, (PLAYER_SCREEN_Y - 70) * LS, 160 * LS, 60 * LS);
+    }
+    for (i = 0; i < nightLights.length; i++) {
+      L = nightLights[i];
+      if (L.k === 'lamp') {
+        if (L.pw > 0) lctx.drawImage(G_MASK, (L.px - L.pw / 2) * LS, (L.py - L.ph / 2) * LS, L.pw * LS, L.ph * LS);
+        lctx.drawImage(G_MASK, (L.hx - L.hs) * LS, (L.hy - L.hs) * LS, L.hs * 2 * LS, L.hs * 2 * LS);
+      } else {
+        lctx.drawImage(G_MASK, (L.x - L.r * 2.5) * LS, (L.y - L.r * 1.5) * LS, L.r * 5 * LS, L.r * 3 * LS);
+      }
+    }
+    lctx.globalCompositeOperation = 'source-over';
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(lightCv, 0, 0, W, H);
+    // 빛 번짐 (가산 합성)
+    ctx.globalCompositeOperation = 'lighter';
+    if (phase === 'playing') {
+      ctx.globalAlpha = 0.16;
+      ctx.drawImage(G_WHITE, PLAYER_SCREEN_X - 70, HORIZON + 30, 140, 70);
+      ctx.globalAlpha = 1;
+    }
+    drawLightGlows(ctx, true);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  // 미등·가로등 빛 번짐. 비 오는 노면에는 세로로 늘어진 반사를 더한다
+  function drawLightGlows(ctx, night) {
+    var wet = getMood() === 'rain';
+    var spd = clamp((DD.State.speed || 0) / 260, 0, 1);
+    for (var i = 0; i < nightLights.length; i++) {
+      var L = nightLights[i];
+      if (L.k === 'lamp') {
+        if (!night) continue;
+        ctx.drawImage(G_LAMP, L.hx - L.hs, L.hy - L.hs, L.hs * 2, L.hs * 2);
+        if (L.pw > 0) { ctx.globalAlpha = 0.22; ctx.drawImage(G_LAMP, L.px - L.pw / 2, L.py - L.ph / 2, L.pw, L.ph); ctx.globalAlpha = 1; }
+        continue;
+      }
+      var d = L.r * 2.6;
+      ctx.globalAlpha = night ? 1 : 0.7;
+      ctx.drawImage(G_RED, L.x - d / 2, L.y - d / 2, d, d * (1 + spd * 0.8));
+      if (wet) { ctx.globalAlpha = 0.45; ctx.drawImage(G_RED, L.x - d * 0.3, L.y, d * 0.6, d * 4.5); }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // 차 아래 그림자 (땅에 붙어 보이게)
+  function drawPlayerShadow(ctx, px, py, pw) {
+    ctx.globalAlpha = 0.55;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(G_SHADOW, px - pw * 0.62, py - pw * 0.2, pw * 1.24, pw * 0.36);
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 1;
+  }
+
+  // 플레이어 미등·브레이크등 (밤이면 더 밝게)
+  function drawPlayerLights(ctx, px, py, pw, ph, braking) {
+    var night = isNightLike();
+    if (!night && !braking) return;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.imageSmoothingEnabled = true;
+    var r = pw * (braking ? 0.2 : 0.13);
+    var ly = py - ph * 0.36;
+    ctx.globalAlpha = braking ? 0.95 : 0.6;
+    ctx.drawImage(G_RED, px - pw * 0.34 - r, ly - r, r * 2, r * 2);
+    ctx.drawImage(G_RED, px + pw * 0.34 - r, ly - r, r * 2, r * 2);
+    if (getMood() === 'rain') {
+      ctx.globalAlpha = 0.35;
+      ctx.drawImage(G_RED, px - pw * 0.34 - r * 0.5, py - 2, r, r * 3);
+      ctx.drawImage(G_RED, px + pw * 0.34 - r * 0.5, py - 2, r, r * 3);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  // 니트로: 비네트 + 소실점에서 퍼지는 속도선 + 파란 배기 불꽃
+  function drawNitroFx(ctx, px, py, pw) {
+    if (nitroK < 0.02) return;
+    var k = nitroK, cx = W / 2, cy = HORIZON + 8, R = W * 0.68, i, L;
+    ctx.globalAlpha = k;
+    ctx.drawImage(vignetteCv, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = 'rgba(200,230,255,' + (0.55 * k).toFixed(2) + ')';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (i = 0; i < nitroLines.length; i++) {
+      L = nitroLines[i];
+      var ca = Math.cos(L.a), sa = Math.sin(L.a) * 0.6, r0 = L.r * R, r1 = r0 + L.l * R * k;
+      ctx.moveTo(cx + ca * r0, cy + sa * r0);
+      ctx.lineTo(cx + ca * r1, cy + sa * r1);
+    }
+    ctx.stroke();
+  }
+
+  function drawNitroFlame(ctx, px, py, pw) {
+    if (nitroK < 0.05) return;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.imageSmoothingEnabled = true;
+    var fr = flameFrames[(Math.random() * 3) | 0];
+    var fl = (pw * 0.22 + Math.random() * pw * 0.1) * nitroK;
+    var fw = pw * 0.09;
+    ctx.drawImage(fr, px - pw * 0.24 - fw / 2, py - 6, fw, fl);
+    ctx.drawImage(fr, px + pw * 0.24 - fw / 2, py - 6, fw, fl);
+    ctx.globalAlpha = 0.35 * nitroK;
+    ctx.drawImage(G_WHITE, px - pw * 0.5, py - pw * 0.15, pw, pw * 0.4);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.imageSmoothingEnabled = false;
+  }
+  // ===================== 조명·니트로 효과 끝 =====================
+
   function draw(ctx) {
     try {
       ctx.imageSmoothingEnabled = false;
@@ -963,6 +1252,17 @@
       var phase = DD.State.phase || 'menu';
       var segments = getSegments();
       var trafficCars = getTrafficCars();
+
+      var nowT = performance.now();
+      var fdt = lastFrameT ? Math.min(0.05, (nowT - lastFrameT) / 1000) : 1 / 60;
+      lastFrameT = nowT;
+      if (!lightCv) initFx();
+      if (phase !== 'playing') { DD.State.nitroActive = DD.State.nitroActive && phase === 'paused'; }
+      updateFx(fdt);
+      nightLights.length = 0;
+      var sh = shakeOffset();
+      ctx.save();
+      if (sh) ctx.translate(sh.x, sh.y);
 
       updateBgOffset(1 / 60);
       updateRain(1 / 60);
@@ -978,21 +1278,30 @@
       drawSprites(ctx, segments, trafficCars, phase);
 
       var tint = moodTint[getMood()];
-      if (tint && tint.a > 0) {
-        ctx.fillStyle = 'rgba(' + tint.r + ',' + tint.g + ',' + tint.b + ',' + tint.a + ')';
-        ctx.fillRect(0, 0, W, H);
-      }
-
       if (getMood() === 'night') {
-        drawHeadlightBeam(ctx);
+        // 밤: 화면 전체를 파랗게 덮는 대신 어둠 층 + 전조등·가로등·미등 빛
+        drawNightLighting(ctx, phase);
+      } else {
+        if (tint && tint.a > 0) {
+          ctx.fillStyle = 'rgba(' + tint.r + ',' + tint.g + ',' + tint.b + ',' + tint.a + ')';
+          ctx.fillRect(0, 0, W, H);
+        }
+        if (getMood() === 'rain' && nightLights.length) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.imageSmoothingEnabled = true;
+          drawLightGlows(ctx, false);
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.imageSmoothingEnabled = false;
+        }
       }
 
       if (phase === 'playing') {
+        drawNitroFx(ctx);
         drawPlayer(ctx);
       }
+      ctx.restore();
 
       drawPassEffect(ctx);
-      drawNitroSpeedLines(ctx);
 
       drawWeather(ctx);
 
