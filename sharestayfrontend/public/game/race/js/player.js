@@ -8,7 +8,8 @@
   var NITRO_DRAIN = 30;          // 초당 게이지 소모 (100 → 약 3.3초). 쓰는 중에 충전하면 그만큼 길어진다
   var NITRO_REGEN = 2;
   var NITRO_ACCEL_MULT = 2.5;    // 니트로 중 가속 배수 (가속을 안 눌러도 밀어 준다)
-  var OVERSPEED_DECEL = 35;      // 니트로가 끝난 뒤 최고속도로 돌아오는 감속 (km/h per s)
+  var NITRO_MIN_START = 3;       // 이만큼만 있어도 누르면 켜진다 (누르고 있는 동안만 사용)
+  var OVERSPEED_DECEL = 14;      // 니트로가 끝난 뒤 최고속도로 돌아오는 감속 (km/h per s)
   var BASE_SPEED = 100;
   var BRAKE_DECEL = 40;
   var CURVE_FORCE = 0.3;
@@ -273,11 +274,12 @@
     var s = window.DD.State;
     var eff = _stats.nitroEff;
 
-    // 게이지가 가득일 때 켠다. 켜진 뒤에는 게이지가 남아 있는 동안 계속 유지되고,
-    // 쓰는 중에 아슬아슬 추월·아이템으로 충전하면 그만큼 더 오래 (계속 충전하면 끝없이) 쓸 수 있다.
-    if (input.nitro && s.nitro >= 100 && !_nitroTimer) {
+    // 누르고 있는 동안만 쓴다. 게이지가 조금이라도 있으면 켜지고, 손을 떼면 남은 게이지는 그대로 남는다.
+    // 쓰는 중에 아슬아슬 추월·아이템으로 충전되면 그만큼 계속 누르고 있을 수 있다.
+    if (!_nitroTimer && input.nitro && s.nitro >= NITRO_MIN_START) {
       _nitroTimer = 1;
-      _nitroInvincible = NITRO_INVINCIBLE;
+      // 무적은 가득 찬 게이지로 켰을 때만 (짧게 눌렀다 떼기를 반복해 무적을 얻지 못하게)
+      _nitroInvincible = s.nitro >= 100 ? NITRO_INVINCIBLE : 0;
       s.nitroActive = true;
       _emitNitroStart();
     }
@@ -285,16 +287,16 @@
     if (_nitroTimer > 0) {
       _nitroInvincible = Math.max(0, _nitroInvincible - dt);
       s.nitro = Math.max(0, s.nitro - NITRO_DRAIN * dt);
-      if (s.nitro <= 0) {
+      if (!input.nitro || s.nitro <= 0) {
         _nitroTimer = 0;
         _nitroInvincible = 0;
-        s.nitro = 0;
         s.nitroActive = false;
         _emitNitroEnd();
       }
     } else {
       s.nitroActive = false;
-      s.nitro = Math.min(100, s.nitro + NITRO_REGEN * eff * dt);
+      // 버튼을 누른 채로는 자연 충전하지 않는다 (바닥난 뒤 조금 찼다고 켜졌다 꺼졌다 하지 않게). 추월·아이템 충전은 그대로 들어온다
+      if (!input.nitro) s.nitro = Math.min(100, s.nitro + NITRO_REGEN * eff * dt);
     }
   }
 
@@ -362,6 +364,10 @@
     if (boosting && !input.brake) {
       // 니트로: 최고속도를 넘어 boost 최고치까지 밀어 주고, 켜져 있는 동안 그 속도를 유지한다
       s.speed += accel * NITRO_ACCEL_MULT * dt;
+    } else if (input.brake) {
+      s.speed -= BRAKE_DECEL * dt;
+    } else if (s.speed > maxSpeed) {
+      // 니트로가 꺼진 뒤 최고속도를 넘은 상태: 가속은 더 붙지 않고 아래에서 조금씩 줄어든다
     } else if (input.accel) {
       s.speed += accel * dt;
     } else if (input.brake) {
