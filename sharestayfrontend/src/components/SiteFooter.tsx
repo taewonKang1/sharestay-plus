@@ -20,6 +20,7 @@ const columns: { title: string; links: { to: string; label: string }[] }[] = [
       { to: "/list-room", label: "방 등록" },
       { to: "/guide", label: "이용방법" },
       { to: "/game/", label: "미니게임 · 좀비 하우스" },
+      { to: "/game/race/", label: "미니게임 · 칼치기 러시" },
     ],
   },
   {
