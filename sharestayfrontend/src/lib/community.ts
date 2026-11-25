@@ -2,6 +2,7 @@
 // 룸메이트 신청, 1:1 문의(메시지), 고객 문의, 후기, 계정 관련 API
 import { AxiosError } from "axios";
 import { api } from "./api";
+import { getUnlockToken } from "./adminUnlock";
 
 export type ApplicationStatus = "PENDING" | "ACCEPTED" | "REJECTED" | "CANCELLED";
 
@@ -231,17 +232,23 @@ export const changeApplicationStatus = async (
 export const startConversation = async (roomId: number, message?: string) =>
   (await api.post<Conversation>("/conversations", { roomId, message })).data;
 
+/** 운영진이 남의 대화를 볼 때 서버가 관리자 비밀번호 잠금 해제 키를 요구한다 */
+function unlockHeaders() {
+  const t = getUnlockToken();
+  return t ? { headers: { "X-Admin-Unlock": t } } : undefined;
+}
+
 export const fetchConversations = async () =>
   (await api.get<Conversation[]>("/conversations")).data;
 
 export const fetchConversation = async (id: number) =>
-  (await api.get<Conversation>(`/conversations/${id}`)).data;
+  (await api.get<Conversation>(`/conversations/${id}`, unlockHeaders())).data;
 
 export const fetchMessages = async (id: number) =>
-  (await api.get<ChatMessage[]>(`/conversations/${id}/messages`)).data;
+  (await api.get<ChatMessage[]>(`/conversations/${id}/messages`, unlockHeaders())).data;
 
 export const sendMessage = async (id: number, content: string) =>
-  (await api.post<ChatMessage>(`/conversations/${id}/messages`, { content })).data;
+  (await api.post<ChatMessage>(`/conversations/${id}/messages`, { content }, unlockHeaders())).data;
 
 export const cancelMessage = async (conversationId: number, messageId: number) =>
   (await api.delete<ChatMessage>(`/conversations/${conversationId}/messages/${messageId}`)).data;

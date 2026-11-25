@@ -25,6 +25,7 @@ public class ConversationService {
     private final ChatMessageRepository messageRepository;
     private final RoomRepository roomRepository;
     private final CurrentUserService currentUser;
+    private final com.example.sharestay.adminsettings.RoleChangePinService pinService;
     private final com.example.sharestay.repository.UserRepository userRepository;
     private final com.example.sharestay.push.Notifier notifier;
     private final com.example.sharestay.ai.ScamCheckService scamCheck;
@@ -165,10 +166,20 @@ public class ConversationService {
     private Conversation load(Long id, User me, boolean adminCanRead) {
         Conversation c = conversationRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("대화를 찾을 수 없습니다."));
-        if (!isParticipant(c, me) && !(adminCanRead && currentUser.isAdmin())) {
-            throw new AccessDeniedException("not a participant");
+        if (!isParticipant(c, me)) {
+            if (!(adminCanRead && currentUser.isAdmin())) throw new AccessDeniedException("not a participant");
+            // 남의 대화를 운영진이 볼 때는 관리자 비밀번호(잠금 해제 키)도 필요하다
+            pinService.requireUnlock(unlockHeader());
         }
         return c;
+    }
+
+    private static String unlockHeader() {
+        var attrs = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        if (attrs instanceof org.springframework.web.context.request.ServletRequestAttributes sra) {
+            return sra.getRequest().getHeader("X-Admin-Unlock");
+        }
+        return null;
     }
 
     private static boolean isParticipant(Conversation c, User me) {

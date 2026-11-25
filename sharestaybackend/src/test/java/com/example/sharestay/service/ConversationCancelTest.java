@@ -20,7 +20,8 @@ class ConversationCancelTest {
     private final ConversationRepository convs = mock(ConversationRepository.class);
     private final ChatMessageRepository msgs = mock(ChatMessageRepository.class);
     private final CurrentUserService current = mock(CurrentUserService.class);
-    private final ConversationService service = new ConversationService(convs, msgs, null, current, null, null, null, null);
+    private final com.example.sharestay.adminsettings.RoleChangePinService pin = mock(com.example.sharestay.adminsettings.RoleChangePinService.class);
+    private final ConversationService service = new ConversationService(convs, msgs, null, current, pin, null, null, null, null);
 
     private User guest;
     private User host;
@@ -100,5 +101,10 @@ class ConversationCancelTest {
         var seen = service.messages(100L).get(0);
         assertEquals("secret", seen.content());
         assertTrue(seen.canceled());
+        verify(pin).requireUnlock(any());
+
+        // 잠금 해제 키가 없으면 운영진도 남의 대화를 못 본다
+        doThrow(new AccessDeniedException("관리자 비밀번호를 다시 입력해 주세요.")).when(pin).requireUnlock(any());
+        assertThrows(AccessDeniedException.class, () -> service.messages(100L));
     }
 }
