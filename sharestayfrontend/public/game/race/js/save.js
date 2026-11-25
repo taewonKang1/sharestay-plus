@@ -76,14 +76,14 @@
 
   function getUpgradeCost(part, level) {
     var def = DD.Data.UPGRADES[part];
-    if (!def || !def.costs) {
-      return 0;
-    }
+    // 가격표는 data.js 의 levels[n].cost 에 있다 (예전엔 없는 costs 배열을 읽어 항상 0원이었다)
     var idx = level - 1;
-    if (idx < 0 || idx >= def.costs.length) {
-      return 0;
+    if (!def) return level * 100;
+    if (def.levels && def.levels[idx] && typeof def.levels[idx].cost === 'number') {
+      return def.levels[idx].cost;
     }
-    return def.costs[idx];
+    if (def.costs && typeof def.costs[idx] === 'number') return def.costs[idx];
+    return level * (def.baseCost || 100);
   }
 
   function getUpgradeLevel(part) {
@@ -444,6 +444,9 @@
     }
     if (typeof patch.graphics === 'string') {
       _settings.graphics = patch.graphics;
+    }
+    if (typeof patch.powerSave === 'boolean') {
+      _settings.powerSave = patch.powerSave;
     }
     persist();
   }

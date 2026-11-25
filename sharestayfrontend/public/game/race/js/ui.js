@@ -15,7 +15,7 @@
   var lastPhase = '';
   var touchBound = false;
   var steerHintTimer = 0;
-  var settings = { volume: 0.7, sfx: true, control: 'auto', graphics: 'mid' };
+  var settings = { volume: 0.7, sfx: true, control: 'auto', graphics: 'mid', powerSave: false };
 
   var POPUP_SLOTS = [
     { top: '26%', used: false },
@@ -592,6 +592,7 @@
         if (typeof s.sfx === 'boolean') { settings.sfx = s.sfx; }
         if (s.control) { settings.control = s.control; }
         if (s.graphics) { settings.graphics = s.graphics; }
+        if (typeof s.powerSave === 'boolean') { settings.powerSave = s.powerSave; }
       }
     }
   }
@@ -602,6 +603,7 @@
     merged.sfx = settings.sfx;
     merged.control = settings.control;
     merged.graphics = settings.graphics;
+    merged.powerSave = settings.powerSave;
     for (var k in patch) {
       if (patch.hasOwnProperty(k)) {
         merged[k] = patch[k];
@@ -624,11 +626,30 @@
       if (!DD.State.settings) { DD.State.settings = {}; }
       DD.State.settings.graphics = settings.graphics;
     }
-    if (DD.Render && typeof DD.Render.setQuality === 'function') {
-      var scale = 0.8;
-      if (settings.graphics === 'low') { scale = 0.6; }
-      else if (settings.graphics === 'high') { scale = 1.0; }
-      DD.Render.setQuality(scale);
+    applyPerfSettings();
+  }
+
+  // 그래픽: 낮음 = 최소 효과 고정, 자동 = 프레임 시간에 따라 자동 조절, 높음 = 최고 효과 고정. 절전 = 30fps + 가벼운 효과
+  function applyPerfSettings() {
+    if (DD.Main && typeof DD.Main.setQualityMode === 'function') {
+      DD.Main.setQualityMode(settings.graphics);
+    }
+    if (DD.Main && typeof DD.Main.setPowerSave === 'function') {
+      DD.Main.setPowerSave(!!settings.powerSave);
+    }
+    refreshPowerNote();
+  }
+
+  function refreshPowerNote() {
+    var note = el('set-power-note');
+    if (!note) { return; }
+    var info = DD.Main && DD.Main.perfInfo ? DD.Main.perfInfo() : null;
+    if (info && info.batteryLow && !info.powerSaveUser) {
+      note.textContent = '배터리가 부족해 자동으로 절전 모드로 달립니다.';
+      note.hidden = false;
+    } else {
+      note.textContent = '';
+      note.hidden = true;
     }
   }
 
@@ -676,14 +697,19 @@
           if (!DD.State.settings) { DD.State.settings = {}; }
           DD.State.settings.graphics = graphics.value;
         }
-        if (DD.Render && typeof DD.Render.setQuality === 'function') {
-          var scale = 0.8;
-          if (graphics.value === 'low') { scale = 0.6; }
-          else if (graphics.value === 'high') { scale = 1.0; }
-          DD.Render.setQuality(scale);
-        }
+        applyPerfSettings();
       };
     }
+    var ps = el('set-powersave');
+    if (ps) {
+      ps.checked = !!settings.powerSave;
+      ps.onchange = function () {
+        settings.powerSave = ps.checked;
+        saveSettings({ powerSave: ps.checked });
+        applyPerfSettings();
+      };
+    }
+    refreshPowerNote();
     var back = el('btn-settings-back');
     if (back) {
       back.onclick = function () {
@@ -1074,6 +1100,7 @@
 
   UI.init = init;
   UI.update = update;
+  UI.refreshPowerNote = refreshPowerNote;
   UI.showScreen = showScreen;
   UI.startGame = startGame;
   UI.showResult = showResult;

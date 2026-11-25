@@ -18,6 +18,7 @@
   var PASS_SUPER_GAP = 0.9;
   var CRASH_DZ_EXTRA = 2.2;
   var ITEM_GAP = 45;
+  var LANE_MOVE_TIME = 0.8;      // 일반 차가 옆 차선으로 넘어가는 데 걸리는 시간(초)
   var INITIAL_CARS = 4;
   var WALL_BAND = 25;
   var MIN_SAME_LANE_GAP = 30;
@@ -234,6 +235,8 @@
     car.lastPassGap = 0;
     car.blink = 0;
     car.targetLane = null;
+    car.moveFrom = null;
+    car.moveT = 0;
     car.laneChangeTimer = 0;
     car.laneChangeCooldown = rand(2, 5);
     car.laneChange = typeDef.laneChange;
@@ -331,18 +334,31 @@
     if (car.targetLane !== null) {
       car.laneChangeTimer += dt;
       if (car.laneChangeTimer >= BLINK_TIME) {
-        if (wouldCreateWall(car.targetLane, car.z, laneCount, car)) {
+        if ((car.moveFrom === null || car.moveFrom === undefined) && wouldCreateWall(car.targetLane, car.z, laneCount, car)) {
           car.targetLane = null;
           car.laneChangeTimer = 0;
           car.blink = 0;
           car.laneChangeCooldown = rand(3, 8);
           return;
         }
-        car.x = car.targetLane;
-        car.targetLane = null;
-        car.laneChangeTimer = 0;
-        car.blink = 0;
-        car.laneChangeCooldown = rand(3, 8);
+        // 깜빡이 뒤 한 번에 옮기지 않고 LANE_MOVE_TIME 동안 부드럽게 넘어간다
+        if (car.moveFrom === null || car.moveFrom === undefined) {
+          car.moveFrom = car.x;
+          car.moveT = 0;
+        }
+        car.moveT += dt / LANE_MOVE_TIME;
+        var mt = car.moveT >= 1 ? 1 : car.moveT;
+        var ease = mt * mt * (3 - 2 * mt);
+        car.x = car.moveFrom + (car.targetLane - car.moveFrom) * ease;
+        if (mt >= 1) {
+          car.x = car.targetLane;
+          car.targetLane = null;
+          car.moveFrom = null;
+          car.moveT = 0;
+          car.laneChangeTimer = 0;
+          car.blink = 0;
+          car.laneChangeCooldown = rand(3, 8);
+        }
       }
       return;
     }
@@ -481,6 +497,40 @@
     }
   }
 
+  // 길 위에 보이는 아이템(road.js 가 세그먼트마다 놓는 것)을 먹는다
+  function checkRoadItems() {
+    if (!DD.Road || !DD.Road.getSegments) return;
+    var segs = DD.Road.getSegments();
+    var playerZ = DD.State.playerZ;
+    var playerX = DD.State.playerX;
+    var reach = 2.5 + (DD.State.speed || 0) / 3.6 / 30;   // 빠를수록 한 스텝에 많이 지나가므로 조금 넉넉히
+    for (var i = 0; i < segs.length; i++) {
+      var seg = segs[i];
+      if (seg.z < playerZ - reach) continue;
+      if (seg.z > playerZ + reach) break;
+      var list = seg.items;
+      if (!list) continue;
+      for (var k = 0; k < list.length; k++) {
+        var it = list[k];
+        if (!it.active || it.collected) continue;
+        if (Math.abs(playerX - it.x_lane) >= 0.55) continue;
+        it.collected = true;
+        it.active = false;
+        var kind = String(it.type).replace('item_', '');
+        if (kind === 'coin') {
+          DD.State.coins += Math.max(1, Math.round(randInt(2, 6) * cfgCoinMult));
+          DD.State.nitro = clamp(DD.State.nitro + 1, 0, 100);
+        } else if (kind === 'nitro') {
+          DD.State.nitro = clamp(DD.State.nitro + 12 * cfgNitroGain, 0, 100);
+        } else if (kind === 'wrench') {
+          var maxDur = DD.State.maxDurability > 0 ? DD.State.maxDurability : 100;
+          DD.State.durability = clamp(DD.State.durability + maxDur * 0.15, 0, maxDur);
+        }
+        DD.Bus.emit('item', { kind: kind });
+      }
+    }
+  }
+
   function checkItemPickup(item) {
     if (item.collected || !item.active) {
       return;
@@ -579,8 +629,8 @@
       spawnCar(laneX, dz);
     }
 
-    itemAccum += dt;
-    if (itemAccum >= ITEM_GAP) {
+    // (예전: 화면에 보이지 않는 별도 아이템을 여기서 만들었다. 지금은 길 위에 보이는 아이템을 먹는다 → checkRoadItems)
+    if (false && itemAccum >= ITEM_GAP) {
       itemAccum = 0;
       var itemDef = pickWeighted(ITEM_TYPES);
       var itemLane = randInt(0, laneCount - 1);
@@ -677,6 +727,8 @@
         car._prevRel = undefined;
       }
     }
+
+    checkRoadItems();
 
     for (i = 0; i < items.length; i++) {
       var item = items[i];

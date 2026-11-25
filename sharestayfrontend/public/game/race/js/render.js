@@ -107,6 +107,38 @@
   var stars = [];
   var starsInit = false;
 
+  // ===== 전력·품질 관리 (2026-11) =====
+  // fxLevel 2 = 전체 효과, 1 = 가벼움(조명층 1/4 해상도, 반사·속도선·가장자리 줄 생략), 0 = 최소(조명층 없이 색 덮기)
+  // main.js 의 자동 품질 조절기가 프레임 시간을 보고 올리고 내린다.
+  var fxLevel = 2;
+  var reduceMotion = false;
+  try {
+    reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  } catch (e) { reduceMotion = false; }
+  var P0 = { x: 0, y: 0, w: 0, scale: 0 };   // 투영 결과 재사용 (프레임마다 객체를 만들지 않음)
+  var P1 = { x: 0, y: 0, w: 0, scale: 0 };
+  var P2 = { x: 0, y: 0, w: 0, scale: 0 };
+  var P3 = { x: 0, y: 0, w: 0, scale: 0 };
+  var gradCache = {};                          // 하늘·안개·어둠 그라디언트는 한 번만 만든다
+  var tintStr = {};
+
+  function setFxLevel(n) {
+    n = n | 0;
+    if (n < 0) n = 0;
+    if (n > 2) n = 2;
+    fxLevel = n;
+  }
+
+  function getFxLevel() {
+    return fxLevel;
+  }
+
+  function projTo(out, xLane, yM, zM, curveOffsetM) {
+    if (!DD.Road) return null;
+    if (DD.Road.projectTo) return DD.Road.projectTo(out, xLane, yM, zM, curveOffsetM);
+    return DD.Road.project ? DD.Road.project(xLane, yM, zM, curveOffsetM) : null;
+  }
+
   function clamp(v, lo, hi) {
     if (v < lo) return lo;
     if (v > hi) return hi;
@@ -122,7 +154,7 @@
     if (!canvas) return;
     canvas.width = W;
     canvas.height = H;
-    var ctx = canvas.getContext('2d');
+    var ctx = canvas.getContext('2d', { alpha: false });   // 불투명 캔버스: 합성기가 뒤를 섞지 않아도 된다
     ctx.imageSmoothingEnabled = false;
     initRain();
     initStars();
@@ -209,10 +241,15 @@
 
   function drawSky(ctx) {
     var mood = getMood();
-    var sky = moodSky[mood] || moodSky.day;
-    var grad = ctx.createLinearGradient(0, 0, 0, HORIZON);
-    grad.addColorStop(0, sky.top);
-    grad.addColorStop(1, sky.bot);
+    var key = 'sky_' + mood;
+    var grad = gradCache[key];
+    if (!grad) {
+      var sky = moodSky[mood] || moodSky.day;
+      grad = ctx.createLinearGradient(0, 0, 0, HORIZON);
+      grad.addColorStop(0, sky.top);
+      grad.addColorStop(1, sky.bot);
+      gradCache[key] = grad;
+    }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, HORIZON);
   }
@@ -225,16 +262,20 @@
     if (DD.Assets && DD.Assets.get) {
       img = DD.Assets.get(bgKey);
     }
-    if (img && img.width > 0) {
+    if (region === 'mountain') {
+      // 산 지역은 그림 파일이 없다 (assets.js 의 임시 그림은 밋밋해서 쓰지 않는다)
+      drawMountainFallback(ctx, mood);
+    } else if (img && img.width > 0) {
       var imgW = Math.floor(img.width);
       var imgH = Math.floor(img.height);
-      var offset = Math.floor(bgOffset) % imgW;
-      if (offset < 0) offset += imgW;
-      var startX = -offset;
       var scaleH = HORIZON / imgH;
       var scaleW = scaleH;
       var drawW = Math.floor(imgW * scaleW);
       if (drawW < 1) drawW = 1;
+      // 그려지는 한 장의 너비로 나눈 나머지를 써야 이음매에서 튀지 않는다
+      var offset = Math.floor(bgOffset) % drawW;
+      if (offset < 0) offset += drawW;
+      var startX = -offset;
       var x = startX;
       while (x < W) {
         ctx.drawImage(img, x, 0, drawW + 1, HORIZON);
@@ -275,35 +316,57 @@
     }
   }
 
-  function drawMountainFallback(ctx, mood) {
+  // 산 지역은 배경 그림 파일이 없어서 코드로 그린다. 한 번만 그려 두고(분위기별) 주행에 맞춰 옆으로 흘린다.
+  var mountainCache = {};
+  function buildMountain(mood) {
+    var c = document.createElement('canvas');
+    c.width = W; c.height = HORIZON;
+    var x = c.getContext('2d');
+    var night = mood === 'night', dusk = mood === 'dusk', rain = mood === 'rain';
     var layers = [
-      { color: mood === 'night' ? '#2a3a5a' : '#8a9aba', peak: 45, snow: false },
-      { color: mood === 'night' ? '#1a3a2a' : '#4a7a4a', peak: 35, snow: true },
-      { color: mood === 'night' ? '#0a2a1a' : '#2a5a2a', peak: 25, snow: true }
+      { col: night ? '#1c2440' : dusk ? '#6b5a86' : rain ? '#7f8a96' : '#9fb4d6', base: 62, amp: 20, k: [2, 5, 9], snow: true },
+      { col: night ? '#152a33' : dusk ? '#4a4a6a' : rain ? '#5f7078' : '#6f93a8', base: 46, amp: 16, k: [3, 7, 11], snow: true },
+      { col: night ? '#10261c' : dusk ? '#33503f' : rain ? '#3f5a48' : '#3f7a4c', base: 30, amp: 11, k: [4, 6, 13], snow: false },
+      { col: night ? '#0a1a12' : dusk ? '#233a2a' : rain ? '#2c4433' : '#2b5c34', base: 16, amp: 6, k: [5, 9, 17], snow: false }
     ];
+    function ridge(L, px, i) {
+      var t = px / W * Math.PI * 2;      // 주기가 화면 너비의 약수라 좌우가 이어진다
+      return HORIZON - L.base - (Math.sin(t * L.k[0] + i * 1.7) * 0.55 + Math.sin(t * L.k[1] + i * 0.6) * 0.3 + Math.sin(t * L.k[2] + i * 2.9) * 0.15) * L.amp;
+    }
     for (var i = 0; i < layers.length; i++) {
-      var layer = layers[i];
-      ctx.fillStyle = layer.color;
-      ctx.beginPath();
-      ctx.moveTo(0, HORIZON);
-      for (var x = 0; x <= W; x += 10) {
-        var y = HORIZON - layer.peak + Math.sin(x * 0.05 + i * 2) * 10 + Math.sin(x * 0.02 + i) * 5;
-        ctx.lineTo(x, y);
+      var L = layers[i];
+      x.fillStyle = L.col;
+      x.beginPath();
+      x.moveTo(0, HORIZON);
+      for (var px = 0; px <= W; px += 2) x.lineTo(px, Math.floor(ridge(L, px, i)));
+      x.lineTo(W, HORIZON);
+      x.closePath();
+      x.fill();
+      if (L.snow && !night) {
+        x.fillStyle = dusk ? 'rgba(255,220,210,0.75)' : 'rgba(255,255,255,0.85)';
+        for (var sx = 0; sx < W; sx += 2) {
+          var ry = ridge(L, sx, i);
+          if (ry < HORIZON - L.base - L.amp * 0.35) x.fillRect(sx, Math.floor(ry), 2, 2 + ((sx * 7) % 3));
+        }
       }
-      ctx.lineTo(W, HORIZON);
-      ctx.closePath();
-      ctx.fill();
-
-      if (layer.snow) {
-        ctx.fillStyle = '#ffffff';
-        for (var sx = 0; sx < W; sx += 15) {
-          var sy = HORIZON - layer.peak + Math.sin(sx * 0.05 + i * 2) * 10 + Math.sin(sx * 0.02 + i) * 5;
-          if (sy < HORIZON - layer.peak + 5) {
-            ctx.fillRect(sx, sy, 8, 3);
-          }
+      if (i >= 2) {                      // 가까운 능선에는 나무 톱니
+        x.fillStyle = L.col;
+        for (var tx = 0; tx < W; tx += 5) {
+          var ty = Math.floor(ridge(L, tx, i));
+          x.fillRect(tx + 1, ty - 3 - ((tx * 13) % 3), 2, 4);
         }
       }
     }
+    return c;
+  }
+
+  function drawMountainFallback(ctx, mood) {
+    var c = mountainCache[mood];
+    if (!c) { c = mountainCache[mood] = buildMountain(mood); }
+    var off = Math.floor(bgOffset) % W;
+    if (off < 0) off += W;
+    ctx.drawImage(c, -off, 0);
+    ctx.drawImage(c, W - off, 0);
   }
 
   function drawStars(ctx) {
@@ -326,43 +389,49 @@
     ctx.fill();
   }
 
+  // 보이는 구간의 (세그먼트 번호, 곡선 오프셋) 을 담는 재사용 배열. 세그먼트는 z 오름차순이라 정렬 대신 거꾸로 돈다.
+  var roadIdx = [];
+  var roadCurve = [];
+  var roadProjX = [], roadProjY = [], roadProjW = [];
+
   function drawRoad(ctx, segments) {
     var laneCount = getLaneCount();
     var phys = getPhysics();
     var camZ = DD.State.playerZ - phys.CAM_BACK;
     var dxAccum = 0;
-    var drawn = [];
     var drawnCount = 0;
+    var n = 0;
+    var maxDz = phys.MAX_Z * phys.SEGMENT_LENGTH;
 
     for (var i = 0; i < segments.length; i++) {
-      var seg = segments[i];
-      var dz = seg.z - camZ;
-      if (dz <= 0.1) continue;
-      if (dz > phys.MAX_Z * phys.SEGMENT_LENGTH) continue;
+      var seg0 = segments[i];
+      var dz0 = seg0.z - camZ;
+      if (dz0 <= 0.1) continue;
+      if (dz0 > maxDz) continue;
 
-      dxAccum += seg.curve;
-      var curveOffsetM = dxAccum * phys.LANE_W;
+      dxAccum += seg0.curve;
+      var co = dxAccum * phys.LANE_W;
 
-      var p = project(0, 0, seg.z, curveOffsetM);
-      if (!p) continue;
-
-      drawn.push({ seg: seg, p: p, dz: dz, curveOffsetM: curveOffsetM });
+      var p0 = projTo(P0, 0, 0, seg0.z, co);
+      if (!p0) continue;
+      roadIdx[n] = i;
+      roadCurve[n] = co;
+      roadProjX[n] = p0.x; roadProjY[n] = p0.y; roadProjW[n] = p0.w;
+      n++;
     }
 
-    drawn.sort(function (a, b) { return b.dz - a.dz; });
-
-    for (var d = 0; d < drawn.length; d++) {
-      var item = drawn[d];
-      var seg = item.seg;
-      var p = item.p;
-      var dz = item.dz;
-      var curveOffsetM = item.curveOffsetM;
+    for (var d = n - 1; d >= 0; d--) {
+      var seg = segments[roadIdx[d]];
+      var dz = seg.z - camZ;
+      var curveOffsetM = roadCurve[d];
+      var p = P3;
+      p.x = roadProjX[d]; p.y = roadProjY[d]; p.w = roadProjW[d];
 
       var nextDz = dz - phys.SEGMENT_LENGTH;
       if (nextDz <= 0.1) continue;
 
       var nextCurveOffset = curveOffsetM - seg.curve * phys.LANE_W;
-      var pNext = project(0, 0, seg.z - phys.SEGMENT_LENGTH, nextCurveOffset);
+      var pNext = projTo(P1, 0, 0, seg.z - phys.SEGMENT_LENGTH, nextCurveOffset);
       if (!pNext) continue;
 
       var y1 = Math.floor(p.y);
@@ -416,14 +485,16 @@
         ctx.fillStyle = lineColor;
         for (var lane = 1; lane < laneCount; lane++) {
           var laneX = -((laneCount - 1) / 2) + lane;
-          var pL1 = project(laneX, 0, seg.z, curveOffsetM);
-          var pL2 = project(laneX, 0, seg.z - phys.SEGMENT_LENGTH, nextCurveOffset);
-          if (!pL1 || !pL2) continue;
+          var pL1 = projTo(P0, laneX, 0, seg.z, curveOffsetM);
+          if (!pL1) continue;
+          var l1x = Math.floor(pL1.x), l1y = Math.floor(pL1.y);
           var lw1 = Math.max(1, Math.floor(pL1.w * 0.015));
+          var pL2 = projTo(P2, laneX, 0, seg.z - phys.SEGMENT_LENGTH, nextCurveOffset);
+          if (!pL2) continue;
           var lw2 = Math.max(1, Math.floor(pL2.w * 0.015));
           ctx.beginPath();
-          ctx.moveTo(Math.floor(pL1.x) - lw1, Math.floor(pL1.y));
-          ctx.lineTo(Math.floor(pL1.x) + lw1, Math.floor(pL1.y));
+          ctx.moveTo(l1x - lw1, l1y);
+          ctx.lineTo(l1x + lw1, l1y);
           ctx.lineTo(Math.floor(pL2.x) + lw2, Math.floor(pL2.y));
           ctx.lineTo(Math.floor(pL2.x) - lw2, Math.floor(pL2.y));
           ctx.closePath();
@@ -447,33 +518,45 @@
     var region = getRegion();
     var fogColor = regionFogColor[region] || regionFogColor.city;
     var alpha = mood === 'rain' ? 0.4 : mood === 'night' ? 0.3 : mood === 'dusk' ? 0.15 : 0.1;
-    var grad = ctx.createLinearGradient(0, HORIZON, 0, HORIZON + 100);
-    grad.addColorStop(0, 'rgba(' + fogColor.r + ',' + fogColor.g + ',' + fogColor.b + ',' + alpha + ')');
-    grad.addColorStop(1, 'rgba(' + fogColor.r + ',' + fogColor.g + ',' + fogColor.b + ',0)');
+    var key = 'fog_' + region + '_' + mood;
+    var grad = gradCache[key];
+    if (!grad) {
+      grad = ctx.createLinearGradient(0, HORIZON, 0, HORIZON + 100);
+      grad.addColorStop(0, 'rgba(' + fogColor.r + ',' + fogColor.g + ',' + fogColor.b + ',' + alpha + ')');
+      grad.addColorStop(1, 'rgba(' + fogColor.r + ',' + fogColor.g + ',' + fogColor.b + ',0)');
+      gradCache[key] = grad;
+    }
     ctx.fillStyle = grad;
     ctx.fillRect(0, HORIZON, W, 100);
+  }
+
+  // 스프라이트 기록은 풀에서 재사용하고, 곡선 오프셋은 z 문자열 키 사전 대신 세그먼트 번호 배열로 찾는다
+  var sprPool = [];
+  var sprList = [];
+  var segCurve = [];
+  function sprByDzDesc(a, b) { return b.dz - a.dz; }
+
+  function pushSprite(n, type, data, z, dz, xLane, segI) {
+    var r = sprPool[n];
+    if (!r) { r = sprPool[n] = { type: '', data: null, z: 0, dz: 0, xLane: 0, seg: -1 }; }
+    r.type = type; r.data = data; r.z = z; r.dz = dz; r.xLane = xLane; r.seg = segI;
+    sprList[n] = r;
   }
 
   function drawSprites(ctx, segments, trafficCars, phase) {
     var phys = getPhysics();
     var camZ = DD.State.playerZ - phys.CAM_BACK;
     var playerZ = DD.State.playerZ;
-    var sprites = [];
+    var maxDz = phys.MAX_Z * phys.SEGMENT_LENGTH;
     var count = 0;
 
     for (var t = 0; t < trafficCars.length && count < MAX_TRAFFIC; t++) {
       var car = trafficCars[t];
       if (!car.active) continue;
       var carDz = car.z - camZ;
-      if (carDz <= 0.1 || carDz > phys.MAX_Z * phys.SEGMENT_LENGTH) continue;
+      if (carDz <= 0.1 || carDz > maxDz) continue;
       if (car.z - playerZ < -1) continue;
-      sprites.push({
-        type: 'traffic',
-        data: car,
-        z: car.z,
-        dz: carDz,
-        xLane: car.x
-      });
+      pushSprite(count, 'traffic', car, car.z, carDz, car.x, -1);
       count++;
     }
 
@@ -483,19 +566,14 @@
       for (var i = 0; i < segments.length && count < MAX_SPRITES; i++) {
         var seg = segments[i];
         var dz = seg.z - camZ;
-        if (dz <= 0.1 || dz > phys.MAX_Z * phys.SEGMENT_LENGTH) continue;
+        if (dz <= 0.1 || dz > maxDz) continue;
 
-        var items = seg.items || [];
+        var items = seg.items;
+        if (!items) continue;
         for (var it = 0; it < items.length && count < MAX_SPRITES; it++) {
           var item = items[it];
           if (!item.active || item.collected) continue;
-          sprites.push({
-            type: 'item',
-            data: item,
-            z: seg.z,
-            dz: dz,
-            xLane: item.x_lane
-          });
+          pushSprite(count, 'item', item, seg.z, dz, item.x_lane, i);
           count++;
         }
       }
@@ -504,44 +582,48 @@
     for (var i2 = 0; i2 < segments.length && count < MAX_SPRITES; i2++) {
       var seg2 = segments[i2];
       var dz2 = seg2.z - camZ;
-      if (dz2 <= 0.1 || dz2 > phys.MAX_Z * phys.SEGMENT_LENGTH) continue;
+      if (dz2 <= 0.1 || dz2 > maxDz) continue;
 
-      var props = seg2.props || [];
+      var props = seg2.props;
+      if (!props) continue;
       for (var p = 0; p < props.length && count < MAX_SPRITES; p++) {
         var prop = props[p];
         if (!prop.active) continue;
-        sprites.push({
-          type: 'prop',
-          data: prop,
-          z: seg2.z,
-          dz: dz2,
-          xLane: prop.x_lane
-        });
+        pushSprite(count, 'prop', prop, seg2.z, dz2, prop.x_lane, i2);
         count++;
       }
     }
 
-    sprites.sort(function (a, b) { return b.dz - a.dz; });
+    sprList.length = count;
+    sprList.sort(sprByDzDesc);
 
     var dxAccum = 0;
-    var curveOffsets = {};
     for (var c = 0; c < segments.length; c++) {
       var s2 = segments[c];
       var dz3 = s2.z - camZ;
-      if (dz3 <= 0.1) continue;
+      if (dz3 <= 0.1) { segCurve[c] = 0; continue; }
       dxAccum += s2.curve;
-      curveOffsets[s2.z] = dxAccum * phys.LANE_W;
+      segCurve[c] = dxAccum * phys.LANE_W;
     }
+    var z0 = segments.length ? segments[0].z : 0;
+    var segLen = phys.SEGMENT_LENGTH;
 
-    for (var sp = 0; sp < sprites.length; sp++) {
-      var spr = sprites[sp];
-      var curveOff = curveOffsets[spr.z] || 0;
-      var p = project(spr.xLane, 0, spr.z, curveOff);
-      if (!p) continue;
+    for (var sp = 0; sp < count; sp++) {
+      var spr = sprList[sp];
+      var curveOff = 0;
+      if (spr.seg >= 0) {
+        curveOff = segCurve[spr.seg] || 0;
+      } else if (segments.length) {
+        // 원래 코드는 z 가 세그먼트 z 와 정확히 같을 때만 곡선 오프셋을 썼다 (그대로 유지)
+        var k = Math.round((spr.z - z0) / segLen);
+        if (k >= 0 && k < segments.length && segments[k].z === spr.z && segments[k].z - camZ > 0.1) curveOff = segCurve[k] || 0;
+      }
+      var pp = projTo(P0, spr.xLane, 0, spr.z, curveOff);
+      if (!pp) continue;
 
-      var scale = p.scale;
-      var sx = Math.floor(p.x);
-      var sy = Math.floor(p.y);
+      var scale = pp.scale;
+      var sx = Math.floor(pp.x);
+      var sy = Math.floor(pp.y);
 
       collectLight(spr, sx, sy, scale);
       if (spr.type === 'prop') {
@@ -552,6 +634,7 @@
         drawTraffic(ctx, spr.data, sx, sy, scale);
       }
     }
+    for (var q = 0; q < count; q++) { sprList[q].data = null; }
   }
 
   function drawProp(ctx, prop, sx, sy, scale) {
@@ -620,35 +703,41 @@
     var boardH = Math.floor(h * 0.55);
     var boardX = sx - Math.floor(boardW / 2);
     var boardY = sy - h;
+    if (boardW < 2 || boardH < 2) return;
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(boardX, boardY, boardW, boardH);
-    ctx.clip();
-
-    var maxChars = Math.max(line1.length, line2.length);
-    var fontSize = Math.min(
-      Math.floor(boardH * 0.32),
-      Math.floor(boardW / (maxChars * 0.62))
-    );
-    fontSize = Math.max(4, Math.min(64, fontSize));
-
+    // 글자는 표지판마다 한 번만 큰 캔버스에 그려 두고 늘려 붙인다 (매 프레임 fillText·글꼴 해석·clip 제거)
+    var tc = signTextCanvas(line1, line2);
     var prevSmoothing = ctx.imageSmoothingEnabled;
     ctx.imageSmoothingEnabled = true;
-
-    ctx.font = 'bold ' + fontSize + 'px "Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    var centerX = sx;
-    var centerY = boardY + Math.floor(boardH / 2);
-    var lineSpacing = Math.floor(fontSize * 1.2);
-    ctx.fillText(line1, centerX, centerY - Math.floor(lineSpacing / 2));
-    ctx.fillText(line2, centerX, centerY + Math.floor(lineSpacing / 2));
-
+    ctx.drawImage(tc, boardX, boardY, boardW, boardH);
     ctx.imageSmoothingEnabled = prevSmoothing;
-    ctx.restore();
+  }
+
+  var signCache = {};
+  var signCacheN = 0;
+  var SIGN_TW = 160, SIGN_TH = 88;   // 표지판 판(가로 0.8w × 세로 0.55h) 비율에 가까운 고정 크기
+
+  function signTextCanvas(line1, line2) {
+    var key = line1 + '|' + line2;
+    var c = signCache[key];
+    if (c) return c;
+    if (signCacheN > 12) { signCache = {}; signCacheN = 0; }
+    c = makeCanvas(SIGN_TW, SIGN_TH);
+    var x = c.getContext('2d');
+    var maxChars = Math.max(line1.length, line2.length);
+    var fontSize = Math.min(Math.floor(SIGN_TH * 0.32), Math.floor(SIGN_TW / (maxChars * 0.62)));
+    fontSize = Math.max(4, Math.min(64, fontSize));
+    x.font = 'bold ' + fontSize + 'px "Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';
+    x.fillStyle = '#ffffff';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    var lineSpacing = Math.floor(fontSize * 1.2);
+    var cy = Math.floor(SIGN_TH / 2);
+    x.fillText(line1, SIGN_TW / 2, cy - Math.floor(lineSpacing / 2));
+    x.fillText(line2, SIGN_TW / 2, cy + Math.floor(lineSpacing / 2));
+    signCache[key] = c;
+    signCacheN++;
+    return c;
   }
 
   function drawItem(ctx, item, sx, sy, scale) {
@@ -829,6 +918,7 @@
       ctx.stroke();
     }
 
+    if (fxLevel < 2 || reduceMotion) return;
     var edgeAlpha = passFlash * 0.5;
     ctx.strokeStyle = 'rgba(255,255,255,' + edgeAlpha.toFixed(2) + ')';
     ctx.lineWidth = 1;
@@ -878,13 +968,15 @@
       if (!rainInit) initRain();
       ctx.strokeStyle = 'rgba(180,200,220,0.4)';
       ctx.lineWidth = 1;
-      for (var i = 0; i < rainDrops.length; i++) {
+      // 빗줄기는 경로 하나로 모아 한 번에 그린다 (낮은 품질이면 절반만)
+      var nDrops = fxLevel >= 2 ? rainDrops.length : (rainDrops.length >> 1);
+      ctx.beginPath();
+      for (var i = 0; i < nDrops; i++) {
         var drop = rainDrops[i];
-        ctx.beginPath();
         ctx.moveTo(drop.x, drop.y);
         ctx.lineTo(drop.x - 2, drop.y + drop.len);
-        ctx.stroke();
       }
+      ctx.stroke();
     }
   }
 
@@ -929,22 +1021,14 @@
       if (input.right) steer = 1;
     }
     bgOffset += (speedRatio * 2 + curve * 0.5 + steer * 1.5) * dt * 30;
-    bgOffset = bgOffset % 1024;
-    if (bgOffset < 0) bgOffset += 1024;
+    if (bgOffset > 1e7 || bgOffset < -1e7) bgOffset = 0;
   }
 
   function drawOverlay(ctx, phase) {
     if (phase === 'result' || phase === 'paused') {
-      ctx.save();
-      if (ctx.filter !== undefined) {
-        ctx.filter = 'blur(3px)';
-      }
+      // (예전엔 단색 사각형에 blur 필터를 걸었는데 보이는 차이 없이 비싸기만 해서 뺐다)
       ctx.fillStyle = 'rgba(0,0,0,0.55)';
       ctx.fillRect(0, 0, W, H);
-      if (ctx.filter !== undefined) {
-        ctx.filter = 'none';
-      }
-      ctx.restore();
     }
   }
 
@@ -953,6 +1037,7 @@
   // 어둠 마스크(destination-out) + 미리 그린 빛 스프라이트('lighter') 기법. 코드는 이 게임에 맞게 새로 작성.
   var LS = 0.5;                          // 조명 층은 절반 해상도로 그리고 늘려서 가장자리를 부드럽게
   var lightCv = null, lctx = null;
+  var LS_LO = 0.25, lightCvLo = null, lctxLo = null;   // 가벼운 품질용 1/4 해상도 조명층
   var nightLights = [];                  // 매 프레임 drawSprites 에서 채운다
   var G_MASK = null, G_RED = null, G_LAMP = null, G_WHITE = null, G_SHADOW = null;
   var vignetteCv = null, flameFrames = [];
@@ -984,6 +1069,8 @@
     if (lightCv) return;
     lightCv = makeCanvas(Math.round(W * LS), Math.round(H * LS));
     lctx = lightCv.getContext('2d');
+    lightCvLo = makeCanvas(Math.round(W * LS_LO), Math.round(H * LS_LO));
+    lctxLo = lightCvLo.getContext('2d');
     G_MASK = makeGlow(64, 0, 0, 0, 0.75);
     G_RED = makeGlow(32, 255, 45, 30, 0.5);
     G_LAMP = makeGlow(64, 255, 200, 120, 0.4);
@@ -1057,11 +1144,15 @@
     if (shakeT > 0) { shakeT -= dt; if (shakeT <= 0) { shakeT = 0; shakeAmp = 0; } }
   }
 
+  var shakeOut = { x: 0, y: 0 };
   function shakeOffset() {
+    if (reduceMotion) return null;
     var amp = shakeAmp * (shakeT > 0 ? Math.min(1, shakeT * 4) : 0);
     if (nitroK > 0.5) amp = Math.max(amp, 0.6 * nitroK);   // 니트로 중 미세한 진동
     if (amp <= 0) return null;
-    return { x: (Math.random() * 2 - 1) * amp, y: (Math.random() * 2 - 1) * amp * 0.7 };
+    shakeOut.x = (Math.random() * 2 - 1) * amp;
+    shakeOut.y = (Math.random() * 2 - 1) * amp * 0.7;
+    return shakeOut;
   }
 
   // drawSprites 에서 부른다: 밤이면 차량 미등·가로등 빛을 모아 둔다
@@ -1077,19 +1168,31 @@
       if (img && img.width > 0) { w = h * (img.width / img.height); if (w > TRAFFIC_MAX_W) { h = h * (TRAFFIC_MAX_W / w); w = TRAFFIC_MAX_W; } }
       if (w < 3) return;
       var ty = sy - h * 0.38, r = Math.max(1.2, w * 0.1);
-      nightLights.push({ k: 'tail', x: sx - w * 0.33, y: ty, r: r });
-      nightLights.push({ k: 'tail', x: sx + w * 0.33, y: ty, r: r });
+      var t1 = lightRec(); t1.k = 'tail'; t1.x = sx - w * 0.33; t1.y = ty; t1.r = r;
+      var t2 = lightRec(); t2.k = 'tail'; t2.x = sx + w * 0.33; t2.y = ty; t2.r = r;
     } else if (spr.type === 'prop' && getShortName(spr.data.type, 'prop_') === 'lamp') {
       var lh = Math.min(PROP_MAX_H, 7 * scale * 240);
       if (lh < 6) return;
       var side = spr.xLane < 0 ? 1 : -1;        // 길 쪽으로 뻗은 팔 끝
       var headX = sx + side * lh * 0.2, headY = sy - lh * 0.93;
-      var pool = project(spr.xLane + side * 1.6, 0, spr.z, 0);
-      var pz1 = project(spr.xLane, 0, spr.z - 3, 0), pz2 = project(spr.xLane, 0, spr.z + 3, 0);
+      var pool = projTo(P1, spr.xLane + side * 1.6, 0, spr.z, 0);
+      var pz1 = projTo(P2, spr.xLane, 0, spr.z - 3, 0), pz2 = projTo(P3, spr.xLane, 0, spr.z + 3, 0);
       var pw = pool ? Math.max(8, pool.scale * 240 * 6) : 0;
       var ph = (pz1 && pz2) ? Math.max(3, pz1.y - pz2.y) : pw * 0.25;
-      nightLights.push({ k: 'lamp', hx: headX, hy: headY, hs: Math.max(6, lh * 0.18), px: pool ? pool.x : headX, py: pool ? pool.y : sy, pw: pw, ph: ph });
+      var L = lightRec();
+      L.k = 'lamp'; L.hx = headX; L.hy = headY; L.hs = Math.max(6, lh * 0.18);
+      L.px = pool ? pool.x : headX; L.py = pool ? pool.y : sy; L.pw = pw; L.ph = ph;
     }
+  }
+
+  var lightPool = [];
+  var nightLightN = 0;
+  function lightRec() {
+    var r = lightPool[nightLightN];
+    if (!r) { r = lightPool[nightLightN] = { k: '', x: 0, y: 0, r: 0, hx: 0, hy: 0, hs: 0, px: 0, py: 0, pw: 0, ph: 0 }; }
+    nightLights[nightLightN] = r;
+    nightLightN++;
+    return r;
   }
 
   function beamPath(c, s) {
@@ -1097,13 +1200,13 @@
     c.beginPath();
     for (i = 0; i < BEAM_Z.length; i++) {
       hw = 0.28 + BEAM_Z[i] * 0.028;
-      p = project(px - hw, 0, z0 + BEAM_Z[i], 0);
+      p = projTo(P1, px - hw, 0, z0 + BEAM_Z[i], 0);
       if (!p) continue;
       if (first) { c.moveTo(p.x * s, p.y * s); first = false; } else c.lineTo(p.x * s, p.y * s);
     }
     for (i = BEAM_Z.length - 1; i >= 0; i--) {
       hw = 0.28 + BEAM_Z[i] * 0.028;
-      p = project(px + hw, 0, z0 + BEAM_Z[i], 0);
+      p = projTo(P1, px + hw, 0, z0 + BEAM_Z[i], 0);
       if (p) c.lineTo(p.x * s, p.y * s);
     }
     c.closePath();
@@ -1113,39 +1216,70 @@
   function drawNightLighting(ctx, phase) {
     var ambient = nightAmbient();
     if (ambient <= 0) return;
-    var lw = lightCv.width, lh = lightCv.height, i, L;
-    lctx.globalCompositeOperation = 'source-over';
-    lctx.clearRect(0, 0, lw, lh);
-    // 하늘은 조금 덜 어둡게 (별·달·도시 불빛이 보이도록)
-    var dg = lctx.createLinearGradient(0, 0, 0, lh);
-    dg.addColorStop(0, 'rgba(4,6,22,' + (ambient * 0.45).toFixed(2) + ')');
-    dg.addColorStop(HORIZON / H, 'rgba(3,5,18,' + (ambient * 0.8).toFixed(2) + ')');
-    dg.addColorStop(1, 'rgba(2,3,12,' + ambient.toFixed(2) + ')');
-    lctx.fillStyle = dg;
-    lctx.fillRect(0, 0, lw, lh);
-    lctx.globalCompositeOperation = 'destination-out';
-    if (phase === 'playing') {
-      var bg = lctx.createLinearGradient(0, PLAYER_SCREEN_Y * LS, 0, (HORIZON + 4) * LS);
-      bg.addColorStop(0, 'rgba(0,0,0,0.97)');
-      bg.addColorStop(0.55, 'rgba(0,0,0,0.75)');
-      bg.addColorStop(1, 'rgba(0,0,0,0)');
-      lctx.fillStyle = bg;
-      beamPath(lctx, LS);
-      lctx.fill();
-      lctx.drawImage(G_MASK, (PLAYER_SCREEN_X - 80) * LS, (PLAYER_SCREEN_Y - 70) * LS, 160 * LS, 60 * LS);
+    if (fxLevel <= 0) {
+      // 최소 품질: 별도 조명층 없이 푸른 어둠을 한 번 덮고 미등만 더한다
+      ctx.fillStyle = 'rgba(4,6,24,0.55)';
+      ctx.fillRect(0, 0, W, H);
+      if (phase === 'playing') {
+        // 전조등 빛줄기는 단색 다각형 하나로 (오려 내기 없이)
+        ctx.fillStyle = 'rgba(255,250,215,0.10)';
+        beamPath(ctx, 1);
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.imageSmoothingEnabled = true;
+      drawLightGlows(ctx, true);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.imageSmoothingEnabled = false;
+      return;
     }
-    for (i = 0; i < nightLights.length; i++) {
+    var lowRes = fxLevel === 1;
+    var cv = lowRes ? lightCvLo : lightCv;
+    var c2 = lowRes ? lctxLo : lctx;
+    var ls = lowRes ? LS_LO : LS;
+    var lw = cv.width, lh = cv.height, i, L;
+    c2.globalCompositeOperation = 'source-over';
+    c2.clearRect(0, 0, lw, lh);
+    // 하늘은 조금 덜 어둡게 (별·달·도시 불빛이 보이도록). 그라디언트는 해상도별로 한 번만 만든다
+    var dkey = 'dark_' + lh + '_' + ambient;
+    var dg = gradCache[dkey];
+    if (!dg) {
+      dg = c2.createLinearGradient(0, 0, 0, lh);
+      dg.addColorStop(0, 'rgba(4,6,22,' + (ambient * 0.45).toFixed(2) + ')');
+      dg.addColorStop(HORIZON / H, 'rgba(3,5,18,' + (ambient * 0.8).toFixed(2) + ')');
+      dg.addColorStop(1, 'rgba(2,3,12,' + ambient.toFixed(2) + ')');
+      gradCache[dkey] = dg;
+    }
+    c2.fillStyle = dg;
+    c2.fillRect(0, 0, lw, lh);
+    c2.globalCompositeOperation = 'destination-out';
+    if (phase === 'playing') {
+      var bkey = 'beam_' + lh;
+      var bg = gradCache[bkey];
+      if (!bg) {
+        bg = c2.createLinearGradient(0, PLAYER_SCREEN_Y * ls, 0, (HORIZON + 4) * ls);
+        bg.addColorStop(0, 'rgba(0,0,0,0.97)');
+        bg.addColorStop(0.55, 'rgba(0,0,0,0.75)');
+        bg.addColorStop(1, 'rgba(0,0,0,0)');
+        gradCache[bkey] = bg;
+      }
+      c2.fillStyle = bg;
+      beamPath(c2, ls);
+      c2.fill();
+      c2.drawImage(G_MASK, (PLAYER_SCREEN_X - 80) * ls, (PLAYER_SCREEN_Y - 70) * ls, 160 * ls, 60 * ls);
+    }
+    for (i = 0; i < nightLightN; i++) {
       L = nightLights[i];
       if (L.k === 'lamp') {
-        if (L.pw > 0) lctx.drawImage(G_MASK, (L.px - L.pw / 2) * LS, (L.py - L.ph / 2) * LS, L.pw * LS, L.ph * LS);
-        lctx.drawImage(G_MASK, (L.hx - L.hs) * LS, (L.hy - L.hs) * LS, L.hs * 2 * LS, L.hs * 2 * LS);
+        if (L.pw > 0) c2.drawImage(G_MASK, (L.px - L.pw / 2) * ls, (L.py - L.ph / 2) * ls, L.pw * ls, L.ph * ls);
+        c2.drawImage(G_MASK, (L.hx - L.hs) * ls, (L.hy - L.hs) * ls, L.hs * 2 * ls, L.hs * 2 * ls);
       } else {
-        lctx.drawImage(G_MASK, (L.x - L.r * 2.5) * LS, (L.y - L.r * 1.5) * LS, L.r * 5 * LS, L.r * 3 * LS);
+        c2.drawImage(G_MASK, (L.x - L.r * 2.5) * ls, (L.y - L.r * 1.5) * ls, L.r * 5 * ls, L.r * 3 * ls);
       }
     }
-    lctx.globalCompositeOperation = 'source-over';
+    c2.globalCompositeOperation = 'source-over';
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(lightCv, 0, 0, W, H);
+    ctx.drawImage(cv, 0, 0, W, H);
     // 빛 번짐 (가산 합성)
     ctx.globalCompositeOperation = 'lighter';
     if (phase === 'playing') {
@@ -1162,12 +1296,13 @@
   function drawLightGlows(ctx, night) {
     var wet = getMood() === 'rain';
     var spd = clamp((DD.State.speed || 0) / 260, 0, 1);
-    for (var i = 0; i < nightLights.length; i++) {
+    if (fxLevel < 2) wet = false;              // 젖은 노면 반사는 최고 품질에서만
+    for (var i = 0; i < nightLightN; i++) {
       var L = nightLights[i];
       if (L.k === 'lamp') {
         if (!night) continue;
         ctx.drawImage(G_LAMP, L.hx - L.hs, L.hy - L.hs, L.hs * 2, L.hs * 2);
-        if (L.pw > 0) { ctx.globalAlpha = 0.22; ctx.drawImage(G_LAMP, L.px - L.pw / 2, L.py - L.ph / 2, L.pw, L.ph); ctx.globalAlpha = 1; }
+        if (L.pw > 0 && fxLevel >= 2) { ctx.globalAlpha = 0.22; ctx.drawImage(G_LAMP, L.px - L.pw / 2, L.py - L.ph / 2, L.pw, L.ph); ctx.globalAlpha = 1; }
         continue;
       }
       var d = L.r * 2.6;
@@ -1212,9 +1347,11 @@
   function drawNitroFx(ctx, px, py, pw) {
     if (nitroK < 0.02) return;
     var k = nitroK, cx = W / 2, cy = HORIZON + 8, R = W * 0.68, i, L;
+    if (fxLevel <= 0) return;
     ctx.globalAlpha = k;
     ctx.drawImage(vignetteCv, 0, 0);
     ctx.globalAlpha = 1;
+    if (fxLevel < 2 || reduceMotion) return;
     ctx.strokeStyle = 'rgba(200,230,255,' + (0.55 * k).toFixed(2) + ')';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -1244,7 +1381,9 @@
   }
   // ===================== 조명·니트로 효과 끝 =====================
 
-  function draw(ctx) {
+  // dtArg: main.js 가 넘겨 주는 '이번 화면에서 흐른 시뮬레이션 시간'(초). 일시정지면 0.
+  // 화면 효과(배경 흐름·비·스침 번쩍임)를 화면 주사율과 상관없이 같은 속도로 움직이게 한다.
+  function draw(ctx, dtArg) {
     try {
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, W, H);
@@ -1253,21 +1392,26 @@
       var segments = getSegments();
       var trafficCars = getTrafficCars();
 
-      var nowT = performance.now();
-      var fdt = lastFrameT ? Math.min(0.05, (nowT - lastFrameT) / 1000) : 1 / 60;
-      lastFrameT = nowT;
+      var fdt;
+      if (typeof dtArg === 'number') {
+        fdt = Math.min(0.1, Math.max(0, dtArg));
+      } else {
+        var nowT = performance.now();
+        fdt = lastFrameT ? Math.min(0.05, (nowT - lastFrameT) / 1000) : 1 / 60;
+        lastFrameT = nowT;
+      }
       if (!lightCv) initFx();
       if (phase !== 'playing') { DD.State.nitroActive = DD.State.nitroActive && phase === 'paused'; }
       updateFx(fdt);
-      nightLights.length = 0;
+      nightLightN = 0;
       var sh = shakeOffset();
       ctx.save();
       if (sh) ctx.translate(sh.x, sh.y);
 
-      updateBgOffset(1 / 60);
-      updateRain(1 / 60);
+      updateBgOffset(fdt);
+      updateRain(fdt);
       if (passFlash > 0) {
-        passFlash -= 1 / 60;
+        passFlash -= fdt;
         if (passFlash < 0) passFlash = 0;
       }
 
@@ -1283,10 +1427,12 @@
         drawNightLighting(ctx, phase);
       } else {
         if (tint && tint.a > 0) {
-          ctx.fillStyle = 'rgba(' + tint.r + ',' + tint.g + ',' + tint.b + ',' + tint.a + ')';
+          var ts = tintStr[getMood()];
+          if (!ts) { ts = tintStr[getMood()] = 'rgba(' + tint.r + ',' + tint.g + ',' + tint.b + ',' + tint.a + ')'; }
+          ctx.fillStyle = ts;
           ctx.fillRect(0, 0, W, H);
         }
-        if (getMood() === 'rain' && nightLights.length) {
+        if (getMood() === 'rain' && nightLightN) {
           ctx.globalCompositeOperation = 'lighter';
           ctx.imageSmoothingEnabled = true;
           drawLightGlows(ctx, false);
@@ -1321,6 +1467,9 @@
   window.DD = window.DD || {};
   window.DD.Render = {
     init: init,
-    draw: draw
+    draw: draw,
+    setFxLevel: setFxLevel,
+    getFxLevel: getFxLevel,
+    getQuality: getFxLevel
   };
 })();

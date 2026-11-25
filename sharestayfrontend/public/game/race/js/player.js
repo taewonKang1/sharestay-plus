@@ -8,6 +8,7 @@
   var NITRO_DRAIN = 30;          // 초당 게이지 소모 (100 → 약 3.3초). 쓰는 중에 충전하면 그만큼 길어진다
   var NITRO_REGEN = 2;
   var NITRO_ACCEL_MULT = 2.5;    // 니트로 중 가속 배수 (가속을 안 눌러도 밀어 준다)
+  var NITRO_HARD_CAP = 2000;     // 제한 해제 때도 숫자가 망가지지 않게 두는 안전 상한(km/h)
   var NITRO_MIN_START = 3;       // 이만큼만 있어도 누르면 켜진다 (누르고 있는 동안만 사용)
   var OVERSPEED_DECEL = 14;      // 니트로가 끝난 뒤 최고속도로 돌아오는 감속 (km/h per s)
   var BASE_SPEED = 100;
@@ -83,6 +84,8 @@
     _cfg.crashDamage = _cfgGet('crashDamage', 1);
     _cfg.grazeDamage = _cfgGet('grazeDamage', 1);
     _cfg.maxCrashes = Math.max(1, Math.floor(_cfgGet('maxCrashes', 3)));
+    _cfg.nitroBoost = _cfgGet('nitroBoost', NITRO_BOOST);       // 니트로 중 최고속도 배율 (운영진 설정)
+    _cfg.nitroNoLimit = _cfgGet('nitroNoLimit', 0) >= 1;        // 1 이면 니트로 중 속도 제한 없음 (운영진 설정)
   }
 
   function _baseStats() {
@@ -358,7 +361,7 @@
     var effectiveMax = maxSpeed;
     var boosting = _nitroTimer > 0;
     if (boosting) {
-      effectiveMax = maxSpeed * NITRO_BOOST;
+      effectiveMax = _cfg.nitroNoLimit ? NITRO_HARD_CAP : maxSpeed * (_cfg.nitroBoost || NITRO_BOOST);
     }
 
     if (boosting && !input.brake) {

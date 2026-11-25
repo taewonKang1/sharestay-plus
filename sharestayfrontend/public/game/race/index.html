@@ -615,7 +615,9 @@
     font-size: 15px;
     color: #cdd6ea;
   }
-  .set-row label { flex: 0 0 auto; }
+  .set-row label { flex: 0 0 auto; text-align: left; }
+  .set-note { display: block; font-size: 11px; color: #8f9bb5; font-weight: normal; }
+  #set-power-note { width: 100%; text-align: left; color: #ffd23f; }
   .set-row input[type="range"] {
     flex: 1;
     accent-color: #ffd23f;
@@ -868,10 +870,15 @@
           <label for="set-graphics">그래픽</label>
           <select id="set-graphics">
             <option value="low">낮음</option>
-            <option value="mid" selected>중간</option>
-            <option value="high">높음</option>
+            <option value="mid" selected>자동 (권장)</option>
+            <option value="high">높음 (고정)</option>
           </select>
         </div>
+        <div class="set-row">
+          <label for="set-powersave">절전 모드 <small class="set-note">30fps · 효과 줄임 · 발열↓</small></label>
+          <input type="checkbox" id="set-powersave">
+        </div>
+        <div id="set-power-note" class="set-note" hidden></div>
         <button id="btn-settings-back" class="btn ghost">← 뒤로</button>
       </div>
     </div>
@@ -948,20 +955,20 @@
   <p>가로로 돌려 주세요</p>
 </div>
 
-<script src="js/core.js?v=1126b"></script>
-<script src="js/config.js?v=1126b"></script>
-<script src="js/data.js?v=1126b"></script>
-<script src="js/assets.js?v=1126b"></script>
-<script src="js/save.js?v=1126b"></script>
-<script src="js/input.js?v=1126b"></script>
-<script src="js/audio.js?v=1126b"></script>
-<script src="js/fx.js?v=1126b"></script>
-<script src="js/road.js?v=1126b"></script>
-<script src="js/traffic.js?v=1126b"></script>
-<script src="js/player.js?v=1126b"></script>
-<script src="js/render.js?v=1126b"></script>
-<script src="js/ui.js?v=1126b"></script>
-<script src="js/ai.js?v=1126b"></script>
-<script src="js/main.js?v=1126b"></script>
+<script src="js/core.js?v=1126c"></script>
+<script src="js/config.js?v=1126c"></script>
+<script src="js/data.js?v=1126c"></script>
+<script src="js/assets.js?v=1126c"></script>
+<script src="js/save.js?v=1126c"></script>
+<script src="js/input.js?v=1126c"></script>
+<script src="js/audio.js?v=1126c"></script>
+<script src="js/fx.js?v=1126c"></script>
+<script src="js/road.js?v=1126c"></script>
+<script src="js/traffic.js?v=1126c"></script>
+<script src="js/player.js?v=1126c"></script>
+<script src="js/render.js?v=1126c"></script>
+<script src="js/ui.js?v=1126c"></script>
+<script src="js/ai.js?v=1126c"></script>
+<script src="js/main.js?v=1126c"></script>
 </body>
 </html>

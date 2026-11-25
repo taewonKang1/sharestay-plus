@@ -29,7 +29,9 @@
     scoreMult: 1,
     coinMult: 1,
     nitroGain: 1,
-    itemRate: 1
+    itemRate: 1,
+    nitroBoost: 1.5,
+    nitroNoLimit: 0
   };
 
   var API_URL = 'https://api.sharestay.dpdns.org/api/public/game-config/racing';

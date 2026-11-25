@@ -161,7 +161,7 @@
 
   function placeItems(seg) {
     seg.items = [];
-    var base = 0.15;
+    var base = 0.045;   // 이제 실제로 먹을 수 있으므로 빈도를 낮췄다
     var rate = getItemRate();
     var p = base * rate;
     if (p > 0.9) p = 0.9;
@@ -284,6 +284,14 @@
       var newSeg = createSegment(segIndex, lastZ, region);
       segments.push(newSeg);
       segIndex++;
+    }
+
+    // 카메라 뒤쪽이 비면(출발 직후) 화면 아래가 검게 비므로 뒤로도 채운다
+    var guard = 0;
+    while (segments.length && segments[0].z - SEG_LEN > playerZ - camBack && guard++ < 40) {
+      var backSeg = createSegment(-1, segments[0].z - SEG_LEN, region);
+      backSeg.curve = 0; backSeg.items = []; backSeg.props = [];
+      segments.unshift(backSeg);
     }
 
     var needed = Math.ceil((playerZ + MAX_Z * SEG_LEN - (segments[segments.length - 1].z + SEG_LEN)) / SEG_LEN);
@@ -409,7 +417,20 @@
     var halfWidthLanes = DD.State.roadHalfWidthLanes || (DD.State.laneCount / 2);
     var w = halfWidthLanes * phys.LANE_W * scale * 240;
 
+    if (_projOut) {
+      _projOut.x = screenX; _projOut.y = screenY; _projOut.w = w; _projOut.scale = scale;
+      return _projOut;
+    }
     return { x: screenX, y: screenY, w: w, scale: scale };
+  }
+
+  // 렌더러용: 결과를 새 객체 대신 out 에 써서 프레임마다 수백 개씩 생기던 쓰레기를 없앤다
+  var _projOut = null;
+  function projectTo(out, x_lane, y_m, z_m, curveOffset_m) {
+    _projOut = out;
+    var r = project(x_lane, y_m, z_m, curveOffset_m);
+    _projOut = null;
+    return r;
   }
 
   function getSegments() {
@@ -443,6 +464,7 @@
     init: init,
     update: update,
     project: project,
+    projectTo: projectTo,
     getSegments: getSegments,
     curveAt: curveAt,
     regionAt: regionAt,

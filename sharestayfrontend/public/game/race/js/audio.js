@@ -25,6 +25,10 @@
   var noiseBuffer = null;
   var lastErr = '';
   var _sfxCache = {};
+  // 전력 관리: 쉬는 화면·일시정지·탭 숨김에서는 AudioContext 를 멈춘다 (Phaser WebAudioSoundManager, Howler autoSuspend 참고)
+  var lastSoundAt = 0;
+  var holdSuspended = false;     // 일시정지·숨김 동안 강제로 멈춤
+  var engineTick = 0;
 
   function safe(fn) {
     try {
@@ -69,9 +73,35 @@
   }
 
   function resume() {
-    if (ctx && ctx.state === 'suspended') {
+    holdSuspended = false;
+    markSound();
+  }
+
+  function markSound() {
+    lastSoundAt = Date.now();
+    if (!holdSuspended && started && ctx && ctx.state === 'suspended') {
       ctx.resume().catch(function () {});
     }
+  }
+
+  function suspend() {
+    holdSuspended = true;
+    if (ctx && ctx.state === 'running') {
+      ctx.suspend().catch(function () {});
+    }
+  }
+
+  // 메인 루프 대신 저빈도 타이머에서 부른다: 소리 없는 쉬는 화면이 3초 넘으면 오디오 스레드를 멈춘다
+  function idleCheck(phase) {
+    if (!ctx || ctx.state !== 'running') { return; }
+    if (phase === 'playing' && !holdSuspended) { return; }
+    if (Date.now() - lastSoundAt > 3000) {
+      ctx.suspend().catch(function () {});
+    }
+  }
+
+  function state() {
+    return ctx ? ctx.state : 'none';
   }
 
   function startEngine() {
@@ -127,6 +157,8 @@
 
   function updateEngine(speed) {
     if (!engineOn || !ctx) { return; }
+    // 오토메이션 이벤트가 프레임마다 쌓이지 않도록 약 15Hz 로만 갱신
+    if ((engineTick++ & 3) !== 0 && Math.abs(speed - engineSpeed) < 8) { return; }
     engineSpeed = speed;
     var t = ctx.currentTime;
     var norm = Math.min(1, speed / 350);
@@ -332,6 +364,7 @@
   function playSFX(name) {
     safe(function () {
       if (!ctx || muted) { return; }
+      markSound();
       switch (name) {
         case 'coin':
           playCoin();
@@ -393,8 +426,7 @@
     started = true;
     safe(function () {
       ensureCtx();
-      resume();
-      startEngine();
+      markSound();
     });
   }
 
@@ -402,6 +434,10 @@
     safe(function () {
       if (name === 'race:start') {
         onFirstInput();
+        holdSuspended = false;
+        markSound();
+        // 엔진음은 달리는 동안에만 돌린다 (메뉴에서 소리 없이 발진기가 도는 일 방지, 두 번째 판부터 엔진음이 안 나던 문제도 해결)
+        startEngine();
         if (engineOn) {
           engineGain.gain.setTargetAtTime(0.06, ctx.currentTime, 0.1);
         }
@@ -409,18 +445,21 @@
         stopEngine();
         stopNitro();
       } else if (name === 'pass:close') {
+        markSound();
         if (payload && payload.level === 'super') {
           playChing();
         } else {
           playWhoosh();
         }
       } else if (name === 'crash') {
+        markSound();
         if (payload && payload.kind === 'major') {
           playCrash();
         } else {
           playGraze();
         }
       } else if (name === 'item') {
+        markSound();
         if (payload && payload.kind === 'coin') {
           playCoin();
         }
@@ -474,7 +513,11 @@
     playBGM: playBGM,
     playSFX: playSFX,
     setVolume: setVolume,
-    update: update
+    update: update,
+    resume: resume,
+    suspend: suspend,
+    idleCheck: idleCheck,
+    state: state
   };
 
 })();
