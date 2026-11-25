@@ -401,15 +401,14 @@ public class AiController {
     /** IPv6 는 /64 단위로 센다 (한 가입자가 주소를 바꿔 가며 한도를 피하지 못하게) */
     static String ipBucket(String ip) {
         if (ip == null || !ip.contains(":")) return ip;
-        String[] p = ip.split(":", -1);
-        if (ip.contains("::")) {
-            try {
-                byte[] b = java.net.InetAddress.getByName(ip).getAddress();
-                if (b.length == 16) return String.format("%02x%02x:%02x%02x:%02x%02x:%02x%02x::/64", b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
-            } catch (Exception ignored) {
-                return ip;
-            }
+        try {
+            // 글자 그대로 IPv6 만 받는다 (이름 조회 없음)
+            if (!ip.matches("[0-9A-Fa-f:.]+")) return ip;
+            byte[] b = java.net.InetAddress.getByName(ip).getAddress();
+            if (b.length == 16) return String.format("%02x%02x:%02x%02x:%02x%02x:%02x%02x::/64", b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
+        } catch (Exception ignored) {
+            // 아래로
         }
-        return p.length >= 4 ? String.join(":", p[0], p[1], p[2], p[3]) + "::/64" : ip;
+        return ip;
     }
 }
