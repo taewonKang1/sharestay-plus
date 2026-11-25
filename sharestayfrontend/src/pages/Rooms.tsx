@@ -21,6 +21,7 @@ import {
   Stack,
   TextField,
   Typography,
+  Drawer,
 } from "@mui/material";
 import {
   BookmarkAddOutlined,
@@ -30,6 +31,7 @@ import {
   Search,
   VerifiedRounded,
   VideocamOutlined,
+  TuneRounded,
 } from "@mui/icons-material";
 import { computeCompatibility, compatibilityColor } from "../lib/compatibility";
 import { createSavedSearch, markSavedSearchSeen } from "../lib/savedSearch";
@@ -467,6 +469,9 @@ export default function Rooms() {
   }, []);
 
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const activeFilterCount =
+    selectedFacilities.length + (roomType ? 1 : 0) + (walkMax ? 1 : 0) + (maintenanceIncludedOnly ? 1 : 0) + (stayMax ? 1 : 0);
   const handleSaveSearch = async () => {
     if (!user) {
       setSaveNotice("검색 조건 저장은 로그인 후 쓸 수 있어요.");
@@ -714,115 +719,8 @@ export default function Rooms() {
     );
   };
 
-  return (
-    <Box sx={{ bgcolor: "#f4f6fb", minHeight: "100vh" }}>
-      <SiteHeader activePath="/rooms" />
-      <Container maxWidth="lg" sx={{ py: { xs: 6, md: 8 } }}>
-        <Stack spacing={3}>
-          <Paper
-            sx={{
-              p: { xs: 3, md: 4 },
-              borderRadius: 4,
-              boxShadow: "0 24px 40px rgba(15, 40, 105, 0.12)",
-            }}
-          >
-            <Box component="form" onSubmit={handleSearch}>
-              <Stack
-                direction={{ xs: "column", md: "row" }}
-                spacing={2}
-                alignItems={{ xs: "stretch", md: "center" }}
-              >
-                <TextField
-                  fullWidth
-                  label="지역명 또는 역명을 입력하세요"
-                  placeholder="예: 강남역, 홍대입구"
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                  // 옆에 드롭다운이랑 둥글기 Radius 맞춘다고 추가
-                  sx={{
-                    "& .MuiOutlinedInput-root": {
-                      borderRadius: 3,
-                    },
-                  }}
-                />
-                <Stack
-                  direction={{ xs: "column", md: "row" }}
-                  spacing={1}
-                  sx={{ minWidth: { md: 320 }, maxWidth: { xs: "100%", md: 360 } }}
-                >
-                  <Select
-                    value={region}
-                    displayEmpty
-                    onChange={(event) => {
-                      const value = event.target.value as string;
-                      setRegion(value);
-                      setDistrict("");
-                    }}
-                    sx={{ minWidth: 140, borderRadius: 3, flex: 1 }}
-                  >
-                    <MenuItem value="">
-                      지역 전체
-                    </MenuItem>
-                    {provinces.map((option) => (
-                      <MenuItem key={option.value} value={option.value}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                  <Select
-                    value={district}
-                    displayEmpty
-                    disabled={!region}
-                    onChange={(event) => setDistrict(event.target.value as string)}
-                    sx={{ minWidth: 140, borderRadius: 3, flex: 1 }}
-                  >
-                    <MenuItem value="">
-                      구/읍/면 전체
-                    </MenuItem>
-                    {districtOptions.map((option) => (
-                      <MenuItem key={option} value={option}>
-                        {option}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </Stack>
-                <Select
-                  value={roomType}
-                  onChange={(event) =>
-                    setRoomType(event.target.value as string)
-                  }
-                  sx={{ minWidth: 160, borderRadius: 3 }}
-                  displayEmpty
-                >
-                  {roomTypes.map((item) => (
-                    <MenuItem key={item.value} value={item.value}>
-                      {item.label}
-                    </MenuItem>
-                  ))}
-                </Select>
-                <Button
-                  type="submit"
-                  variant="contained"
-                  startIcon={<Search />}
-                  sx={{
-                    borderRadius: 3,
-                    px: { xs: 3, md: 4 },
-                    height: 56,
-                    minWidth: 100,
-                    gap: 1,
-                    alignItems: "center",
-                    whiteSpace: "nowrap",
-                  }}
-                  disabled={isLoading}
-                >
-                  {isLoading ? "검색 중..." : "검색"}
-                </Button>
-              </Stack>
-            </Box>
-          </Paper>
-
-          <Grid container spacing={4}>
-            <Grid xs={12} md={3}>
+  // 필터 패널: PC 는 왼쪽에 고정, 모바일은 "필터" 버튼으로 여는 아래 서랍
+  const filterPanel = (
               <Paper
               sx={{
                 p: 3,
@@ -967,9 +865,146 @@ export default function Rooms() {
                 </Stack>
               </Stack>
               </Paper>
+  );
+
+  return (
+    <Box sx={{ bgcolor: "#f4f6fb", minHeight: "100vh" }}>
+      <SiteHeader activePath="/rooms" />
+      <Container maxWidth="lg" sx={{ py: { xs: 3, md: 8 } }}>
+        <Stack spacing={3}>
+          <Paper
+            sx={{
+              p: { xs: 2, md: 4 },
+              borderRadius: 4,
+              boxShadow: "0 24px 40px rgba(15, 40, 105, 0.12)",
+            }}
+          >
+            <Box component="form" onSubmit={handleSearch}>
+              <Stack
+                direction={{ xs: "column", md: "row" }}
+                spacing={2}
+                alignItems={{ xs: "stretch", md: "center" }}
+              >
+                <TextField
+                  fullWidth
+                  label="지역명 또는 역명을 입력하세요"
+                  placeholder="예: 강남역, 홍대입구"
+                  value={keyword}
+                  onChange={(event) => setKeyword(event.target.value)}
+                  // 옆에 드롭다운이랑 둥글기 Radius 맞춘다고 추가
+                  sx={{
+                    "& .MuiOutlinedInput-root": {
+                      borderRadius: 3,
+                    },
+                  }}
+                />
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  sx={{ minWidth: { md: 320 }, maxWidth: { xs: "100%", md: 360 }, "& > *": { flex: 1, minWidth: 0 } }}
+                >
+                  <Select
+                    value={region}
+                    displayEmpty
+                    onChange={(event) => {
+                      const value = event.target.value as string;
+                      setRegion(value);
+                      setDistrict("");
+                    }}
+                    sx={{ minWidth: 140, borderRadius: 3, flex: 1 }}
+                  >
+                    <MenuItem value="">
+                      지역 전체
+                    </MenuItem>
+                    {provinces.map((option) => (
+                      <MenuItem key={option.value} value={option.value}>
+                        {option.label}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                  <Select
+                    value={district}
+                    displayEmpty
+                    disabled={!region}
+                    onChange={(event) => setDistrict(event.target.value as string)}
+                    sx={{ minWidth: 140, borderRadius: 3, flex: 1 }}
+                  >
+                    <MenuItem value="">
+                      구/읍/면 전체
+                    </MenuItem>
+                    {districtOptions.map((option) => (
+                      <MenuItem key={option} value={option}>
+                        {option}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </Stack>
+                <Select
+                  value={roomType}
+                  onChange={(event) =>
+                    setRoomType(event.target.value as string)
+                  }
+                  sx={{ minWidth: 160, borderRadius: 3 }}
+                  displayEmpty
+                >
+                  {roomTypes.map((item) => (
+                    <MenuItem key={item.value} value={item.value}>
+                      {item.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+                <Button
+                  type="submit"
+                  variant="contained"
+                  startIcon={<Search />}
+                  sx={{
+                    borderRadius: 3,
+                    px: { xs: 3, md: 4 },
+                    height: 56,
+                    minWidth: 100,
+                    gap: 1,
+                    alignItems: "center",
+                    whiteSpace: "nowrap",
+                  }}
+                  disabled={isLoading}
+                >
+                  {isLoading ? "검색 중..." : "검색"}
+                </Button>
+              </Stack>
+            </Box>
+          </Paper>
+
+          <Grid container spacing={4}>
+            <Grid xs={12} md={3}>
+              <Box sx={{ display: { xs: "none", md: "block" }, position: "sticky", top: 88 }}>{filterPanel}</Box>
             </Grid>
             <Grid xs={12} md={9}>
               <Stack spacing={3}>
+                <Button
+                  variant="outlined"
+                  startIcon={<TuneRounded />}
+                  onClick={() => setFilterOpen(true)}
+                  sx={{ display: { xs: "inline-flex", md: "none" }, alignSelf: "flex-start", borderRadius: 999, bgcolor: "#fff" }}
+                >
+                  필터{activeFilterCount > 0 ? ` · ${activeFilterCount}` : ""}
+                </Button>
+                <Drawer
+                  anchor="bottom"
+                  open={filterOpen}
+                  onClose={() => setFilterOpen(false)}
+                  sx={{ zIndex: 2100 }}
+                  PaperProps={{ sx: { borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: "85vh", bgcolor: "#f4f6fb" } }}
+                >
+                  <Box sx={{ p: 2, pb: 10 }}>
+                    <Box sx={{ width: 40, height: 4, borderRadius: 2, bgcolor: "grey.300", mx: "auto", mb: 2 }} />
+                    {filterPanel}
+                  </Box>
+                  <Box sx={{ position: "sticky", bottom: 0, p: 2, bgcolor: "#fff", borderTop: "1px solid", borderColor: "divider" }}>
+                    <Button fullWidth size="large" variant="contained" onClick={() => setFilterOpen(false)}>
+                      {filteredRooms.length}개 방 보기
+                    </Button>
+                  </Box>
+                </Drawer>
                 <Stack
                   direction={{ xs: "column", sm: "row" }}
                   justifyContent="space-between"
@@ -1071,6 +1106,7 @@ export default function Rooms() {
                         <Grid
                           xs={12}
                           sm={viewMode === "list" ? 12 : 6}
+                          lg={viewMode === "list" ? 12 : 4}
                           key={roomId ?? `${room.title}-${room.address}`}
                           ref={isHighlighted ? highlightedCardRef : undefined}
                         >

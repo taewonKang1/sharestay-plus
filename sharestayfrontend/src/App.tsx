@@ -14,7 +14,8 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { GoogleOAuthProvider } from "@react-oauth/google";
-import { Box, CircularProgress, CssBaseline, ThemeProvider, createTheme } from "@mui/material";
+import { Box, CircularProgress, CssBaseline, ThemeProvider } from "@mui/material";
+import { theme } from "./theme";
 import Home from "./pages/Home";
 const Login = lazy(() => import("./pages/Login"));
 const Signup = lazy(() => import("./pages/Signup"));
@@ -55,36 +56,6 @@ const PageLoading = () => (
   </Box>
 );
 
-const theme = createTheme({
-  palette: {
-    primary: {
-      main: "#0c51ff",
-      contrastText: "#ffffff",
-    },
-    secondary: {
-      main: "#0c51ff",
-    },
-    info: {
-      main: "#0c51ff",
-    },
-  },
-  components: {
-    MuiLink: {
-      styleOverrides: {
-        root: {
-          color: "#0c51ff",
-        },
-      },
-    },
-    MuiButton: {
-      styleOverrides: {
-        root: {
-          textTransform: "none",
-        },
-      },
-    },
-  },
-});
 
 function App() {
   return (
