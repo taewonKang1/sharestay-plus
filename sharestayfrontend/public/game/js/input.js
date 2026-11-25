@@ -231,6 +231,9 @@
         if (code === 'KeyN') {
             nightQueued = true;
         }
+        if (code === 'KeyT') {
+            if (DD.Main && DD.Main.cycleSpeed) DD.Main.cycleSpeed();
+        }
         if (code === 'Space') {
             dashQueued = true;
         }

@@ -309,14 +309,8 @@
     if ((DD.State.floor | 0) > 0) {
       DD.Bus.emit('toast', { text: '🪟 ' + floorName(DD.State.floor | 0) + '에서 밤을 맞습니다 — 발코니에서 아래 좀비를 쏘세요', duration: 2400 });
     } else if (isInsideHouse(DD.State.px, DD.State.py)) {
-      var outside = findDoorOutside();
-      if (outside) {
-        DD.State.px = outside.x;
-        DD.State.py = outside.y;
-        // 문에서 바깥쪽을 바라봄(좀비가 오는 쪽)
-        DD.State.dir = Math.atan2(outside.y - outside.doorY, outside.x - outside.doorX);
-        DD.Bus.emit('toast', { text: '🚪 문 밖 마당에서 밤을 맞습니다', duration: 2200 });
-      }
+      // 자리는 옮기지 않는다(낮·밤 전환에도 위치·층·방향 유지) — 알림만
+      DD.Bus.emit('toast', { text: '🚪 문 밖 마당으로 나가 좀비를 막으세요', duration: 2200 });
     }
     unstick();
 
@@ -340,6 +334,7 @@
     }
     velX = 0;
     velY = 0;
+    unstick();   // 자리 유지. 혹시 그 자리가 막혔으면 같은 층 가장 가까운 빈 곳으로만 살짝 민다
     guideActive = false;
     DD.State.guideTarget = null;
   }
@@ -408,7 +403,8 @@
     if ((DD.State.pitch || 0) < pitchMin()) DD.State.pitch = pitchMin(); // 1층으로 내려오면 한계 안으로
     var turn = (look.turn || 0) * zk;
     if (turn !== 0) {
-      DD.State.dir += turn * TURN_SPEED * dt;
+      // 배속 중에도 방향키 회전은 실제 시간 속도(한 프레임에 여러 번 update 가 돌므로 나눔)
+      DD.State.dir += turn * TURN_SPEED * dt * ((DD.Main && DD.Main.turnScale) || 1);
     }
     DD.State.dir = normalizeAngle(DD.State.dir);
 
@@ -602,6 +598,7 @@
   }
 
   function update(dt) {
+    simClock += dt * 1000;
     if (DD.State.state === 'menu' || DD.State.state === 'gameover' || DD.State.state === 'ending') {
       return;
     }
@@ -692,7 +689,9 @@
   }
 
   var invulnUntil = 0; // 부활 직후 잠깐 무적(ms, performance.now 기준)
-  function nowMs() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+  // 시뮬레이션 시계(ms): 배속(x2..x10)에서도 무적 시간이 게임 시간 기준이 되게 update(dt) 로만 흐름
+  var simClock = 0;
+  function nowMs() { return simClock; }
 
   function takeDamage(dmg, src) {
     if (dead || DD.State.hp <= 0) {

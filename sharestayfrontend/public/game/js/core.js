@@ -50,6 +50,7 @@
       traps: [],
       decor: [],
       reinforce: 'r_wood',
+      speed: 1,              // 게임 배속(1·2·3·5·10). 저장 안 함 — 새 게임·이어하기는 1배속, 한 판 안에서는 낮·밤 넘어도 유지
       stats: {
         killsPlayer: 0,
         killsTurret: 0,

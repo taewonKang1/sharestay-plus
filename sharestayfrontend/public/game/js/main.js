@@ -145,20 +145,35 @@
             DD.Main._frames = 0;
             DD.Main._acc = 0;
         }
-        var list = UPD[S.state] || UPD.menu;
-        for (var i = 0; i < list.length; i++) {
-            var mod = list[i];
-            try {
-                safeCall(mod, 'update', dt);
-            } catch (e) {
-                var msg = mod + ': ' + (e && e.message ? e.message : String(e));
-                if (e && e.stack) {
-                    var lines = e.stack.split('\n');
-                    msg += ' @ ' + (lines[1] ? lines[1].trim() : lines[0].trim());
+        // 배속: 낮·밤에는 같은 dt 로 시뮬레이션 update 를 N 번 돌린다(dt 를 곱하지 않음 → 충돌·관통·밸런스는 1배속과 같음).
+        // UI 는 한 번(실제 시간). 한 프레임 예산(SPEED_BUDGET ms)을 넘으면 남은 단계는 버림(느린 폰: 실제 배속이 낮아짐).
+        var want = (S.state === 'day' || S.state === 'night') ? (S.speed || 1) : 1;
+        DD.Main.turnScale = 1 / want;
+        var t0 = performance.now(), steps = 0;
+        for (var k = 0; k < want; k++) {
+            var list = UPD[S.state] || UPD.menu;
+            for (var i = 0; i < list.length; i++) {
+                var mod = list[i];
+                if (k > 0 && mod === 'UI') continue;
+                try {
+                    safeCall(mod, 'update', dt);
+                } catch (e) {
+                    var msg = mod + ': ' + (e && e.message ? e.message : String(e));
+                    if (e && e.stack) {
+                        var lines = e.stack.split('\n');
+                        msg += ' @ ' + (lines[1] ? lines[1].trim() : lines[0].trim());
+                    }
+                    logOnce(msg);
                 }
-                logOnce(msg);
             }
+            steps++;
+            if (!(S.state === 'day' || S.state === 'night')) break;   // 밤 끝·게임 오버·상점 등: 그 프레임은 여기까지
+            if (performance.now() - t0 > DD.Main.speedBudget) break;
         }
+        // 실제로 돈 배속(지수 평균) — HUD 표시용
+        DD.Main.effSpeed = want > 1 ? DD.Main.effSpeed + (steps - DD.Main.effSpeed) * 0.1 : 1;
+        if (want <= 1) DD.Main.effSpeed = 1;
+        updateSpeedHud(want);
         try {
             safeCall('Render', 'draw');
         } catch (e) {
@@ -169,6 +184,45 @@
             }
             logOnce(msg);
         }
+    }
+
+    // ---- 배속 ----
+    var SPEEDS = [1, 2, 3, 5, 10];
+    var SPEED_BUDGET = 10;      // ms: 한 프레임에 시뮬레이션에 쓸 최대 시간(그리기는 별도)
+    var speedHud = { k: '', el: null };
+    function setSpeed(n) {
+        if (SPEEDS.indexOf(n) < 0) n = 1;
+        S.speed = n;
+        DD.Main.effSpeed = n;
+        updateSpeedHud(n);
+        if (DD.Bus) DD.Bus.emit('speed:change', { speed: n });
+    }
+    function cycleSpeed() {
+        if (!(S.state === 'day' || S.state === 'night' || S.state === 'paused' || S.state === 'shop' || S.state === 'house')) return;
+        var i = SPEEDS.indexOf(S.speed || 1);
+        setSpeed(SPEEDS[(i + 1) % SPEEDS.length]);
+    }
+    function updateSpeedHud(want) {
+        var el = speedHud.el || (speedHud.el = document.getElementById('btn-speed'));
+        if (!el) return;
+        var sp = S.speed || 1, eff = Math.round(DD.Main.effSpeed * 10) / 10;
+        var slow = sp > 1 && want > 1 && eff < sp * 0.85;
+        var txt = '⏩ 배속 x' + sp + (slow ? ' · 실제 x' + eff.toFixed(1) : '');
+        var show = S.state === 'day' || S.state === 'night' || S.state === 'paused' || S.state === 'shop' || S.state === 'house';
+        var key = txt + show;
+        if (key === speedHud.k) return;
+        speedHud.k = key;
+        el.textContent = txt;
+        el.classList.toggle('on', sp > 1);
+        el.classList.toggle('show', show);
+    }
+    function bindSpeedButton() {
+        var el = document.getElementById('btn-speed');
+        if (!el) return;
+        var lastTouch = 0;
+        el.addEventListener('touchstart', function (e) { e.preventDefault(); e.stopPropagation(); lastTouch = Date.now(); cycleSpeed(); }, { passive: false });
+        el.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+        el.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); if (Date.now() - lastTouch < 600) return; cycleSpeed(); el.blur(); });
     }
 
     // 탭이 정말로 숨겨졌을 때만 일시정지(클릭·창 전환 순간 잠깐 hidden 이 됐다가 바로 돌아오는 경우는 무시)
@@ -188,8 +242,15 @@
         _last: 0,
         _acc: 0,
         _frames: 0,
+        effSpeed: 1,
+        speedBudget: SPEED_BUDGET,
+        turnScale: 1,
+        setSpeed: setSpeed,
+        cycleSpeed: cycleSpeed,
+        speeds: SPEEDS,
         init: function () {
             initAll();
+            bindSpeedButton();
             document.addEventListener('visibilitychange', onVis);
             preload();
         },

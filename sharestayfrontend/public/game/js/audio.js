@@ -42,8 +42,11 @@
     var ambNextAt = 0;
     var alarmUntil = 0;
 
+    // 소리 전용 난수(게임 난수 Math.random 을 쓰지 않음 → 소리가 몇 번 나든 게임 진행은 같음, 배속 결정성)
+    var arndS = 0x2545F491;
+    function arnd() { arndS ^= arndS << 13; arndS ^= arndS >>> 17; arndS ^= arndS << 5; return (arndS >>> 0) / 4294967296; }
     function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
-    function rand(a, b) { return a + Math.random() * (b - a); }
+    function rand(a, b) { return a + arnd() * (b - a); }
     function S() { return DD.State || {}; }
 
     // ------------------------------------------------------------------
@@ -102,7 +105,7 @@
         var len = Math.floor(ctx.sampleRate * 2);
         noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
         var d = noiseBuffer.getChannelData(0);
-        for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        for (var i = 0; i < len; i++) d[i] = arnd() * 2 - 1;
     }
 
     function buildReverb() {
@@ -113,7 +116,7 @@
             for (var c = 0; c < 2; c++) {
                 var d = buf.getChannelData(c);
                 for (var i = 0; i < len; i++) {
-                    d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+                    d[i] = (arnd() * 2 - 1) * Math.pow(1 - i / len, 3);
                 }
             }
             reverb.buffer = buf;
@@ -188,6 +191,9 @@
     function canPlay(name, minGap) {
         if (!running()) return false;
         if (voices > MAX_VOICES) return false;
+        // 배속이면 같은 소리 간격을 늘리고 동시 소리 수를 줄임(10배속에 소리가 쌓이지 않게)
+        var sp = S().speed || 1;
+        if (sp > 1) { if (voices > MAX_VOICES / 2) return false; minGap = Math.max(minGap || 0, 0.035) * Math.min(3, 0.5 + sp * 0.25); }
         var t = ctx.currentTime;
         var last = lastPlay[name];
         if (last !== undefined && (t - last) < minGap) return false;
@@ -275,7 +281,7 @@
         var src = ctx.createBufferSource();
         src.buffer = noiseBuffer;
         src.loop = true;
-        var off = Math.random() * 1.5;
+        var off = arnd() * 1.5;
         var g = ctx.createGain();
         envelope(g, t, o.peak || 0.2, att, dur);
         var f = ctx.createBiquadFilter();
@@ -481,7 +487,7 @@
         if (!cand.length) return;
         var sum = 0;
         for (var j = 0; j < cand.length; j++) sum += cand[j].w;
-        var r = Math.random() * sum;
+        var r = arnd() * sum;
         for (var k = 0; k < cand.length; k++) {
             r -= cand[k].w;
             if (r <= 0) { groanAt(cand[k].z, false); break; }
@@ -751,7 +757,7 @@
                 }
                 if (i % 16 === 8) tone({ t: t, type: 'sine', freq: chord[0] / 2, dur: beat * 6, attack: 0.05, peak: 0.06 * vol, dest: musicGain });
                 var arp = [0, 1, 2, 1, 2, 0, 1, 2];
-                if (i % 2 === 0 || Math.random() < 0.3) {
+                if (i % 2 === 0 || arnd() < 0.3) {
                     var nf = chord[arp[i % 8]] * 2;
                     tone({ t: t, type: 'sine', freq: nf, dur: beat * 0.9, peak: 0.03 * vol, dest: musicGain, verb: 0.4 });
                 }
@@ -770,7 +776,7 @@
                     tone({ t: t, type: 'triangle', freq: n * 2, dur: nb * 6, attack: 0.6, peak: 0.03 * v2, filter: { type: 'lowpass', freq: 900 }, dest: musicGain, verb: 0.6 });
                     tone({ t: t, type: 'triangle', freq: n * 2 * 1.189, dur: nb * 6, attack: 0.8, peak: 0.018 * v2, filter: { type: 'lowpass', freq: 900 }, dest: musicGain, verb: 0.6 });
                 }
-                if (i % 16 === 12 && Math.random() < 0.6) {
+                if (i % 16 === 12 && arnd() < 0.6) {
                     tone({ t: t, type: 'sine', freq: rand(880, 990), dur: 1.4, peak: 0.025 * v2, dest: musicGain, verb: 0.9 });
                 }
                 music.nextT += nb;

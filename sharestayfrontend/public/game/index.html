@@ -93,6 +93,10 @@
   #weapon-chip .wa.empty{color:var(--red);}
   #weapon-chip .ws{font-size:11px;color:var(--dim);}
   #btn-night{pointer-events:auto;font-size:16px;padding:9px 16px;}
+  #btn-speed{display:none;pointer-events:auto;font-size:13px;padding:5px 11px;background:#2b3442;color:#fff;border:2px solid rgba(255,255,255,.25);font-variant-numeric:tabular-nums;}
+  #btn-speed.show{display:block;}
+  #btn-speed.on{background:#ff8a3d;color:#2a1200;border-color:#ffd23f;}
+  body.touch #btn-speed{font-size:12px;padding:4px 9px;}
   #btn-night small{display:block;font-size:11px;font-weight:700;opacity:.8;}
   #crosshair{position:absolute;top:50%;left:50%;width:24px;height:24px;transform:translate(-50%,-50%);}
   #crosshair:before,#crosshair:after{content:"";position:absolute;background:var(--green);box-shadow:0 0 0 1px rgba(0,0,0,.6);}
@@ -392,6 +396,7 @@
         <span class="sep"></span>
         <span class="cn">🪙 <span id="coin-display">0</span></span>
       </div>
+      <button class="btn" id="btn-speed" aria-label="게임 배속 (T)" title="게임 배속 (T 키)">⏩ 배속 x1</button>
       <div id="combo-badge"></div>
       <div class="chip" id="mission-display"></div>
       <div class="chip" id="revive-display"></div>
@@ -533,24 +538,25 @@
 
   <div id="toast-container"></div>
 
-  <script src="js/core.js"></script>
-  <script src="js/config.js"></script>
-  <script src="js/data.js"></script>
-  <script src="js/maps.js"></script>
-  <script src="js/assets.js"></script>
-  <script src="js/map.js"></script>
-  <script src="js/input.js"></script>
-  <script src="js/audio.js"></script>
-  <script src="js/player.js"></script>
-  <script src="js/weapons.js"></script>
-  <script src="js/zombies.js"></script>
-  <script src="js/turrets.js"></script>
-  <script src="js/house.js"></script>
-  <script src="js/economy.js"></script>
-  <script src="js/daynight.js"></script>
-  <script src="js/ai.js"></script>
-  <script src="js/render.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/main.js"></script>
+  <script src="js/core.js?v=1126z1"></script>
+  <script src="js/config.js?v=1126z1"></script>
+  <script src="js/data.js?v=1126z1"></script>
+  <script src="js/maps.js?v=1126z1"></script>
+  <script src="js/assets.js?v=1126z1"></script>
+  <script src="js/map.js?v=1126z1"></script>
+  <script src="js/input.js?v=1126z1"></script>
+  <script src="js/audio.js?v=1126z1"></script>
+  <script src="js/player.js?v=1126z1"></script>
+  <script src="js/weapons.js?v=1126z1"></script>
+  <script src="js/zombies.js?v=1126z1"></script>
+  <script src="js/turrets.js?v=1126z1"></script>
+  <script src="js/house.js?v=1126z1"></script>
+  <script src="js/economy.js?v=1126z1"></script>
+  <script src="js/daynight.js?v=1126z1"></script>
+  <script src="js/ai.js?v=1126z1"></script>
+  <script src="js/gfx.js?v=1126z1"></script>
+  <script src="js/render.js?v=1126z1"></script>
+  <script src="js/ui.js?v=1126z1"></script>
+  <script src="js/main.js?v=1126z1"></script>
 </body>
 </html>

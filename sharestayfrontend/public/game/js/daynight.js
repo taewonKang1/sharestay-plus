@@ -305,19 +305,7 @@
     return DD.State.hp <= 0;
   }
 
-  function resetPlayerPosition() {
-    var map = DD.Map;
-    var ps = map && map.getPlayerStart ? map.getPlayerStart() : null;
-    if (ps) {
-      DD.State.px = ps[0] + 0.5;
-      DD.State.py = ps[1] + 0.5;
-      DD.State.dir = ps[2] || 0;
-      DD.State.pitch = 0;
-      DD.State.floor = 0;
-    }
-  }
-
-  // 아침: 쓰러져 있었을 때만 부활(부활 알림은 그때만), 아니면 체력 회복 + 집 안으로
+  // 아침: 쓰러져 있었을 때만 부활(부활 알림은 그때만), 아니면 체력 회복(자리는 그대로)
   function handlePlayerMorning() {
     DayNight._reviveT = 0;
     DD.State.reviveT = 0;
@@ -325,7 +313,7 @@
       if (DD.Player && DD.Player.revive) { DD.Player.revive(); }
     } else {
       DD.State.hp = DD.State.maxHp;
-      resetPlayerPosition();
+      // 낮·밤이 바뀌어도 플레이어는 서 있던 자리(층·방향·시선 그대로)에 남는다
     }
   }
 
