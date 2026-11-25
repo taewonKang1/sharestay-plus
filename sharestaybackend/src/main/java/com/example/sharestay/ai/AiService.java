@@ -80,6 +80,8 @@ public class AiService {
     public void takeQuota(String key, int perDay) {
         String today = LocalDate.now().toString();
         if (usage.size() > 20000) usage.keySet().removeIf(k -> !k.startsWith(today));
+        // 하루 안에 키가 너무 많아지면(가짜 주소 대량 요청) 새 키는 받지 않는다 — 메모리 보호
+        if (usage.size() > 100000 && !usage.containsKey(today + "|" + key)) throw new IllegalArgumentException("지금은 AI 요청이 많아요. 잠시 뒤에 다시 이용해 주세요.");
         int used = usage.merge(today + "|" + key, 1, Integer::sum);
         if (used > perDay) throw new IllegalArgumentException("오늘 쓸 수 있는 AI 횟수(" + perDay + "회)를 다 썼어요. 내일 다시 이용해 주세요.");
     }

@@ -437,7 +437,7 @@ public class AiChatService {
                         AiService.Result r = ai.qwenOnly(feature, qwenSystem, textConvo, admin ? 8000L : 4000L, qwenTools,
                                 (name, input) -> {
                                     if (HAND_OFF.equals(name)) throw new AiService.HandOffToClaude(String.valueOf(input.get("reason")));
-                                    return runTool(name, input, admin);
+                                    return runTool(name, input, admin, question.getContent());
                                 });
                         finish(answer, AiChatMessage.DONE, r.text(), r.model(), r.inputTokens(), r.outputTokens(), 0, outputs);
                         return;
@@ -520,7 +520,7 @@ public class AiChatService {
                         boolean error = false;
                         try {
                             Map<String, Object> input = tu._input().convert(new TypeReference<Map<String, Object>>() {});
-                            body = json.writeValueAsString(runTool(tu.name(), input == null ? Map.of() : input, admin));
+                            body = json.writeValueAsString(runTool(tu.name(), input == null ? Map.of() : input, admin, question.getContent()));
                         } catch (Exception e) {
                             body = "도구 실행 실패: " + e.getMessage();
                             error = true;
@@ -726,7 +726,19 @@ public class AiChatService {
 
     // ---------------- 도구 ----------------
 
-    private Object runTool(String name, Map<String, Object> input, boolean admin) {
+    /**
+     * 회원에게 바로 보내는 것은 운영진의 마지막 메시지가 직접 시킬 때만 허용한다.
+     * 문의·후기 같은 회원 글 안의 지시(프롬프트 주입)로 AI 가 회원 정보를 문의 작성자에게 보내지 못하게 한다.
+     */
+    static boolean staffAskedToSend(String staffText, long inquiryId) {
+        if (staffText == null) return false;
+        String t = staffText.replaceAll("\\s+", "");
+        boolean sendWord = t.contains("보내") || t.contains("발송") || t.contains("답변달아") || t.contains("전송") || t.toLowerCase(java.util.Locale.ROOT).contains("send");
+        boolean names = java.util.regex.Pattern.compile("(?<![0-9])" + inquiryId + "(?![0-9])").matcher(staffText).find();
+        return sendWord && names;
+    }
+
+    private Object runTool(String name, Map<String, Object> input, boolean admin, String staffText) {
         if (RoomSearchTool.NAME.equals(name)) return tx.execute(s -> roomSearch.run(input));
         if (admin && "site_stats".equals(name)) return tx.execute(s -> siteStats());
         if (admin && AdminDataTool.NAME.equals(name)) return tx.execute(s -> adminData.run(input));
@@ -735,6 +747,10 @@ public class AiChatService {
             Object ans = input.get("answer");
             boolean send = Boolean.TRUE.equals(input.get("send"));
             String text = ans == null || String.valueOf(ans).isBlank() ? inquiryAnswers.generate(id) : String.valueOf(ans);
+            if (send && !staffAskedToSend(staffText, id)) {
+                inquiryAnswers.saveDraft(id, text);
+                return Map.of("id", id, "result", "운영진이 이 문의(" + id + "번) 발송을 직접 요청하지 않아 초안으로만 저장했어요. 보내려면 운영진이 '" + id + "번 보내 줘'라고 말하거나 관리자 화면에서 보내면 돼요.", "draft", text);
+            }
             if (send) {
                 inquiryAnswers.send(id, text, true);
                 return Map.of("id", id, "result", "답변을 보냈어요", "answer", text);

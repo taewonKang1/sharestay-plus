@@ -38,6 +38,8 @@ public class PasswordResetService {
     static final int MAX_PER_ACCOUNT = 3;
     static final Duration ACCOUNT_WINDOW = Duration.ofMinutes(15);
     static final int MAX_PER_IP_PER_MINUTE = 5;
+    /** IP 당 1분 창, 키 최대 20000개 (가짜 IP 로 메모리를 키우지 못하게) */
+    private final com.example.sharestay.security.IpRateLimiter ipLimiter = new com.example.sharestay.security.IpRateLimiter(60_000, MAX_PER_IP_PER_MINUTE, 20_000);
 
     private final UserRepository userRepository;
     private final PasswordResetTokenRepository tokenRepository;
@@ -45,9 +47,7 @@ public class PasswordResetService {
     private final MailService mailService;
     private final String frontendUrl;
     private final SecureRandom random = new SecureRandom();
-    private final Map<String, Window> ipWindows = new ConcurrentHashMap<>();
 
-    private record Window(long minute, int count) {}
 
     public PasswordResetService(UserRepository userRepository,
                                 PasswordResetTokenRepository tokenRepository,
@@ -81,6 +81,11 @@ public class PasswordResetService {
             return;
         }
         User user = found.get();
+        // 운영진 계정은 메일 재설정으로 넘어가지 않게 막는다 (메일함을 잃거나 남의 도메인이면 계정 탈취로 이어진다)
+        if (user.getRole() != null && "ADMIN".equalsIgnoreCase(String.valueOf(user.getRole()))) {
+            log.info("운영진 계정 비밀번호 재설정 요청 무시 (user {})", user.getId());
+            return;
+        }
         Instant now = Instant.now();
         if (tokenRepository.countByUserIdAndCreatedAtAfter(user.getId(), now.minus(ACCOUNT_WINDOW)) >= MAX_PER_ACCOUNT) {
             log.info("비밀번호 재설정 요청 한도 초과 (user {})", user.getId());
@@ -138,15 +143,10 @@ public class PasswordResetService {
     @Transactional
     public void purgeOldTokens() {
         tokenRepository.deleteOlderThan(Instant.now().minus(Duration.ofDays(1)));
-        ipWindows.clear();
     }
 
     private void checkIpLimit(String ip) {
-        String key = ip == null ? "unknown" : ip;
-        long minute = System.currentTimeMillis() / 60_000;
-        Window w = ipWindows.merge(key, new Window(minute, 1),
-                (old, n) -> old.minute() == minute ? new Window(minute, old.count() + 1) : n);
-        if (w.count() > MAX_PER_IP_PER_MINUTE) {
+        if (!ipLimiter.tryAcquire(ip == null ? "unknown" : ip)) {
             throw new IllegalStateException("요청이 너무 많습니다. 1분 뒤에 다시 시도해 주세요.");
         }
     }

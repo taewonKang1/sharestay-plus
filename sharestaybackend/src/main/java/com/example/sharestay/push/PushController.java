@@ -37,8 +37,8 @@ public class PushController {
 
     @PostMapping("/unsubscribe")
     public Map<String, Object> unsubscribe(Authentication auth, @RequestBody EndpointRequest body) {
-        me(auth);
-        pushService.unsubscribe(body == null ? null : body.endpoint());
+        Long uid = me(auth);
+        pushService.unsubscribe(uid, body == null ? null : body.endpoint());
         return Map.of("ok", true);
     }
 

@@ -258,6 +258,12 @@ public class RoomService {
         Room room = roomRepository.findById(roomId)
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다."));
         assertCanModify(room);
+        if (!com.example.sharestay.security.SecurityUtils.isAdmin() && room.isVerifiedRoom()) {
+            List<String> before = imageUrlsOf(room);
+            boolean adds = files != null && files.stream().anyMatch(f -> f != null && !f.isEmpty());
+            boolean removes = keepUrls == null || !keepUrls.containsAll(before);
+            if (adds || removes) room.clearVerified();
+        }
 
         List<String> oldUrls = imageUrlsOf(room);
         // 남길 사진: 이 방에 실제로 있던 사진만, 순서는 요청한 순서대로 (keepUrls가 null이면 모두 교체)
@@ -298,7 +304,14 @@ public class RoomService {
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("방을 찾을 수 없습니다."));
         assertCanModify(room);
 
+        String oldAddress = room.getAddress();
+        Object oldRent = room.getRentPrice(), oldDeposit = room.getDeposit();
         room.update(request);
+        if (!com.example.sharestay.security.SecurityUtils.isAdmin() && (!java.util.Objects.equals(oldAddress, room.getAddress())
+                || !java.util.Objects.equals(oldRent, room.getRentPrice())
+                || !java.util.Objects.equals(oldDeposit, room.getDeposit()))) {
+            room.clearVerified();
+        }
 
         // 위도/경도가 null이거나 0일 경우 DB에 null로 저장
         if (room.getLatitude() == null || room.getLatitude() == 0.0) {

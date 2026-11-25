@@ -36,7 +36,8 @@ public class LoginController {
     /** 실패 횟수: "ip|..." 또는 "user|..." → [창 시작(분), 실패 수] */
     private final java.util.Map<String, long[]> failures = new java.util.concurrent.ConcurrentHashMap<>();
     private static final int IP_LIMIT = 20;      // IP당 15분에 20번 실패하면 잠시 막음
-    private static final int USER_LIMIT = 10;    // 계정당 15분에 10번 실패하면 잠시 막음
+    private static final int USER_IP_LIMIT = 10; // 같은 IP에서 한 계정에 15분 10번 실패하면 그 IP만 막음
+    private static final int USER_LIMIT = 100;   // 계정 전체로는 15분 100번 (남이 일부러 틀려서 주인을 잠그기 어렵게)
     private static final long WINDOW_MIN = 15;
 
     private boolean blocked(String key, int limit) {
@@ -60,7 +61,8 @@ public class LoginController {
         Long attemptedUserId = null;
         String ipKey = "ip|" + com.example.sharestay.loginlog.LoginRecordService.clientIp(http);
         String userKey = "user|" + String.valueOf(loginRequest.getUsername()).trim().toLowerCase();
-        if (blocked(ipKey, IP_LIMIT) || blocked(userKey, USER_LIMIT)) {
+        String userIpKey = userKey + "|" + ipKey;
+        if (blocked(ipKey, IP_LIMIT) || blocked(userIpKey, USER_IP_LIMIT) || blocked(userKey, USER_LIMIT)) {
             loginRecordService.record(http, null, loginRequest.getUsername(), "PASSWORD", false, "RATE_LIMITED");
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .body(Map.of("message", "로그인 시도가 너무 많아요. 15분 뒤에 다시 시도해 주세요."));
@@ -95,6 +97,7 @@ public class LoginController {
                     .body(Map.of("accessToken", token));
         } catch (EntityNotFoundException | BadCredentialsException e) {
             fail(ipKey);
+            fail(userIpKey);
             fail(userKey);
             loginRecordService.record(http, attemptedUserId, loginRequest.getUsername(), "PASSWORD", false, "BAD_CREDENTIALS");
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)

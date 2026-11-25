@@ -157,6 +157,12 @@ public class Room {
     }
 
     public boolean isVerifiedRoom() { return Boolean.TRUE.equals(verified); }
+
+    /** 주소·가격·사진처럼 중요한 내용이 바뀌면 운영진 인증을 다시 받아야 한다 */
+    public void clearVerified() {
+        this.verified = null;
+        this.verifiedAt = null;
+    }
     public boolean isDuplicateSuspect() { return Boolean.TRUE.equals(duplicatePhotoSuspect); }
 
 

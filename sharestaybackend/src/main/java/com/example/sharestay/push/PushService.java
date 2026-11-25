@@ -89,7 +89,7 @@ public class PushService {
 
     @Transactional
     public void subscribe(Long userId, String endpoint, String p256dh, String auth, String deviceName) {
-        if (endpoint == null || !endpoint.startsWith("https://") || endpoint.length() > 700) throw new IllegalArgumentException("알림 주소가 올바르지 않습니다.");
+        if (endpoint == null || endpoint.length() > 700 || !isPushServiceUrl(endpoint)) throw new IllegalArgumentException("알림 주소가 올바르지 않습니다.");
         if (p256dh == null || auth == null || p256dh.length() > 200 || auth.length() > 100) throw new IllegalArgumentException("알림 키가 올바르지 않습니다.");
         if (subscriptions.countByUserId(userId) > 20) throw new IllegalArgumentException("알림을 받는 기기가 너무 많습니다. 안 쓰는 기기에서 알림을 꺼 주세요.");
         String dn = deviceName == null ? null : (deviceName.length() > 60 ? deviceName.substring(0, 60) : deviceName);
@@ -98,8 +98,26 @@ public class PushService {
                 () -> subscriptions.save(new PushSubscription(userId, endpoint, p256dh, auth, dn, com.example.sharestay.loginlog.LoginRecordService.now())));
     }
 
-    public void unsubscribe(String endpoint) {
-        if (endpoint != null) subscriptions.deleteByEndpoint(endpoint);
+    /** 내 기기 구독만 지운다 */
+    public void unsubscribe(Long userId, String endpoint) {
+        if (endpoint != null && userId != null) subscriptions.deleteByEndpointAndUserId(endpoint, userId);
+    }
+
+    /** 브라우저 푸시 서비스 주소만 받는다 (임의 주소로 서버가 요청을 보내지 않게) */
+    static boolean isPushServiceUrl(String endpoint) {
+        try {
+            java.net.URI u = new java.net.URI(endpoint);
+            if (!"https".equals(u.getScheme()) || u.getPort() != -1 || u.getUserInfo() != null) return false;
+            String h = u.getHost();
+            if (h == null) return false;
+            h = h.toLowerCase(java.util.Locale.ROOT);
+            return h.equals("fcm.googleapis.com") || h.equals("android.googleapis.com")
+                    || h.endsWith(".push.services.mozilla.com") || h.equals("updates.push.services.mozilla.com")
+                    || h.endsWith(".notify.windows.com")
+                    || h.equals("web.push.apple.com") || h.endsWith(".push.apple.com");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public long deviceCount(Long userId) {

@@ -46,6 +46,9 @@ public class ConversationService {
         blockService.assertCanContact(me, owner);
         Conversation conv = conversationRepository.findByRoomIdAndGuestId(room.getId(), me.getId())
                 .orElseGet(() -> {
+                    if (!currentUser.isAdmin() && !startPerDay.tryAcquire("u" + me.getId())) {
+                        throw new IllegalArgumentException("오늘은 새 문의를 더 시작할 수 없어요. 내일 다시 시도해 주세요.");
+                    }
                     Conversation c = new Conversation();
                     c.setRoom(room);
                     c.setGuest(me);
@@ -54,6 +57,7 @@ public class ConversationService {
                 });
         String first = CurrentUserService.clean(req.message(), 1000, "메시지", false);
         if (first != null) {
+            limitSend(me);
             append(conv, me, first);
         }
         return toResponse(conv, me);
@@ -102,6 +106,7 @@ public class ConversationService {
             blockService.assertCanContact(me, c.getGuest().getId().equals(me.getId()) ? c.getHostUser() : c.getGuest());
         }
         String content = CurrentUserService.clean(req == null ? null : req.content(), 1000, "메시지", true);
+        limitSend(me);
         return toMessage(append(c, me, content), me, false);
     }
 
@@ -209,6 +214,18 @@ public class ConversationService {
         String content = CurrentUserService.clean(firstMessage, 1000, "메시지", false);
         if (content != null && !content.isBlank()) append(c, me, content);
         return toResponse(c, me);
+    }
+
+    /** 한 회원이 1분 30개, 하루 500개까지 (도배·사기 검사 한도 소진 방지) */
+    private final com.example.sharestay.security.IpRateLimiter sendPerMinute = new com.example.sharestay.security.IpRateLimiter(60_000, 30, 50_000);
+    private final com.example.sharestay.security.IpRateLimiter sendPerDay = new com.example.sharestay.security.IpRateLimiter(86_400_000, 500, 50_000);
+    private final com.example.sharestay.security.IpRateLimiter startPerDay = new com.example.sharestay.security.IpRateLimiter(86_400_000, 60, 50_000);
+
+    private void limitSend(User me) {
+        if (currentUser.isAdmin()) return;
+        String k = "u" + me.getId();
+        if (!sendPerMinute.tryAcquire(k)) throw new IllegalArgumentException("메시지를 너무 빨리 보내고 있어요. 잠시 뒤에 보내 주세요.");
+        if (!sendPerDay.tryAcquire(k)) throw new IllegalArgumentException("오늘 보낼 수 있는 메시지 수를 넘었어요. 내일 다시 보내 주세요.");
     }
 
     private ConversationResponse toResponse(Conversation c, User me) {

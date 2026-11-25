@@ -162,7 +162,7 @@ public class AiController {
     @Transactional(readOnly = true)
     public Map<String, Object> chat(@RequestBody ChatRequest req, HttpServletRequest http) {
         Optional<User> me = currentUser.find();
-        ai.takeQuota(me.map(u -> "u" + u.getId()).orElse("ip" + LoginRecordService.clientIp(http)), me.isPresent() ? 40 : 15);
+        ai.takeQuota(me.map(u -> "u" + u.getId()).orElse("ip" + ipBucket(LoginRecordService.clientIp(http))), me.isPresent() ? 40 : 15);
         List<MessageParam> msgs = toMessages(req == null ? null : req.messages(), 12, 1000);
 
         StringBuilder system = new StringBuilder(SITE_GUIDE);
@@ -396,5 +396,20 @@ public class AiController {
         if (s == null) return "";
         s = s.trim();
         return s.length() > max ? s.substring(0, max) + "…" : s;
+    }
+
+    /** IPv6 는 /64 단위로 센다 (한 가입자가 주소를 바꿔 가며 한도를 피하지 못하게) */
+    static String ipBucket(String ip) {
+        if (ip == null || !ip.contains(":")) return ip;
+        String[] p = ip.split(":", -1);
+        if (ip.contains("::")) {
+            try {
+                byte[] b = java.net.InetAddress.getByName(ip).getAddress();
+                if (b.length == 16) return String.format("%02x%02x:%02x%02x:%02x%02x:%02x%02x::/64", b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
+            } catch (Exception ignored) {
+                return ip;
+            }
+        }
+        return p.length >= 4 ? String.join(":", p[0], p[1], p[2], p[3]) + "::/64" : ip;
     }
 }

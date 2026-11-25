@@ -36,9 +36,8 @@ public class PasswordResetController {
         return ResponseEntity.ok(Map.of("message", "비밀번호를 변경했습니다. 새 비밀번호로 로그인해 주세요."));
     }
 
+    /** Cloudflare 가 넣는 CF-Connecting-IP 기준 (X-Forwarded-For 첫 값은 사용자가 꾸밀 수 있다) */
     private static String clientIp(HttpServletRequest http) {
-        String fwd = http.getHeader("X-Forwarded-For");
-        if (fwd != null && !fwd.isBlank()) return fwd.split(",")[0].trim();
-        return http.getRemoteAddr();
+        return com.example.sharestay.loginlog.LoginRecordService.clientIp(http);
     }
 }

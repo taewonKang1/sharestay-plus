@@ -17,8 +17,14 @@ public class SupportInquiryController {
     private final SupportInquiryService service;
 
     /** 비회원도 작성 가능 */
+    /** 비회원도 쓸 수 있어 IP 당 1시간 5건으로 막는다 (도배·AI 자동 답변 비용 보호) */
+    private final com.example.sharestay.security.IpRateLimiter createLimiter = new com.example.sharestay.security.IpRateLimiter(3_600_000, 5, 20_000);
+
     @PostMapping
-    public ResponseEntity<InquiryResponse> create(@RequestBody InquiryCreateRequest request) {
+    public ResponseEntity<InquiryResponse> create(@RequestBody InquiryCreateRequest request, jakarta.servlet.http.HttpServletRequest http) {
+        if (!createLimiter.tryAcquire(com.example.sharestay.loginlog.LoginRecordService.clientIp(http))) {
+            throw new IllegalArgumentException("문의를 너무 자주 보냈어요. 1시간 뒤에 다시 보내 주세요.");
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(request));
     }
 

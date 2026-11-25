@@ -17,4 +17,7 @@ public interface PushSubscriptionRepository extends JpaRepository<PushSubscripti
 
     @Transactional
     void deleteByUserId(Long userId);
+
+    @Transactional
+    void deleteByEndpointAndUserId(String endpoint, Long userId);
 }

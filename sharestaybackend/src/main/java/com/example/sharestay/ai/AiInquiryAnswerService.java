@@ -68,6 +68,7 @@ public class AiInquiryAnswerService {
         if ("OFF".equals(mode) || !ai.enabled()) return;
         pool.submit(() -> {
             try {
+                ai.takeQuota("inquiry-auto", 200); // 자동 답변은 하루 200건까지 (넘으면 운영진이 직접)
                 String draft = generate(e.id());
                 if ("SEND".equals(mode)) send(e.id(), draft, true);
                 log.info("문의 {} AI {} 완료", e.id(), "SEND".equals(mode) ? "자동 답변" : "초안");
