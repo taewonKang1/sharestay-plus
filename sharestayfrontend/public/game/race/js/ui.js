@@ -150,6 +150,7 @@
       clearPopups();
       hideSteerHint();
       buildGarage();
+      try { renderGarageProgress(); } catch (e) { console.error('[ui] garage progress', e); }
     }
     if (name === 'settings') {
       clearPopups();
@@ -509,10 +510,10 @@
     var parts = ['engine', 'tires', 'nitro', 'aero'];
     var partNames = { engine: '엔진', tires: '타이어', nitro: '니트로', aero: '차체' };
     var effectTexts = {
-      engine: '최고속 +5km/h/단계',
-      tires: '핸들링 +5%/단계',
+      engine: '최고속 +5%/단계',
+      tires: '핸들링 +10%/단계',
       nitro: '니트로 +10%/단계',
-      aero: '내구 +10/단계'
+      aero: '내구 +10%/단계'
     };
     var coins = getCoins();
 
@@ -535,13 +536,13 @@
         var cumulative = '';
         if (level > 0) {
           if (part === 'engine') {
-            cumulative = '지금 +' + (level * 5) + 'km/h';
-          } else if (part === 'tires') {
             cumulative = '지금 +' + (level * 5) + '%';
+          } else if (part === 'tires') {
+            cumulative = '지금 +' + (level * 10) + '%';
           } else if (part === 'nitro') {
             cumulative = '지금 +' + (level * 10) + '%';
           } else if (part === 'aero') {
-            cumulative = '지금 +' + (level * 10);
+            cumulative = '지금 +' + (level * 10) + '%';
           }
         }
         effectSpan.textContent = effectTexts[part] + (cumulative ? ' · ' + cumulative : '');
@@ -562,7 +563,9 @@
           btn.textContent = 'MAX';
           btn.disabled = true;
         } else {
-          var cost = (level + 1) * 100;
+          // 실제로 빠지는 금액(data.js 가격표)을 그대로 보여 준다
+          var upDef = DD.Data && DD.Data.UPGRADES && DD.Data.UPGRADES[part];
+          var cost = (upDef && upDef.levels && upDef.levels[level] && upDef.levels[level].cost) || (level + 1) * 100;
           btn.textContent = '강화 ' + cost + '코인';
           if (coins < cost) {
             btn.disabled = true;
@@ -748,10 +751,25 @@
       if (n3) { n3.textContent = score; }
       lastHud.score = score;
     }
+    // 콤보: 배수와 남은 시간 게이지 (줄어드는 막대). 콤보가 0 이면 숨긴다
     if (combo !== lastHud.combo) {
       var n4 = el('hud-combo');
-      if (n4) { n4.textContent = 'x' + combo; }
+      if (n4) { n4.classList.toggle('show', combo > 0); }
+      var tx = el('hud-combo-txt');
+      if (tx) {
+        var mlt = combo <= 1 ? 1 : Math.min(8, 1 + 0.5 * (combo - 1));
+        tx.textContent = combo + ' 콤보  ×' + (Math.round(mlt * 10) / 10);
+      }
       lastHud.combo = combo;
+    }
+    if (combo > 0) {
+      var ct = S.comboTime > 0 ? S.comboTime : 4;
+      var pct = round(clamp((S.comboTimer || 0) / ct, 0, 1) * 100);
+      if (pct !== lastHud.comboPct) {
+        var gf = el('hud-combo-gauge-fill');
+        if (gf) { gf.style.width = pct + '%'; }
+        lastHud.comboPct = pct;
+      }
     }
     if (coins !== lastHud.coins) {
       var n5 = el('hud-coins');
@@ -794,7 +812,7 @@
     }
   }
 
-  function popup(text, level) {
+  function popup(text, level, side) {
     if (!DD.State || DD.State.phase !== 'playing') { return; }
     var layer = el('popup-layer');
     if (!layer) { return; }
@@ -820,10 +838,12 @@
     var node = document.createElement('div');
     node.className = 'popup' + (level === 'super' ? ' super' : '');
     node.style.position = 'absolute';
-    node.style.left = '50%';
+    // 지나간 차가 있던 쪽으로 조금 치우쳐 띄운다
+    node.style.left = side ? (50 + side * 14) + '%' : '50%';
     node.style.top = POPUP_SLOTS[slotIndex].top;
     node.style.transform = 'translateX(-50%)';
     node.style.font = '900 28px sans-serif';
+    if (window.innerHeight < 450) { node.style.fontSize = '20px'; }
     node.style.color = level === 'super' ? '#ffd84d' : '#fff';
     node.style.textShadow = '0 0 4px #000, 0 0 8px #000, 2px 2px 0 #000, -2px -2px 0 #000';
     node.style.pointerEvents = 'none';
@@ -927,6 +947,81 @@
     var rOwned = el('result-owned-coins');
     if (rOwned) {
       rOwned.textContent = '보유 코인 ' + getCoins();
+    }
+    try { renderResultProgress(); } catch (e) { console.error('[ui] progress', e); }
+  }
+
+  // ----- 미션·오늘의 목표·내 기록 (R8) -----
+  function progRow(box, text, right, done) {
+    var r = document.createElement('div');
+    r.className = 'pm' + (done ? ' done' : '');
+    var a = document.createElement('span'); a.textContent = text;
+    var b = document.createElement('span'); b.className = 'pr'; b.textContent = right;
+    r.appendChild(a); r.appendChild(b);
+    box.appendChild(r);
+  }
+  function progHead(box, text) {
+    var h = document.createElement('div'); h.className = 'ph'; h.textContent = text; box.appendChild(h);
+  }
+  function fmtGoal(v, goal) {
+    if (goal >= 1000 && goal % 1000 === 0 && goal < 100000) { return (v / 1000).toFixed(1) + '/' + (goal / 1000) + 'km'; }
+    return Math.floor(v) + '/' + goal;
+  }
+
+  function renderResultProgress() {
+    var box = el('result-missions'), rk = el('result-rank');
+    if (box) { box.textContent = ''; }
+    if (rk) { rk.textContent = ''; }
+    var P = DD.Save && DD.Save.getProgress ? DD.Save.getProgress() : null;
+    var last = P && P.last;
+    if (!last) { return; }
+    var done = 0;
+    for (var i = 0; i < last.missions.length; i++) { if (last.missions[i].done) { done++; } }
+    for (var j = 0; j < last.daily.length; j++) { if (last.daily[j].fresh) { done++; } }
+    if (rk) {
+      var t = last.rank ? '내 기록 ' + last.rank + '위' : '내 기록 TOP 10 밖';
+      if (last.rank === 1 && last.prevBest > 0) { t += ' (최고 기록 경신!)'; }
+      else if (last.rank !== 1) { t += ' · 1위까지 ' + Math.max(0, last.best - round(DD.State.score)).toLocaleString() + '점'; }
+      if (done) { t += ' · 미션 ' + done + '개 +' + last.reward + 'C'; }
+      rk.textContent = t;
+    }
+    if (!box) { return; }
+    progHead(box, '미션');
+    for (var a = 0; a < last.missions.length; a++) {
+      var m = last.missions[a];
+      progRow(box, (m.done ? '✔ ' : '') + m.text, m.done ? '+' + m.reward + 'C' : fmtGoal(m.value, m.goal), m.done);
+    }
+    if (last.daily.length) { progHead(box, '오늘의 목표'); }
+    for (var b = 0; b < last.daily.length; b++) {
+      var d = last.daily[b];
+      progRow(box, (d.done ? '✔ ' : '') + d.text, d.fresh ? '+' + d.reward + 'C' : d.done ? '완료' : fmtGoal(d.value, d.goal), d.done);
+    }
+  }
+
+  function renderGarageProgress() {
+    var box = el('garage-missions');
+    if (!box) { return; }
+    box.textContent = '';
+    var P = DD.Save && DD.Save.getProgress ? DD.Save.getProgress() : null;
+    if (!P) { return; }
+    var defs = (DD.Data && DD.Data.MISSIONS) || [], dd = (DD.Data && DD.Data.DAILY_GOALS) || [];
+    var find = function (list, id) { for (var i = 0; i < list.length; i++) { if (list[i].id === id) { return list[i]; } } return null; };
+    progHead(box, '미션 (한 판 기준)');
+    for (var i = 0; i < P.missions.active.length; i++) {
+      var m = find(defs, P.missions.active[i]);
+      if (m) { progRow(box, m.text, '+' + m.reward + 'C', false); }
+    }
+    if (P.daily.ids.length) { progHead(box, '오늘의 목표'); }
+    for (var j = 0; j < P.daily.ids.length; j++) {
+      var d = find(dd, P.daily.ids[j]);
+      if (d) { var ok = P.daily.done.indexOf(d.id) >= 0; progRow(box, (ok ? '✔ ' : '') + d.text, ok ? '완료' : '+' + d.reward + 'C', ok); }
+    }
+    if (P.runs.length) {
+      progHead(box, '내 기록 TOP 3');
+      for (var k = 0; k < Math.min(3, P.runs.length); k++) {
+        var r = P.runs[k];
+        progRow(box, (k + 1) + '위  ' + (r.dist / 1000).toFixed(1) + 'km · 콤보 ' + r.combo, r.score.toLocaleString() + '점', false);
+      }
     }
   }
 
@@ -1049,8 +1144,10 @@
         if (!payload) { return; }
         var isSuper = payload.level === 'super';
         var pts = payload.score || (isSuper ? 500 : 150);
-        var text = isSuper ? '초근접 칼치기! +' + pts : '칼치기! +' + pts;
-        popup(text, isSuper ? 'super' : 'close');
+        var m = payload.mult || 1;
+        var text = (isSuper ? '초근접 칼치기! +' : '칼치기! +') + pts + (m > 1 ? ' ×' + (Math.round(m * 10) / 10) : '');
+        if (payload.slingshot) { text = '새총! ' + text; }
+        popup(text, isSuper ? 'super' : 'close', payload.side || 0);
       });
       DD.Bus.on('crash', function (payload) {
         if (!payload) { return; }

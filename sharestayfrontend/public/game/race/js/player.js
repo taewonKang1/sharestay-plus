@@ -13,7 +13,7 @@
   var OVERSPEED_DECEL = 14;      // 니트로가 끝난 뒤 최고속도로 돌아오는 감속 (km/h per s)
   var BASE_SPEED = 100;
   var BRAKE_DECEL = 40;
-  var CURVE_FORCE = 0.3;
+  var CURVE_FORCE = 0.22;        // 차선/초 (curve 1, 최고속도 기준)
   var GRAZE_DURABILITY = 8;
   var GRAZE_SPEED_MULT = 0.9;
   var GRAZE_INVINCIBLE = 0.5;
@@ -45,6 +45,10 @@
   var _log = {};
   var _crashFrame = -1;
   var _steerVel = 0;
+  // 슬립스트림 (2026-11 R5): 같은 차선 앞차 3~15m 뒤에 붙어 있으면 1.2초에 걸쳐 0→1 로 찬다.
+  // 차 있는 동안 최고속도 +6%, 니트로 자연 충전 1.5배. 0.8 이상 찬 상태에서 빠져나오면 1.5초 동안 '새총' (다음 칼치기 1.5배)
+  var DRAFT_MIN = 3, DRAFT_MAX = 15, DRAFT_FILL = 1.2, DRAFT_SPEED = 0.06, SLING_TIME = 1.5;
+  var _draft = 0;
 
   var _cfg = {
     playerMaxSpeed: 1,
@@ -144,16 +148,8 @@
   function _currentSegment() {
     var road = window.DD.Road;
     if (!road || typeof road.getSegments !== 'function') return null;
-    var segs = road.getSegments();
-    if (!segs || !segs.length) return null;
-    var pz = window.DD.State.playerZ;
-    var best = null;
-    var bestD = Infinity;
-    for (var i = 0; i < segs.length; i++) {
-      var d = Math.abs(segs[i].z - pz);
-      if (d < bestD) { bestD = d; best = segs[i]; }
-    }
-    return best;
+    if (typeof road.segmentAt === 'function') return road.segmentAt(window.DD.State.playerZ);
+    return null;
   }
 
   function _roadHalf() {
@@ -299,7 +295,7 @@
     } else {
       s.nitroActive = false;
       // 버튼을 누른 채로는 자연 충전하지 않는다 (바닥난 뒤 조금 찼다고 켜졌다 꺼졌다 하지 않게). 추월·아이템 충전은 그대로 들어온다
-      if (!input.nitro) s.nitro = Math.min(100, s.nitro + NITRO_REGEN * eff * dt);
+      if (!input.nitro) s.nitro = Math.min(100, s.nitro + NITRO_REGEN * eff * (_draft > 0.5 ? 1.5 : 1) * dt);
     }
   }
 
@@ -331,11 +327,15 @@
     }
 
     s.playerX += _steerVel * dt;
+    s.steerN = maxSteer > 0 ? _steerVel / maxSteer : 0;
 
+    // 원심력: 굽은 길에서 바깥쪽으로 밀린다 (오른쪽으로 굽으면 왼쪽으로). 최고속도에서 산길 급커브(curve 6)는
+    // 핸들을 절반쯤 계속 꺾어야 버틸 정도. 니트로로 최고속도를 넘어도 1.25배까지만 세진다 (조종 불능 방지)
     var seg = _currentSegment();
     if (seg && seg.curve) {
-      var force = (s.speed / _stats.maxSpeed) * seg.curve * CURVE_FORCE;
-      s.playerX += force * dt;
+      var sp = s.speed / _stats.maxSpeed;
+      if (sp > 1.25) sp = 1.25;
+      s.playerX -= sp * seg.curve * CURVE_FORCE * dt;
     }
 
     if (s.playerX > limit) {
@@ -347,9 +347,22 @@
     }
   }
 
+  function _updateDraft(dt) {
+    var s = window.DD.State;
+    var T = window.DD.Traffic;
+    var g = (T && T.draftGap) ? T.draftGap(s.playerX, s.playerZ) : -1;
+    var inDraft = g >= DRAFT_MIN && g <= DRAFT_MAX && s.speed > _stats.maxSpeed * 0.4;
+    var was = _draft;
+    if (inDraft) _draft = Math.min(1, _draft + dt / DRAFT_FILL);
+    else _draft = Math.max(0, _draft - dt / 0.5);
+    if (!inDraft && was >= 0.8) s.slingshot = SLING_TIME;
+    else if (s.slingshot > 0) s.slingshot = Math.max(0, s.slingshot - dt);
+    s.draft = _draft;
+  }
+
   function _updateSpeed(dt, input) {
     var s = window.DD.State;
-    var maxSpeed = _stats.maxSpeed;
+    var maxSpeed = _stats.maxSpeed * (1 + DRAFT_SPEED * _draft);
     var accel = _stats.accel;
 
     if (_reaccelTimer > 0) {
@@ -474,6 +487,7 @@
 
     try {
       var input = _readInput();
+      _updateDraft(dt);
       _updateNitro(dt, input);
       _updateSteering(dt, input);
       _updateSpeed(dt, input);
@@ -524,8 +538,12 @@
     _log = {};
     _crashFrame = -1;
     _steerVel = 0;
+    _draft = 0;
 
     var s = window.DD.State;
+    s.draft = 0;
+    s.slingshot = 0;
+    s.carMaxSpeed = _stats.maxSpeed;
     s.durability = _stats.durability;
     s.maxDurability = _stats.durability;
     s.crashes = 0;

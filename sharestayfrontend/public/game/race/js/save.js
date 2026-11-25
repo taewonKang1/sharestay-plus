@@ -269,6 +269,7 @@
     DD.Bus.on('race:start', function () {
       _raceEndHandled = false;
     });
+    hookProgress();
 
     DD.Bus.on('race:end', function (p) {
       if (_raceEndHandled) {
@@ -282,6 +283,7 @@
       var closePasses = p && typeof p.closePasses === 'number' ? p.closePasses : 0;
 
       addCoins(coins);
+      try { finishRunProgress(p); } catch (e) { console.error('[save] progress', e); }
       recordBest('endless', score, distance);
 
       _save.totalClosePasses += Math.round(closePasses);
@@ -451,6 +453,163 @@
     persist();
   }
 
+  // ===================== 진행 요소 (2026-11 R8): 미션·오늘의 목표·내 기록 TOP 10 =====================
+  // 모두 이 기기(localStorage)에만 저장한다. 한 판 동안 runStats 를 세고, 판이 끝나면 달성을 판정해 코인을 준다.
+  var KEY_MISSIONS = 'kr_missions_v1';
+  var KEY_DAILY = 'kr_daily_v1';
+  var KEY_RUNS = 'kr_runs_v1';
+  var runStats = null;
+  var lastCleanZ = 0;
+  var progResult = null;
+
+  function newRunStats() {
+    return { passes: 0, supers: 0, maxCombo: 0, distance: 0, cleanDist: 0, heavyPasses: 0, nitroPasses: 0, curvePasses: 0, slingshots: 0, coinsPicked: 0, score: 0 };
+  }
+
+  function missionDefs() { return (DD.Data && DD.Data.MISSIONS) || []; }
+  function dailyDefs() { return (DD.Data && DD.Data.DAILY_GOALS) || []; }
+  function findDef(list, id) { for (var i = 0; i < list.length; i++) { if (list[i].id === id) { return list[i]; } } return null; }
+
+  function todayKey() {
+    var d = new Date();
+    return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  }
+
+  // 미션 3개: 아직 안 한 것 중 쉬운 순서로 채운다 (다 깼으면 처음부터 다시)
+  function getMissions() {
+    var st = readJSON(KEY_MISSIONS, { active: [], done: [] });
+    var defs = missionDefs();
+    if (!st.active) { st.active = []; }
+    if (!st.done) { st.done = []; }
+    st.active = st.active.filter(function (id) { return !!findDef(defs, id); });
+    var guard = 0;
+    while (st.active.length < 3 && defs.length >= 3 && guard++ < 100) {
+      var pick = null;
+      // 같은 종류(stat)가 이미 걸려 있으면 건너뛴다 → 칼치기·콤보·거리처럼 서로 다른 미션 3개
+      var usedStats = {};
+      for (var u = 0; u < st.active.length; u++) { var ud = findDef(defs, st.active[u]); if (ud) { usedStats[ud.stat] = 1; } }
+      for (var pass = 0; pass < 2 && !pick; pass++) {
+        for (var i = 0; i < defs.length; i++) {
+          var id = defs[i].id;
+          if (st.active.indexOf(id) < 0 && st.done.indexOf(id) < 0 && (pass === 1 || !usedStats[defs[i].stat])) { pick = id; break; }
+        }
+      }
+      if (!pick) { st.done = []; continue; }
+      st.active.push(pick);
+    }
+    writeJSON(KEY_MISSIONS, st);
+    return st;
+  }
+
+  function getDaily() {
+    var key = todayKey();
+    var st = readJSON(KEY_DAILY, { date: 0, ids: [], done: [] });
+    if (st.date !== key) {
+      var defs = dailyDefs();
+      var h = key;
+      var a = defs.length ? Math.abs((h * 2654435761) | 0) % defs.length : 0;
+      var b = defs.length > 1 ? (a + 1 + Math.abs((h * 40503) | 0) % (defs.length - 1)) % defs.length : a;
+      st = { date: key, ids: defs.length ? [defs[a].id, defs[b].id] : [], done: [] };
+      writeJSON(KEY_DAILY, st);
+    }
+    return st;
+  }
+
+  function getRuns() {
+    var r = readJSON(KEY_RUNS, { list: [] });
+    return r.list || [];
+  }
+
+  function statValue(stat) { return runStats && typeof runStats[stat] === 'number' ? runStats[stat] : 0; }
+
+  function finishRunProgress(p) {
+    if (!runStats) { runStats = newRunStats(); }
+    var S = DD.State || {};
+    runStats.distance = Math.round(S.distance || 0);
+    runStats.score = Math.round(S.score || 0);
+    runStats.maxCombo = Math.max(runStats.maxCombo, S.maxCombo || 0);
+    runStats.cleanDist = Math.max(runStats.cleanDist, Math.round((S.distance || 0) - lastCleanZ));
+    var res = { missions: [], daily: [], rank: 0, total: 0, best: 0, prevBest: 0, reward: 0 };
+    // 미션
+    var ms = getMissions();
+    var defs = missionDefs();
+    for (var i = 0; i < ms.active.length; i++) {
+      var d = findDef(defs, ms.active[i]);
+      if (!d) { continue; }
+      var v = statValue(d.stat);
+      var ok = v >= d.goal;
+      res.missions.push({ text: d.text, goal: d.goal, value: Math.min(v, d.goal), done: ok, reward: d.reward });
+      if (ok) {
+        res.reward += d.reward;
+        ms.done.push(d.id);
+        ms.active[i] = null;
+      }
+    }
+    ms.active = ms.active.filter(function (x) { return !!x; });
+    writeJSON(KEY_MISSIONS, ms);
+    // 오늘의 목표
+    var ds = getDaily();
+    var dd = dailyDefs();
+    for (var j = 0; j < ds.ids.length; j++) {
+      var g = findDef(dd, ds.ids[j]);
+      if (!g) { continue; }
+      var already = ds.done.indexOf(g.id) >= 0;
+      var gv = statValue(g.stat);
+      var gok = !already && gv >= g.goal;
+      res.daily.push({ text: g.text, goal: g.goal, value: Math.min(gv, g.goal), done: already || gok, fresh: gok, reward: g.reward });
+      if (gok) { res.reward += g.reward; ds.done.push(g.id); }
+    }
+    writeJSON(KEY_DAILY, ds);
+    // 내 기록 TOP 10
+    var list = getRuns();
+    res.prevBest = list.length ? list[0].score : 0;
+    var entry = { score: runStats.score, dist: runStats.distance, car: S.carId || 'car_01', date: todayKey(), combo: runStats.maxCombo, t: Date.now() };
+    list.push(entry);
+    list.sort(function (x, y) { return y.score - x.score || x.t - y.t; });
+    var rank = list.indexOf(entry) + 1;
+    if (list.length > 10) { list.length = 10; }
+    writeJSON(KEY_RUNS, { list: list });
+    res.rank = rank <= 10 ? rank : 0;
+    res.total = list.length;
+    res.best = list[0].score;
+    if (res.reward > 0) { addCoins(res.reward); }
+    progResult = res;
+    return res;
+  }
+
+  function hookProgress() {
+    DD.Bus.on('race:start', function () {
+      runStats = newRunStats();
+      lastCleanZ = 0;
+      progResult = null;
+    });
+    DD.Bus.on('pass:close', function (p) {
+      if (!runStats || !p) { return; }
+      var S = DD.State;
+      runStats.passes++;
+      if (p.level === 'super') { runStats.supers++; }
+      if (p.carType === 'truck' || p.carType === 'bus') { runStats.heavyPasses++; }
+      if (S.nitroActive) { runStats.nitroPasses++; }
+      if (p.slingshot) { runStats.slingshots++; }
+      var seg = DD.Road && DD.Road.segmentAt ? DD.Road.segmentAt(S.playerZ) : null;
+      if (seg && Math.abs(seg.curve) > 2) { runStats.curvePasses++; }
+      if (S.combo > runStats.maxCombo) { runStats.maxCombo = S.combo; }
+    });
+    DD.Bus.on('crash', function () {
+      if (!runStats) { return; }
+      var S = DD.State;
+      runStats.cleanDist = Math.max(runStats.cleanDist, Math.round((S.distance || 0) - lastCleanZ));
+      lastCleanZ = S.distance || 0;
+    });
+    DD.Bus.on('item', function (p) {
+      if (runStats && p && p.kind === 'coin') { runStats.coinsPicked++; }
+    });
+  }
+
+  function getProgress() {
+    return { missions: getMissions(), daily: getDaily(), runs: getRuns(), last: progResult };
+  }
+
   function initSave() {
     init();
   }
@@ -467,7 +626,8 @@
     getBest: getBest,
     recordBest: recordBest,
     getSettings: getSettings,
-    setSettings: setSettings
+    setSettings: setSettings,
+    getProgress: getProgress
   };
 
   window.DD.Garage = {

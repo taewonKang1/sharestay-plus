@@ -508,4 +508,44 @@
     graphics: 'high'
   };
 
+  // ============================================================
+  // 미션 (2026-11 R8): 한 판 기준 목표. 차고에 3개가 걸려 있고, 달성하면 코인을 받고 새 미션으로 바뀐다.
+  // stat: 한 판 동안 세는 값 (save.js 의 runStats), goal: 목표치, reward: 코인
+  // ============================================================
+  DD.Data.MISSIONS = [
+    { id: 'm_pass10', text: '한 판에 칼치기 10회', stat: 'passes', goal: 10, reward: 60 },
+    { id: 'm_pass25', text: '한 판에 칼치기 25회', stat: 'passes', goal: 25, reward: 150 },
+    { id: 'm_pass50', text: '한 판에 칼치기 50회', stat: 'passes', goal: 50, reward: 320 },
+    { id: 'm_super5', text: '초근접 칼치기 5회', stat: 'supers', goal: 5, reward: 80 },
+    { id: 'm_super15', text: '초근접 칼치기 15회', stat: 'supers', goal: 15, reward: 220 },
+    { id: 'm_combo5', text: '콤보 5 달성', stat: 'maxCombo', goal: 5, reward: 70 },
+    { id: 'm_combo10', text: '콤보 10 달성', stat: 'maxCombo', goal: 10, reward: 180 },
+    { id: 'm_combo20', text: '콤보 20 달성', stat: 'maxCombo', goal: 20, reward: 400 },
+    { id: 'm_dist3', text: '한 판에 3km 달리기', stat: 'distance', goal: 3000, reward: 60 },
+    { id: 'm_dist8', text: '한 판에 8km 달리기', stat: 'distance', goal: 8000, reward: 180 },
+    { id: 'm_dist15', text: '한 판에 15km 달리기', stat: 'distance', goal: 15000, reward: 350 },
+    { id: 'm_clean2', text: '무사고로 2km', stat: 'cleanDist', goal: 2000, reward: 90 },
+    { id: 'm_clean5', text: '무사고로 5km', stat: 'cleanDist', goal: 5000, reward: 260 },
+    { id: 'm_truck3', text: '트럭·버스 아슬아슬 3대', stat: 'heavyPasses', goal: 3, reward: 80 },
+    { id: 'm_truck10', text: '트럭·버스 아슬아슬 10대', stat: 'heavyPasses', goal: 10, reward: 240 },
+    { id: 'm_nitro5', text: '니트로 중 칼치기 5회', stat: 'nitroPasses', goal: 5, reward: 90 },
+    { id: 'm_nitro15', text: '니트로 중 칼치기 15회', stat: 'nitroPasses', goal: 15, reward: 260 },
+    { id: 'm_curve5', text: '급커브에서 칼치기 5회', stat: 'curvePasses', goal: 5, reward: 100 },
+    { id: 'm_sling2', text: '슬립스트림 새총 2회', stat: 'slingshots', goal: 2, reward: 110 },
+    { id: 'm_coin20', text: '길 위 코인 20개 줍기', stat: 'coinsPicked', goal: 20, reward: 70 },
+    { id: 'm_score20k', text: '한 판에 20,000점', stat: 'score', goal: 20000, reward: 100 },
+    { id: 'm_score80k', text: '한 판에 80,000점', stat: 'score', goal: 80000, reward: 300 }
+  ];
+  // 오늘의 목표: 날짜로 정해지는 2개 (서버 없이). 보상이 크다
+  DD.Data.DAILY_GOALS = [
+    { id: 'd_pass40', text: '오늘: 한 판에 칼치기 40회', stat: 'passes', goal: 40, reward: 400 },
+    { id: 'd_combo15', text: '오늘: 콤보 15 달성', stat: 'maxCombo', goal: 15, reward: 400 },
+    { id: 'd_dist12', text: '오늘: 한 판에 12km', stat: 'distance', goal: 12000, reward: 400 },
+    { id: 'd_clean4', text: '오늘: 무사고로 4km', stat: 'cleanDist', goal: 4000, reward: 450 },
+    { id: 'd_super12', text: '오늘: 초근접 칼치기 12회', stat: 'supers', goal: 12, reward: 450 },
+    { id: 'd_truck8', text: '오늘: 트럭·버스 아슬아슬 8대', stat: 'heavyPasses', goal: 8, reward: 400 },
+    { id: 'd_curve10', text: '오늘: 급커브 칼치기 10회', stat: 'curvePasses', goal: 10, reward: 450 },
+    { id: 'd_score60k', text: '오늘: 한 판에 60,000점', stat: 'score', goal: 60000, reward: 400 }
+  ];
+
 })();

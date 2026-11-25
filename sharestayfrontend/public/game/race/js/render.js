@@ -139,6 +139,13 @@
     return DD.Road.project ? DD.Road.project(xLane, yM, zM, curveOffsetM) : null;
   }
 
+  // 그리기 전용 난수 (Math.random 을 쓰면 그린 화면 수에 따라 시뮬레이션 난수열이 달라져 주사율마다 결과가 달라진다)
+  var vSeed = 9781;
+  function vr() {
+    vSeed = (Math.imul(vSeed, 1664525) + 1013904223) | 0;
+    return (vSeed >>> 0) / 4294967296;
+  }
+
   function clamp(v, lo, hi) {
     if (v < lo) return lo;
     if (v > hi) return hi;
@@ -164,19 +171,22 @@
     }
   }
 
+  var passSuper = false;
   function onPassClose(payload) {
     passFlash = 1.0;
-    passFlashSide = (DD.State.playerX || 0) > 0 ? -1 : 1;
+    // 지나간 차가 있던 쪽에 바람 줄기를 그린다 (예전엔 플레이어 위치로 짐작했다)
+    passFlashSide = payload && payload.side ? payload.side : ((DD.State.playerX || 0) > 0 ? -1 : 1);
+    passSuper = !!(payload && payload.level === 'super');
   }
 
   function initRain() {
     rainDrops = [];
     for (var i = 0; i < 80; i++) {
       rainDrops.push({
-        x: Math.floor(Math.random() * W),
-        y: Math.floor(Math.random() * H),
-        speed: 180 + Math.random() * 120,
-        len: 4 + Math.random() * 6
+        x: Math.floor(vr() * W),
+        y: Math.floor(vr() * H),
+        speed: 180 + vr() * 120,
+        len: 4 + vr() * 6
       });
     }
     rainInit = true;
@@ -186,9 +196,9 @@
     stars = [];
     for (var i = 0; i < 60; i++) {
       stars.push({
-        x: Math.floor(Math.random() * W),
-        y: Math.floor(Math.random() * (HORIZON - 10)),
-        size: Math.random() < 0.3 ? 2 : 1
+        x: Math.floor(vr() * W),
+        y: Math.floor(vr() * (HORIZON - 10)),
+        size: vr() < 0.3 ? 2 : 1
       });
     }
     starsInit = true;
@@ -254,254 +264,359 @@
     ctx.fillRect(0, 0, W, HORIZON);
   }
 
-  function drawBackground(ctx) {
-    var region = getRegion();
-    var mood = getMood();
-    var bgKey = regionBg[region] || 'bg_city';
-    var img = null;
-    if (DD.Assets && DD.Assets.get) {
-      img = DD.Assets.get(bgKey);
-    }
-    if (region === 'mountain') {
-      // 산 지역은 그림 파일이 없다 (assets.js 의 임시 그림은 밋밋해서 쓰지 않는다)
-      drawMountainFallback(ctx, mood);
-    } else if (img && img.width > 0) {
-      var imgW = Math.floor(img.width);
-      var imgH = Math.floor(img.height);
-      var scaleH = HORIZON / imgH;
-      var scaleW = scaleH;
-      var drawW = Math.floor(imgW * scaleW);
-      if (drawW < 1) drawW = 1;
-      // 그려지는 한 장의 너비로 나눈 나머지를 써야 이음매에서 튀지 않는다
-      var offset = Math.floor(bgOffset) % drawW;
-      if (offset < 0) offset += drawW;
-      var startX = -offset;
-      var x = startX;
-      while (x < W) {
-        ctx.drawImage(img, x, 0, drawW + 1, HORIZON);
-        x += drawW;
-      }
-    } else {
-      drawFallbackBg(ctx, region, mood);
-    }
+  // ===== 지역 배경 (2026-11 R6: 코드로 미리 그린 시차 배경) =====
+  // (지역 × 분위기)마다 먼 층·가까운 층 두 장(가로 960, 세로 지평선까지)을 한 번만 그려 두고 매 프레임 drawImage 만 한다.
+  // 밤·비는 모든 지역을 코드 그림으로, 낮·노을의 도시·해안은 기존 그림 파일을 쓴다 (그림 파일은 낮 하늘이 그려져 있어 밤에 어색했다).
+  // 능선은 주기적인 중점 변위(midpoint displacement, 공개 기법)로 만들어 좌우가 이어진다.
+  var BW = 960;
+  var backdrops = {};
+  var bgFade = 0;
+
+  function bRng(seed) {
+    var st = seed | 0;
+    return function () { st = (Math.imul(st, 1664525) + 1013904223) | 0; return (st >>> 0) / 4294967296; };
   }
 
-  function drawFallbackBg(ctx, region, mood) {
-    var sky = moodSky[mood] || moodSky.day;
-    var grad = ctx.createLinearGradient(0, 0, 0, HORIZON);
-    grad.addColorStop(0, sky.top);
-    grad.addColorStop(1, sky.bot);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, HORIZON);
-
-    if (mood === 'night') {
-      drawStars(ctx);
-      drawMoon(ctx);
-    }
-
-    if (region === 'city') {
-      ctx.fillStyle = mood === 'night' ? '#1a1a3a' : '#4a5a6a';
-      for (var i = 0; i < 12; i++) {
-        var bx = (i * 45 + 10) % W;
-        var bh = 30 + (i * 17) % 40;
-        ctx.fillRect(bx, HORIZON - bh, 30, bh);
+  // 길이 n(2의 거듭제곱)인 주기 능선. 값은 대략 -1..1
+  function ridge(n, rough, rnd) {
+    var a = new Float32Array(n + 1);
+    a[0] = a[n] = 0;
+    var step = n, amp = 1;
+    while (step > 1) {
+      var half = step >> 1;
+      for (var i = half; i < n; i += step) {
+        a[i] = (a[i - half] + a[i + half]) / 2 + (rnd() * 2 - 1) * amp;
       }
-    } else if (region === 'coast') {
-      ctx.fillStyle = mood === 'night' ? '#0a1a3a' : '#2a6aaa';
-      ctx.fillRect(0, HORIZON - 20, W, 20);
-      ctx.fillStyle = mood === 'night' ? '#1a2a4a' : '#3a7aba';
-      ctx.fillRect(0, HORIZON - 10, W, 10);
-    } else {
-      drawMountainFallback(ctx, mood);
+      amp *= rough;
+      step = half;
     }
+    var mx = 0;
+    for (var k = 0; k <= n; k++) { if (Math.abs(a[k]) > mx) mx = Math.abs(a[k]); }
+    if (mx > 0) for (var k2 = 0; k2 <= n; k2++) a[k2] /= mx;
+    return a;
   }
 
-  // 산 지역은 배경 그림 파일이 없어서 코드로 그린다. 한 번만 그려 두고(분위기별) 주행에 맞춰 옆으로 흘린다.
-  var mountainCache = {};
-  function buildMountain(mood) {
-    var c = document.createElement('canvas');
-    c.width = W; c.height = HORIZON;
+  function fillRidge(x, arr, base, amp, color) {
+    var n = arr.length - 1;
+    x.fillStyle = color;
+    x.beginPath();
+    x.moveTo(0, HORIZON);
+    for (var i = 0; i <= n; i++) x.lineTo(i * BW / n, Math.round(base - arr[i] * amp));
+    x.lineTo(BW, HORIZON);
+    x.closePath();
+    x.fill();
+  }
+
+  var BG_COL = {
+    night: { far: '#1a2142', near: '#0d1226', ridge1: '#1e2a48', ridge2: '#14203a', hill: '#0b1a1a', sea: '#0b1836', win: ['#ffd27a', '#ffe9b0', '#9fd3ff', '#ffb36b'], snow: 'rgba(150,170,215,0.3)', mist: 'rgba(40,50,110,0.0)' },
+    rain: { far: '#7d8896', near: '#5d6876', ridge1: '#7f8b95', ridge2: '#65737b', hill: '#3d5246', sea: '#5f7383', win: ['#d8dde4'], snow: 'rgba(235,240,245,0.8)', mist: 'rgba(150,160,172,0.55)' },
+    day: { far: '#9fb0c8', near: '#7a8aa2', ridge1: '#9fb4d6', ridge2: '#6f93a8', hill: '#3f7a4c', sea: '#2f7fc0', win: ['#ffffff'], snow: 'rgba(255,255,255,0.9)', mist: 'rgba(200,225,245,0.35)' },
+    dusk: { far: '#8c6a8e', near: '#5a4466', ridge1: '#8a6a96', ridge2: '#5a4a6e', hill: '#33503f', sea: '#c4806a', win: ['#ffcf8a'], snow: 'rgba(255,215,200,0.8)', mist: 'rgba(255,180,140,0.3)' }
+  };
+
+  function buildLayer(region, mood, which) {
+    var c = makeCanvas(BW, HORIZON);
     var x = c.getContext('2d');
-    var night = mood === 'night', dusk = mood === 'dusk', rain = mood === 'rain';
-    var layers = [
-      { col: night ? '#1c2440' : dusk ? '#6b5a86' : rain ? '#7f8a96' : '#9fb4d6', base: 62, amp: 20, k: [2, 5, 9], snow: true },
-      { col: night ? '#152a33' : dusk ? '#4a4a6a' : rain ? '#5f7078' : '#6f93a8', base: 46, amp: 16, k: [3, 7, 11], snow: true },
-      { col: night ? '#10261c' : dusk ? '#33503f' : rain ? '#3f5a48' : '#3f7a4c', base: 30, amp: 11, k: [4, 6, 13], snow: false },
-      { col: night ? '#0a1a12' : dusk ? '#233a2a' : rain ? '#2c4433' : '#2b5c34', base: 16, amp: 6, k: [5, 9, 17], snow: false }
-    ];
-    function ridge(L, px, i) {
-      var t = px / W * Math.PI * 2;      // 주기가 화면 너비의 약수라 좌우가 이어진다
-      return HORIZON - L.base - (Math.sin(t * L.k[0] + i * 1.7) * 0.55 + Math.sin(t * L.k[1] + i * 0.6) * 0.3 + Math.sin(t * L.k[2] + i * 2.9) * 0.15) * L.amp;
-    }
-    for (var i = 0; i < layers.length; i++) {
-      var L = layers[i];
-      x.fillStyle = L.col;
-      x.beginPath();
-      x.moveTo(0, HORIZON);
-      for (var px = 0; px <= W; px += 2) x.lineTo(px, Math.floor(ridge(L, px, i)));
-      x.lineTo(W, HORIZON);
-      x.closePath();
-      x.fill();
-      if (L.snow && !night) {
-        x.fillStyle = dusk ? 'rgba(255,220,210,0.75)' : 'rgba(255,255,255,0.85)';
-        for (var sx = 0; sx < W; sx += 2) {
-          var ry = ridge(L, sx, i);
-          if (ry < HORIZON - L.base - L.amp * 0.35) x.fillRect(sx, Math.floor(ry), 2, 2 + ((sx * 7) % 3));
+    var C = BG_COL[mood] || BG_COL.day;
+    var night = mood === 'night';
+    var rnd = bRng((region.length * 131 + mood.length * 17 + (which === 'far' ? 7 : 3)) * 9973);
+    var i, k;
+    if (which === 'far') {
+      if (night) {
+        // 별과 달
+        for (i = 0; i < 140; i++) {
+          x.fillStyle = rnd() < 0.15 ? '#fff6d8' : 'rgba(255,255,255,' + (0.35 + rnd() * 0.6).toFixed(2) + ')';
+          x.fillRect(Math.floor(rnd() * BW), Math.floor(rnd() * (HORIZON - 30)), 1, 1);
         }
+        var mg = x.createRadialGradient(700, 26, 0, 700, 26, 40);
+        mg.addColorStop(0, 'rgba(255,250,220,0.45)'); mg.addColorStop(1, 'rgba(255,250,220,0)');
+        x.fillStyle = mg; x.fillRect(660, 0, 80, 70);
+        x.fillStyle = '#fff4cf'; x.beginPath(); x.arc(700, 26, 10, 0, Math.PI * 2); x.fill();
+        x.fillStyle = 'rgba(210,200,170,0.5)'; x.fillRect(696, 22, 3, 2); x.fillRect(702, 29, 2, 2);
       }
-      if (i >= 2) {                      // 가까운 능선에는 나무 톱니
-        x.fillStyle = L.col;
-        for (var tx = 0; tx < W; tx += 5) {
-          var ty = Math.floor(ridge(L, tx, i));
-          x.fillRect(tx + 1, ty - 3 - ((tx * 13) % 3), 2, 4);
+      if (region === 'city') {
+        if (night) {   // 지평선 위 도시 불빛 번짐
+          var gg = x.createLinearGradient(0, HORIZON - 40, 0, HORIZON);
+          gg.addColorStop(0, 'rgba(255,140,60,0)'); gg.addColorStop(1, 'rgba(255,150,80,0.35)');
+          x.fillStyle = gg; x.fillRect(0, HORIZON - 40, BW, 40);
+        }
+        for (var bx = 0; bx < BW;) {
+          var bw = 8 + Math.floor(rnd() * 16), bh = 14 + Math.floor(rnd() * 42);
+          if (bx + bw > BW) bw = BW - bx;
+          x.fillStyle = C.far;
+          x.fillRect(bx, HORIZON - bh, bw, bh);
+          if (rnd() < 0.15) x.fillRect(bx + (bw >> 1), HORIZON - bh - 6, 1, 6);   // 안테나
+          if (night || mood === 'rain') {
+            for (var wy = HORIZON - bh + 3; wy < HORIZON - 2; wy += 3) for (var wx = bx + 2; wx < bx + bw - 1; wx += 3) {
+              if (rnd() < (night ? 0.3 : 0.12)) { x.fillStyle = C.win[Math.floor(rnd() * C.win.length)]; x.globalAlpha = night ? 0.85 : 0.5; x.fillRect(wx, wy, 1, 1); x.globalAlpha = 1; }
+            }
+          }
+          bx += bw + (rnd() < 0.3 ? 2 : 0);
+        }
+      } else if (region === 'coast') {
+        // 먼 섬과 등대, 바다
+        var isl = ridge(128, 0.55, rnd);
+        for (i = 0; i <= 128; i++) isl[i] = Math.max(0, isl[i]);
+        fillRidge(x, isl, HORIZON - 24, 16, C.ridge2);
+        x.fillStyle = C.sea;
+        x.fillRect(0, HORIZON - 24, BW, 24);
+        // 물결 반짝임
+        for (i = 0; i < 260; i++) {
+          var sy = HORIZON - 23 + Math.floor(rnd() * 22);
+          x.fillStyle = night ? 'rgba(200,210,255,' + (0.15 + rnd() * 0.3).toFixed(2) + ')' : 'rgba(255,255,255,' + (0.2 + rnd() * 0.4).toFixed(2) + ')';
+          x.fillRect(Math.floor(rnd() * BW), sy, 2 + Math.floor(rnd() * 5), 1);
+        }
+        if (night) {   // 달빛 길
+          for (k = 0; k < 22; k++) { x.fillStyle = 'rgba(255,245,200,' + (0.5 - k * 0.018).toFixed(2) + ')'; x.fillRect(700 - 4 - Math.floor(rnd() * 6), HORIZON - 23 + k, 8 + Math.floor(rnd() * 10), 1); }
+        }
+        // 등대
+        x.fillStyle = night ? '#2a3150' : '#e8e2d8'; x.fillRect(240, HORIZON - 44, 4, 20);
+        x.fillStyle = night ? '#4a2830' : '#c03a30'; x.fillRect(240, HORIZON - 38, 4, 3); x.fillRect(240, HORIZON - 30, 4, 3);
+        x.fillStyle = night ? '#ffe9a0' : '#3a3a3a'; x.fillRect(239, HORIZON - 47, 6, 3);
+        if (night) { var lb = x.createLinearGradient(242, 0, 290, 0); lb.addColorStop(0, 'rgba(255,240,170,0.35)'); lb.addColorStop(1, 'rgba(255,240,170,0)'); x.fillStyle = lb; x.beginPath(); x.moveTo(243, HORIZON - 46); x.lineTo(290, HORIZON - 52); x.lineTo(290, HORIZON - 42); x.closePath(); x.fill(); }
+      } else {
+        var r1 = ridge(256, 0.58, rnd), r2 = ridge(256, 0.55, rnd);
+        fillRidge(x, r1, HORIZON - 52, 26, C.ridge1);
+        // 눈 덮인 봉우리
+        x.fillStyle = C.snow;
+        for (i = 0; i <= 256; i++) { var ry = HORIZON - 52 - r1[i] * 26; if (r1[i] > 0.35) x.fillRect(Math.floor(i * BW / 256), Math.round(ry), 4, 2 + Math.floor((r1[i] - 0.35) * 8)); }
+        fillRidge(x, r2, HORIZON - 34, 16, C.ridge2);
+      }
+      if (mood === 'rain' || mood === 'day' || mood === 'dusk') {
+        var mg2 = x.createLinearGradient(0, HORIZON - 30, 0, HORIZON);
+        mg2.addColorStop(0, 'rgba(0,0,0,0)'); mg2.addColorStop(1, C.mist);
+        x.fillStyle = mg2; x.fillRect(0, HORIZON - 30, BW, 30);
+      }
+    } else {
+      if (region === 'city') {
+        for (var nx = 0; nx < BW;) {
+          var nw = 18 + Math.floor(rnd() * 26), nh = 26 + Math.floor(rnd() * 46);
+          if (nx + nw > BW) nw = BW - nx;
+          x.fillStyle = C.near;
+          x.fillRect(nx, HORIZON - nh, nw, nh);
+          if (rnd() < 0.3) x.fillRect(nx + 3, HORIZON - nh - 4, nw - 6, 4);
+          for (var yy = HORIZON - nh + 4; yy < HORIZON - 3; yy += 5) for (var xx = nx + 3; xx < nx + nw - 2; xx += 4) {
+            var lit = rnd() < (night ? 0.42 : 0.18);
+            if (!lit) continue;
+            x.fillStyle = night ? C.win[Math.floor(rnd() * C.win.length)] : (mood === 'rain' ? 'rgba(220,225,232,0.35)' : 'rgba(255,255,255,0.25)');
+            x.fillRect(xx, yy, 2, 2);
+          }
+          nx += nw + 1 + Math.floor(rnd() * 6);
+        }
+      } else if (region === 'coast') {
+        // 가까운 모래 언덕과 야자수 실루엣 (드문드문)
+        var dn = ridge(128, 0.5, rnd);
+        for (i = 0; i <= 128; i++) dn[i] = dn[i] * 0.5 + 0.5;
+        fillRidge(x, dn, HORIZON - 4, 7, night ? '#141a26' : mood === 'rain' ? '#6f7466' : '#c8b07a');
+        x.fillStyle = night ? '#0a0f18' : mood === 'rain' ? '#3d4a42' : '#2f5a32';
+        for (i = 0; i < 9; i++) {
+          var px0 = Math.floor(rnd() * BW), ph = 16 + Math.floor(rnd() * 14);
+          for (k = 0; k < ph; k++) x.fillRect(px0 + Math.round(Math.sin(k / ph * 1.6) * 3), HORIZON - 6 - k, 2, 1);
+          var tx = px0 + Math.round(Math.sin(1.6) * 3), ty = HORIZON - 6 - ph;
+          for (var f = 0; f < 6; f++) {
+            var ang = -Math.PI / 2 + (f - 2.5) * 0.55;
+            for (var l = 0; l < 9; l++) x.fillRect(tx + Math.round(Math.cos(ang) * l), ty + Math.round(Math.sin(ang) * l * 0.5 + l * l * 0.06), 2, 1);
+          }
+        }
+      } else {
+        var h1 = ridge(128, 0.5, rnd);
+        fillRidge(x, h1, HORIZON - 14, 9, C.hill);
+        // 침엽수 톱니
+        x.fillStyle = C.hill;
+        for (var tx2 = 0; tx2 < BW; tx2 += 3 + Math.floor(rnd() * 3)) {
+          var ti = Math.round(tx2 / BW * 128);
+          var top = Math.round(HORIZON - 14 - h1[ti] * 9);
+          var th = 4 + Math.floor(rnd() * 6);
+          for (k = 0; k < th; k++) x.fillRect(tx2 - (k >> 1), top - th + k, 1 + k, 1);
         }
       }
     }
     return c;
   }
 
-  function drawMountainFallback(ctx, mood) {
-    var c = mountainCache[mood];
-    if (!c) { c = mountainCache[mood] = buildMountain(mood); }
-    var off = Math.floor(bgOffset) % W;
-    if (off < 0) off += W;
-    ctx.drawImage(c, -off, 0);
-    ctx.drawImage(c, W - off, 0);
+  // 그림 파일을 쓰는 조합인가 (낮·노을의 도시·해안)
+  function usesImage(region, mood) {
+    return (region === 'city' || region === 'coast') && (mood === 'day' || mood === 'dusk');
   }
 
-  function drawStars(ctx) {
-    if (!starsInit) initStars();
-    ctx.fillStyle = '#ffffff';
-    for (var i = 0; i < stars.length; i++) {
-      var star = stars[i];
-      ctx.fillRect(star.x, star.y, star.size, star.size);
+  function backdropFor(region, mood) {
+    var byR = backdrops[region] || (backdrops[region] = {});
+    var b = byR[mood];
+    if (!b) b = byR[mood] = { far: null, near: null };
+    // 아직 안 그려졌으면 이번 프레임에 그린다 (처음 한 번만, 미리 그리기가 대부분 끝내 둔다)
+    if (!b.far) b.far = buildLayer(region, mood, 'far');
+    if (!b.near) b.near = buildLayer(region, mood, 'near');
+    return b;
+  }
+
+  // 메뉴 화면 등 한가한 프레임마다 한 장씩 미리 그려 둔다
+  var PREWARM = [];
+  (function () { var R = ['city', 'coast', 'mountain'], M = ['night', 'rain', 'day', 'dusk']; for (var i = 0; i < M.length; i++) for (var j = 0; j < R.length; j++) if (!usesImage(R[j], M[i])) PREWARM.push(R[j] + '|' + M[i]); })();
+  function prewarmStep() {
+    for (var i = 0; i < PREWARM.length; i++) {
+      var parts = PREWARM[i].split('|');
+      var byR = backdrops[parts[0]] || (backdrops[parts[0]] = {});
+      var b = byR[parts[1]] || (byR[parts[1]] = { far: null, near: null });
+      if (!b.far) { b.far = buildLayer(parts[0], parts[1], 'far'); return; }
+      if (!b.near) { b.near = buildLayer(parts[0], parts[1], 'near'); return; }
     }
   }
 
-  function drawMoon(ctx) {
-    ctx.fillStyle = '#ffffcc';
-    ctx.beginPath();
-    ctx.arc(400, 30, 15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#0a0f2e';
-    ctx.beginPath();
-    ctx.arc(405, 28, 12, 0, Math.PI * 2);
-    ctx.fill();
+  function tileLayer(ctx, img, off, y) {
+    var o = Math.floor(off) % BW;
+    if (o < 0) o += BW;
+    ctx.drawImage(img, -o, y);
+    if (BW - o < W) ctx.drawImage(img, BW - o, y);
   }
 
-  // 보이는 구간의 (세그먼트 번호, 곡선 오프셋) 을 담는 재사용 배열. 세그먼트는 z 오름차순이라 정렬 대신 거꾸로 돈다.
-  var roadIdx = [];
-  var roadCurve = [];
-  var roadProjX = [], roadProjY = [], roadProjW = [];
+  function drawRegionBg(ctx, region, mood, alpha) {
+    if (alpha < 1) ctx.globalAlpha = alpha;
+    if (usesImage(region, mood)) {
+      var img = DD.Assets && DD.Assets.get ? DD.Assets.get(regionBg[region]) : null;
+      if (img && img.width > 0) {
+        var drawW = Math.max(1, Math.floor(img.width * (HORIZON / img.height)));
+        var offset = Math.floor(bgOffset) % drawW;
+        if (offset < 0) offset += drawW;
+        for (var x = -offset; x < W; x += drawW) ctx.drawImage(img, x, 0, drawW + 1, HORIZON);
+        ctx.globalAlpha = 1;
+        return;
+      }
+    }
+    var b = backdropFor(region, mood);
+    tileLayer(ctx, b.far, bgOffset * 0.6, 0);
+    if (fxLevel > 0 || alpha < 1) tileLayer(ctx, b.near, bgNear, 0);
+    ctx.globalAlpha = 1;
+  }
+
+  var bgCurR = null, bgCurM = null, bgPrevR = null, bgPrevM = null;
+  function drawBackground(ctx) {
+    var region = getRegion();
+    var mood = getMood();
+    if (region !== bgCurR || mood !== bgCurM) {
+      if (bgCurR) { bgPrevR = bgCurR; bgPrevM = bgCurM; bgFade = 1; }
+      bgCurR = region; bgCurM = mood;
+    }
+    if (bgFade > 0 && bgPrevR) {
+      // 지역·분위기가 바뀌면 1.2초 동안 이전 배경에서 겹쳐 바뀐다
+      drawRegionBg(ctx, bgPrevR, bgPrevM, 1);
+      drawRegionBg(ctx, region, mood, 1 - bgFade);
+    } else {
+      drawRegionBg(ctx, region, mood, 1);
+    }
+  }
+
+  // ===== 길 그리기 (2026-11 R2: 굽은 길·언덕·가림·세그먼트 안개) =====
+  // 참고(MIT): jakesgordon/javascript-racer 의 세그먼트 단위 투영·maxy 가림·줄무늬 띠. 코드는 새로 작성.
+  // 색은 (지역, 분위기)마다 안개 16단계를 미리 문자열로 만들어 두고 고르기만 한다 (프레임마다 문자열을 만들지 않음).
+  var FOG_STEPS = 16;
+  var GROUND = {
+    city: { g1: [92, 96, 104], g2: [84, 88, 96], r1: [58, 58, 62], r2: [54, 54, 58], c1: [210, 210, 214], c2: [120, 120, 128], side: [150, 150, 156] },
+    coast: { g1: [222, 200, 146], g2: [212, 189, 134], r1: [66, 66, 70], r2: [61, 61, 65], c1: [214, 40, 40], c2: [240, 240, 240], side: [235, 225, 190] },
+    mountain: { g1: [52, 138, 52], g2: [44, 124, 44], r1: [60, 60, 60], r2: [55, 55, 55], c1: [214, 40, 40], c2: [240, 240, 240], side: [120, 110, 90] }
+  };
+  var MOOD_MUL = {
+    day: [1, 1, 1], dusk: [0.95, 0.78, 0.7], night: [0.55, 0.6, 0.8], rain: [0.72, 0.76, 0.82]
+  };
+  var MOOD_FOG = {
+    day: { c: [196, 222, 240], max: 0.8 }, dusk: { c: [250, 196, 150], max: 0.8 },
+    night: { c: [20, 26, 60], max: 0.9 }, rain: { c: [104, 118, 134], max: 0.92 }
+  };
+  var palCache = {};
+  function palette(region, mood) {
+    var byR = palCache[region] || (palCache[region] = {});
+    var pal = byR[mood];
+    if (pal) return pal;
+    var G = GROUND[region] || GROUND.city, M = MOOD_MUL[mood] || MOOD_MUL.day, F = MOOD_FOG[mood] || MOOD_FOG.day;
+    function ramp(c) {
+      var out = [];
+      for (var i = 0; i < FOG_STEPS; i++) {
+        var f = (i / (FOG_STEPS - 1)) * F.max;
+        var r = Math.round(c[0] * M[0] * (1 - f) + F.c[0] * f), g = Math.round(c[1] * M[1] * (1 - f) + F.c[1] * f), b = Math.round(c[2] * M[2] * (1 - f) + F.c[2] * f);
+        out.push('rgb(' + r + ',' + g + ',' + b + ')');
+      }
+      return out;
+    }
+    var lane = [235, 235, 235];
+    pal = byR[mood] = {
+      g: [ramp(G.g1), ramp(G.g2)], r: [ramp(G.r1), ramp(G.r2)], c: [ramp(G.c1), ramp(G.c2)],
+      side: ramp(G.side), lane: ramp(lane), far: ramp(G.g2)[10]
+    };
+    return pal;
+  }
+
+  function fogStep(dz) {
+    var f = (dz - 40) / 340;
+    if (f <= 0) return 0;
+    if (f >= 1) return FOG_STEPS - 1;
+    return Math.round(f * f * (3 - 2 * f) * (FOG_STEPS - 1));
+  }
+
+  var V = null;              // 이번 프레임 투영표 (DD.Road.buildView)
+  var DRAW_SEGS = [200, 150, 100];      // 품질 단계 2/1/0 의 그리기 거리(세그먼트) = 400/300/200m
+  var DETAIL_SEGS = [200, 60, 40];      // 차선·연석을 그릴 거리
+
+  function quad(ctx, x1, y1, w1, x2, y2, w2) {
+    ctx.beginPath();
+    ctx.moveTo(x1 - w1, y1);
+    ctx.lineTo(x1 + w1, y1);
+    ctx.lineTo(x2 + w2, y2);
+    ctx.lineTo(x2 - w2, y2);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   function drawRoad(ctx, segments) {
     var laneCount = getLaneCount();
-    var phys = getPhysics();
-    var camZ = DD.State.playerZ - phys.CAM_BACK;
-    var dxAccum = 0;
+    var mood = getMood();
+    var lvl = fxLevel;
+    V = DD.Road && DD.Road.buildView ? DD.Road.buildView(DRAW_SEGS[2 - lvl] || 200) : null;
+    if (!V || !V.n) { roadDrawnCount = 0; return; }
+    var n = V.n, X = V.x, Y = V.y, SW = V.w, vis = V.vis, segs = V.seg;
+    var camZ = V.camZ;
+    var detail = DETAIL_SEGS[2 - lvl] || 200;
+    // 지평선 아래 바탕 (내리막 너머로 길이 내려가 보일 때 드러나는 먼 땅)
+    var farPal = palette(getRegion(), mood);
+    ctx.fillStyle = farPal.far;
+    ctx.fillRect(0, HORIZON - 2, W, H - HORIZON + 2);
     var drawnCount = 0;
-    var n = 0;
-    var maxDz = phys.MAX_Z * phys.SEGMENT_LENGTH;
-
-    for (var i = 0; i < segments.length; i++) {
-      var seg0 = segments[i];
-      var dz0 = seg0.z - camZ;
-      if (dz0 <= 0.1) continue;
-      if (dz0 > maxDz) continue;
-
-      dxAccum += seg0.curve;
-      var co = dxAccum * phys.LANE_W;
-
-      var p0 = projTo(P0, 0, 0, seg0.z, co);
-      if (!p0) continue;
-      roadIdx[n] = i;
-      roadCurve[n] = co;
-      roadProjX[n] = p0.x; roadProjY[n] = p0.y; roadProjW[n] = p0.w;
-      n++;
-    }
-
     for (var d = n - 1; d >= 0; d--) {
-      var seg = segments[roadIdx[d]];
-      var dz = seg.z - camZ;
-      var curveOffsetM = roadCurve[d];
-      var p = P3;
-      p.x = roadProjX[d]; p.y = roadProjY[d]; p.w = roadProjW[d];
-
-      var nextDz = dz - phys.SEGMENT_LENGTH;
-      if (nextDz <= 0.1) continue;
-
-      var nextCurveOffset = curveOffsetM - seg.curve * phys.LANE_W;
-      var pNext = projTo(P1, 0, 0, seg.z - phys.SEGMENT_LENGTH, nextCurveOffset);
-      if (!pNext) continue;
-
-      var y1 = Math.floor(p.y);
-      var y2 = Math.floor(pNext.y);
-      if (y2 <= y1) continue;
-
-      var halfW1 = Math.floor(p.w);
-      var halfW2 = Math.floor(pNext.w);
-      var cx1 = Math.floor(p.x);
-      var cx2 = Math.floor(pNext.x);
-
-      var segIdx = seg.index || 0;
-      var isAlt = (segIdx % 3) === 0;
-
-      var grassColor = isAlt ? '#2d8a2d' : '#257a25';
-      var roadColor = isAlt ? '#3a3a3a' : '#353535';
-      var curbColor = isAlt ? '#cc2222' : '#eeeeee';
-      var lineColor = '#eeeeee';
-
-      ctx.fillStyle = grassColor;
-      ctx.fillRect(0, y1, W, y2 - y1 + 1);
-
-      ctx.fillStyle = roadColor;
-      ctx.beginPath();
-      ctx.moveTo(cx1 - halfW1, y1);
-      ctx.lineTo(cx1 + halfW1, y1);
-      ctx.lineTo(cx2 + halfW2, y2);
-      ctx.lineTo(cx2 - halfW2, y2);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = curbColor;
-      var curbW1 = Math.max(1, Math.floor(halfW1 * 0.04));
-      var curbW2 = Math.max(1, Math.floor(halfW2 * 0.04));
-      ctx.beginPath();
-      ctx.moveTo(cx1 - halfW1, y1);
-      ctx.lineTo(cx1 - halfW1 + curbW1, y1);
-      ctx.lineTo(cx2 - halfW2 + curbW2, y2);
-      ctx.lineTo(cx2 - halfW2, y2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(cx1 + halfW1 - curbW1, y1);
-      ctx.lineTo(cx1 + halfW1, y1);
-      ctx.lineTo(cx2 + halfW2, y2);
-      ctx.lineTo(cx2 + halfW2 - curbW2, y2);
-      ctx.closePath();
-      ctx.fill();
-
-      if (isAlt && laneCount > 1) {
-        ctx.fillStyle = lineColor;
+      if (!vis[d]) continue;
+      var seg = segs[d];
+      // y 를 정수로 맞춰야 이웃 세그먼트 사이에 안티앨리어싱 틈(가로 줄)이 생기지 않는다
+      var y1 = Math.floor(Y[d]), y2 = Math.floor(Y[d + 1]);
+      if (y2 >= H || y1 < 0 || y1 <= y2) continue;
+      var x1 = X[d], x2 = X[d + 1], w1 = SW[d], w2 = SW[d + 1];
+      var pal = palette(seg.region || 'city', mood);
+      var band = (Math.floor(seg.index / 3) & 1);
+      var fs = fogStep(seg.z - camZ);
+      var yb = y1 > H ? H : y1;
+      ctx.fillStyle = pal.g[band][fs];
+      ctx.fillRect(0, y2, W, yb - y2);
+      if (d < detail) {
+        // 갓길(지역 색) → 연석(빨강·흰 띠) → 노면
+        var e1 = w1 * 1.12, e2 = w2 * 1.12;
+        ctx.fillStyle = pal.side[fs];
+        quad(ctx, x1, y1, e1 + w1 * 0.05, x2, y2, e2 + w2 * 0.05);
+        ctx.fillStyle = pal.c[band][fs];
+        quad(ctx, x1, y1, w1 * 1.07, x2, y2, w2 * 1.07);
+      }
+      ctx.fillStyle = pal.r[band][fs];
+      quad(ctx, x1, y1, w1, x2, y2, w2);
+      if (d < detail && laneCount > 1 && (seg.index % 6) < 2) {
+        ctx.fillStyle = pal.lane[fs];
+        var lw1 = Math.max(0.5, w1 * 0.018), lw2 = Math.max(0.5, w2 * 0.018);
         for (var lane = 1; lane < laneCount; lane++) {
-          var laneX = -((laneCount - 1) / 2) + lane;
-          var pL1 = projTo(P0, laneX, 0, seg.z, curveOffsetM);
-          if (!pL1) continue;
-          var l1x = Math.floor(pL1.x), l1y = Math.floor(pL1.y);
-          var lw1 = Math.max(1, Math.floor(pL1.w * 0.015));
-          var pL2 = projTo(P2, laneX, 0, seg.z - phys.SEGMENT_LENGTH, nextCurveOffset);
-          if (!pL2) continue;
-          var lw2 = Math.max(1, Math.floor(pL2.w * 0.015));
-          ctx.beginPath();
-          ctx.moveTo(l1x - lw1, l1y);
-          ctx.lineTo(l1x + lw1, l1y);
-          ctx.lineTo(Math.floor(pL2.x) + lw2, Math.floor(pL2.y));
-          ctx.lineTo(Math.floor(pL2.x) - lw2, Math.floor(pL2.y));
-          ctx.closePath();
-          ctx.fill();
+          var f = (lane - laneCount / 2) / V.half;
+          quad(ctx, x1 + f * w1, y1, lw1, x2 + f * w2, y2, lw2);
         }
       }
-
+      if (d < detail) {
+        // 가장자리 흰 실선
+        ctx.fillStyle = pal.lane[fs];
+        var ew1 = Math.max(0.5, w1 * 0.02), ew2 = Math.max(0.5, w2 * 0.02);
+        quad(ctx, x1 - w1 * 0.95, y1, ew1, x2 - w2 * 0.95, y2, ew2);
+        quad(ctx, x1 + w1 * 0.95, y1, ew1, x2 + w2 * 0.95, y2, ew2);
+      }
       drawnCount++;
     }
 
@@ -530,46 +645,55 @@
     ctx.fillRect(0, HORIZON, W, 100);
   }
 
-  // 스프라이트 기록은 풀에서 재사용하고, 곡선 오프셋은 z 문자열 키 사전 대신 세그먼트 번호 배열로 찾는다
+  // 스프라이트 기록은 풀에서 재사용한다. 각 스프라이트는 투영표의 세그먼트 번호(vi)를 갖고, 그 세그먼트의 가림 높이로 잘라 그린다.
   var sprPool = [];
   var sprList = [];
-  var segCurve = [];
+  var curClip = H;
   function sprByDzDesc(a, b) { return b.dz - a.dz; }
 
-  function pushSprite(n, type, data, z, dz, xLane, segI) {
+  function pushSprite(n, type, data, z, dz, xLane, vi) {
     var r = sprPool[n];
     if (!r) { r = sprPool[n] = { type: '', data: null, z: 0, dz: 0, xLane: 0, seg: -1 }; }
-    r.type = type; r.data = data; r.z = z; r.dz = dz; r.xLane = xLane; r.seg = segI;
+    r.type = type; r.data = data; r.z = z; r.dz = dz; r.xLane = xLane; r.seg = vi;
     sprList[n] = r;
   }
 
+  // 아래쪽이 clip 보다 내려가면(언덕 뒤) 그만큼 잘라서 그린다
+  function blit(ctx, img, dx, dy, w, h) {
+    if (dy + h <= curClip) { ctx.drawImage(img, dx, dy, w, h); return; }
+    var vh = curClip - dy;
+    if (vh < 1) return;
+    var sh = img.height * vh / h;
+    if (sh < 1) return;
+    ctx.drawImage(img, 0, 0, img.width, sh, dx, dy, w, vh);
+  }
+
   function drawSprites(ctx, segments, trafficCars, phase) {
-    var phys = getPhysics();
-    var camZ = DD.State.playerZ - phys.CAM_BACK;
+    if (!V || !V.n) return;
+    var camZ = V.camZ;
     var playerZ = DD.State.playerZ;
-    var maxDz = phys.MAX_Z * phys.SEGMENT_LENGTH;
     var count = 0;
+    var vi;
 
     for (var t = 0; t < trafficCars.length && count < MAX_TRAFFIC; t++) {
       var car = trafficCars[t];
       if (!car.active) continue;
-      var carDz = car.z - camZ;
-      if (carDz <= 0.1 || carDz > maxDz) continue;
       if (car.z - playerZ < -1) continue;
-      pushSprite(count, 'traffic', car, car.z, carDz, car.x, -1);
+      vi = DD.Road.viewIndex(car.z);
+      if (vi < 0) continue;
+      pushSprite(count, 'traffic', car, car.z, car.z - camZ, car.x, vi);
       count++;
     }
 
     var drawItems = (phase === 'playing');
-
-    if (drawItems) {
-      for (var i = 0; i < segments.length && count < MAX_SPRITES; i++) {
-        var seg = segments[i];
-        var dz = seg.z - camZ;
-        if (dz <= 0.1 || dz > maxDz) continue;
-
-        var items = seg.items;
-        if (!items) continue;
+    var halfW = V.half;
+    var segs = V.seg;
+    for (var i = 0; i < V.n && count < MAX_SPRITES; i++) {
+      var seg = segs[i];
+      var dz = seg.z - camZ;
+      if (dz <= 0.5) continue;
+      var items = seg.items;
+      if (drawItems && items) {
         for (var it = 0; it < items.length && count < MAX_SPRITES; it++) {
           var item = items[it];
           if (!item.active || item.collected) continue;
@@ -577,19 +701,13 @@
           count++;
         }
       }
-    }
-
-    for (var i2 = 0; i2 < segments.length && count < MAX_SPRITES; i2++) {
-      var seg2 = segments[i2];
-      var dz2 = seg2.z - camZ;
-      if (dz2 <= 0.1 || dz2 > maxDz) continue;
-
-      var props = seg2.props;
+      var props = seg.props;
       if (!props) continue;
       for (var p = 0; p < props.length && count < MAX_SPRITES; p++) {
         var prop = props[p];
         if (!prop.active) continue;
-        pushSprite(count, 'prop', prop, seg2.z, dz2, prop.x_lane, i2);
+        var pxl = prop.side ? prop.side * (halfW + prop.off) : prop.x_lane;
+        pushSprite(count, 'prop', prop, seg.z, dz, pxl, i);
         count++;
       }
     }
@@ -597,33 +715,15 @@
     sprList.length = count;
     sprList.sort(sprByDzDesc);
 
-    var dxAccum = 0;
-    for (var c = 0; c < segments.length; c++) {
-      var s2 = segments[c];
-      var dz3 = s2.z - camZ;
-      if (dz3 <= 0.1) { segCurve[c] = 0; continue; }
-      dxAccum += s2.curve;
-      segCurve[c] = dxAccum * phys.LANE_W;
-    }
-    var z0 = segments.length ? segments[0].z : 0;
-    var segLen = phys.SEGMENT_LENGTH;
-
     for (var sp = 0; sp < count; sp++) {
       var spr = sprList[sp];
-      var curveOff = 0;
-      if (spr.seg >= 0) {
-        curveOff = segCurve[spr.seg] || 0;
-      } else if (segments.length) {
-        // 원래 코드는 z 가 세그먼트 z 와 정확히 같을 때만 곡선 오프셋을 썼다 (그대로 유지)
-        var k = Math.round((spr.z - z0) / segLen);
-        if (k >= 0 && k < segments.length && segments[k].z === spr.z && segments[k].z - camZ > 0.1) curveOff = segCurve[k] || 0;
-      }
-      var pp = projTo(P0, spr.xLane, 0, spr.z, curveOff);
+      var pp = projTo(P0, spr.xLane, 0, spr.z, 0);
       if (!pp) continue;
-
+      curClip = V.clip[spr.seg];
       var scale = pp.scale;
       var sx = Math.floor(pp.x);
       var sy = Math.floor(pp.y);
+      if (sy > H + 400) continue;
 
       collectLight(spr, sx, sy, scale);
       if (spr.type === 'prop') {
@@ -634,6 +734,7 @@
         drawTraffic(ctx, spr.data, sx, sy, scale);
       }
     }
+    curClip = H;
     for (var q = 0; q < count; q++) { sprList[q].data = null; }
   }
 
@@ -667,23 +768,23 @@
       }
       var dx = sx - Math.floor(w / 2);
       var dy = sy - h;
-      if (dx + w < 0 || dx > W || dy + h < 0 || dy > H) return;
-      ctx.drawImage(img, dx, dy, w, h);
+      if (dx + w < 0 || dx > W || dy + h < 0 || dy > H || dy >= curClip) return;
+      blit(ctx, img, dx, dy, w, h);
     } else {
       var dx2 = sx - Math.floor(w / 2);
       var dy2 = sy - h;
-      if (dx2 + w < 0 || dx2 > W || dy2 + h < 0 || dy2 > H) return;
+      if (dx2 + w < 0 || dx2 > W || dy2 + h < 0 || dy2 > H || dy2 >= curClip) return;
       ctx.fillStyle = shortName === 'cone' ? '#ff6600' : shortName === 'barrier' ? '#ffcc00' : '#4a7a4a';
       ctx.fillRect(dx2, dy2, w, h);
     }
 
-    if (shortName === 'sign') {
-      drawSignText(ctx, sx, sy, w, h);
+    if (shortName === 'sign' && sy - h * 0.4 < curClip) {
+      drawSignText(ctx, sx, sy, w, h, prop);
     }
   }
 
-  function drawSignText(ctx, sx, sy, w, h) {
-    if (w < 40) return;
+  function drawSignText(ctx, sx, sy, w, h, prop) {
+    if (w < (prop && prop.label ? 16 : 40)) return;
     var region = getRegion();
     var distance = DD.State.distance || 0;
     var km = Math.floor(distance / 1000);
@@ -698,6 +799,7 @@
       line1 = '대관령';
       line2 = (8 + km) + 'km';
     }
+    if (prop && prop.label) { line1 = prop.label; line2 = prop.label2 || ''; }
 
     var boardW = Math.floor(w * 0.8);
     var boardH = Math.floor(h * 0.55);
@@ -766,12 +868,12 @@
       }
       var dx = sx - Math.floor(w / 2);
       var dy = sy - h;
-      if (dx + w < 0 || dx > W || dy + h < 0 || dy > H) return;
-      ctx.drawImage(img, dx, dy, w, h);
+      if (dx + w < 0 || dx > W || dy + h < 0 || dy > H || dy >= curClip) return;
+      blit(ctx, img, dx, dy, w, h);
     } else {
       var dx2 = sx - Math.floor(w / 2);
       var dy2 = sy - h;
-      if (dx2 + w < 0 || dx2 > W || dy2 + h < 0 || dy2 > H) return;
+      if (dx2 + w < 0 || dx2 > W || dy2 + h < 0 || dy2 > H || dy2 >= curClip) return;
       var color = shortName === 'coin' ? '#ffcc00' : shortName === 'nitro' ? '#00ccff' : '#cccccc';
       ctx.fillStyle = color;
       ctx.beginPath();
@@ -806,12 +908,13 @@
       }
       var dx = sx - Math.floor(w / 2);
       var dy = sy - h;
-      if (dx + w < 0 || dx > W || dy + h < 0 || dy > H) return;
-      ctx.drawImage(img, dx, dy, w, h);
+      if (dx + w < 0 || dx > W || dy + h < 0 || dy > H || dy >= curClip) return;
+      blit(ctx, img, dx, dy, w, h);
+      drawCarLamps(ctx, car, sx, sy, w, h);
     } else {
       var dx2 = sx - Math.floor(w / 2);
       var dy2 = sy - h;
-      if (dx2 + w < 0 || dx2 > W || dy2 + h < 0 || dy2 > H) return;
+      if (dx2 + w < 0 || dx2 > W || dy2 + h < 0 || dy2 > H || dy2 >= curClip) return;
       var colors = {
         sedan: '#6688aa', taxi: '#ffcc00', van: '#aaaaaa',
         truck: '#886644', bus: '#4488cc', suv: '#556677',
@@ -822,6 +925,28 @@
       ctx.fillStyle = '#222222';
       ctx.fillRect(dx2 + 2, dy2 + Math.floor(h * 0.2), Math.floor(w * 0.3), Math.floor(h * 0.3));
       ctx.fillRect(dx2 + Math.floor(w * 0.7) - 2, dy2 + Math.floor(h * 0.2), Math.floor(w * 0.3), Math.floor(h * 0.3));
+    }
+  }
+
+  // 브레이크등(감속 중)과 방향지시등(차선 바꾸기 전 0.9초부터, 2Hz 깜빡임)
+  function drawCarLamps(ctx, car, sx, sy, w, h) {
+    if (w < 6) return;
+    var ly = sy - h * 0.38;
+    if (ly > curClip) return;
+    var lw = Math.max(1, Math.round(w * 0.1)), lh = Math.max(1, Math.round(h * 0.07));
+    if (car.braking) {
+      ctx.fillStyle = '#ff2414';
+      ctx.fillRect(Math.round(sx - w * 0.36), Math.round(ly - lh / 2), lw, lh);
+      ctx.fillRect(Math.round(sx + w * 0.36 - lw), Math.round(ly - lh / 2), lw, lh);
+      if (w > 30) { ctx.fillStyle = '#ffd0c0'; ctx.fillRect(Math.round(sx - w * 0.36 + lw * 0.3), Math.round(ly - lh * 0.2), Math.max(1, lw * 0.4), Math.max(1, lh * 0.4)); ctx.fillRect(Math.round(sx + w * 0.36 - lw * 0.7), Math.round(ly - lh * 0.2), Math.max(1, lw * 0.4), Math.max(1, lh * 0.4)); }
+    }
+    if (car.blinkDir && (Math.floor((DD.State.time || 0) * 4) & 1) === 0) {
+      var bx = car.blinkDir > 0 ? sx + w * 0.47 - lw : sx - w * 0.47;
+      var bw = Math.max(2, lw), bh = Math.max(2, Math.round(lh * 1.3));
+      ctx.fillStyle = '#ffb000';
+      ctx.fillRect(Math.round(bx), Math.round(ly - bh / 2), bw, bh);
+      ctx.fillRect(Math.round(bx), Math.round(sy - h * 0.82), bw, Math.max(1, bh >> 1));   // 옆 거울 쪽 깜빡이
+      var L = lightRec(); L.k = 'amber'; L.x = bx + bw / 2; L.y = ly; L.r = Math.max(1.5, w * 0.08);
     }
   }
 
@@ -845,12 +970,8 @@
     var nitroActive = DD.State.nitroActive || false;
     var invincible = DD.State.invincible || 0;
 
-    var steerAngle = 0;
-    if (DD.Input && DD.Input.getState) {
-      var input = DD.Input.getState();
-      if (input.left) steerAngle = -0.15;
-      if (input.right) steerAngle = 0.15;
-    }
+    // 핸들을 꺾는 정도(조향 속도)만큼 부드럽게 기운다 (예전엔 누르는 순간 ±0.15 로 튀었다)
+    var steerAngle = lean;
 
     var carId = DD.State.carId || 'car_01';
     var spriteKey = carSpriteMap[carId] || 'car_p1';
@@ -897,42 +1018,63 @@
     drawPlayerLights(ctx, px, py + bounce, pw, ph, braking);
   }
 
+  // 칼치기 순간: 지나간 쪽 화면 가장자리에 바람 줄기 (초근접이면 노란 빛을 섞는다)
   function drawPassEffect(ctx) {
     if (passFlash <= 0) return;
-    var alpha = passFlash * 0.8;
+    var k = passFlash;
     var side = passFlashSide;
     var px = PLAYER_SCREEN_X;
     var py = PLAYER_SCREEN_Y;
     var pw = Math.floor(W * 0.17);
     var ph = Math.floor(pw * (PLAYER_SPRITE_H / PLAYER_SPRITE_W));
-
-    ctx.strokeStyle = 'rgba(255,255,255,' + alpha.toFixed(2) + ')';
-    ctx.lineWidth = 2;
-    var startX = side > 0 ? px + Math.floor(pw / 2) + 4 : px - Math.floor(pw / 2) - 4;
-    for (var i = 0; i < 3; i++) {
-      var ly = py - ph + i * 12;
-      var len = 15 + i * 5;
-      ctx.beginPath();
-      ctx.moveTo(startX, ly);
-      ctx.lineTo(startX + side * len, ly);
-      ctx.stroke();
-    }
-
-    if (fxLevel < 2 || reduceMotion) return;
-    var edgeAlpha = passFlash * 0.5;
-    ctx.strokeStyle = 'rgba(255,255,255,' + edgeAlpha.toFixed(2) + ')';
+    // 차 옆으로 소실점을 향해 뻗는 바람 줄기 (예전의 가로 막대 세 줄은 공중에 뜬 것처럼 보였다)
+    ctx.strokeStyle = passSuper ? 'rgba(255,225,110,' + (0.85 * k).toFixed(2) + ')' : 'rgba(255,255,255,' + (0.7 * k).toFixed(2) + ')';
     ctx.lineWidth = 1;
-    for (var e = 0; e < 5; e++) {
-      var ey = 40 + e * 40;
-      var elen = 20 + Math.random() * 20;
-      ctx.beginPath();
-      ctx.moveTo(0, ey);
-      ctx.lineTo(elen, ey);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(W, ey + 10);
-      ctx.lineTo(W - elen, ey + 10);
-      ctx.stroke();
+    var startX = side > 0 ? px + Math.floor(pw / 2) + 2 : px - Math.floor(pw / 2) - 2;
+    var vx = W / 2, vy = HORIZON + 6;
+    ctx.beginPath();
+    for (var i = 0; i < 4; i++) {
+      var sx0 = startX + side * i * 7, sy0 = py - 4 - i * 9;
+      var t0 = 0.08 + (1 - k) * 0.5, t1 = t0 + 0.22;
+      ctx.moveTo(sx0 + (vx - sx0) * t0, sy0 + (vy - sy0) * t0);
+      ctx.lineTo(sx0 + (vx - sx0) * t1, sy0 + (vy - sy0) * t1);
+    }
+    ctx.stroke();
+    if (fxLevel < 1 || reduceMotion) return;
+    // 화면 가장자리 줄기 (지나간 쪽만)
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.5 * k).toFixed(2) + ')';
+    ctx.beginPath();
+    var ex = side > 0 ? W : 0;
+    for (var e = 0; e < 6; e++) {
+      var ey = HORIZON + 10 + e * 24;
+      var elen = (24 + ((e * 37) % 20)) * (0.6 + (1 - k));
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex - side * elen, ey + 3);
+    }
+    ctx.stroke();
+  }
+
+  // 슬립스트림: 앞차 뒤에 붙어 있으면 차 양옆으로 흐르는 바람 줄
+  var draftT = 0;
+  function drawDraft(ctx) {
+    var d = DD.State.draft || 0;
+    if (d < 0.15 || fxLevel < 1 || reduceMotion) return;
+    var pw = Math.floor(W * 0.17);
+    ctx.strokeStyle = 'rgba(190,230,255,' + (0.45 * d).toFixed(2) + ')';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (var i = 0; i < 8; i++) {
+      var ph = (draftT * 3 + i * 0.137) % 1;
+      var side = (i & 1) ? 1 : -1;
+      var x0 = PLAYER_SCREEN_X + side * (pw * 0.55 + (i % 3) * 5);
+      var y0 = HORIZON + 40 + ph * (PLAYER_SCREEN_Y - HORIZON - 40);
+      ctx.moveTo(x0 + side * ph * 30, y0);
+      ctx.lineTo(x0 + side * (ph * 30 + 4 + ph * 10), y0 + 10 + ph * 24);
+    }
+    ctx.stroke();
+    if (DD.State.slingshot > 0) {
+      ctx.fillStyle = 'rgba(120,220,255,0.9)';
     }
   }
 
@@ -946,8 +1088,8 @@
     ctx.strokeStyle = 'rgba(255,255,255,' + alpha.toFixed(2) + ')';
     ctx.lineWidth = 1;
     for (var i = 0; i < 8; i++) {
-      var y = Math.floor(Math.random() * H);
-      var len = 30 + Math.floor(Math.random() * 40);
+      var y = Math.floor(vr() * H);
+      var len = 30 + Math.floor(vr() * 40);
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(len, y);
@@ -990,38 +1132,29 @@
       drop.x -= 10 * dt;
       if (drop.y > H) {
         drop.y = -drop.len;
-        drop.x = Math.floor(Math.random() * W);
+        drop.x = Math.floor(vr() * W);
       }
       if (drop.x < 0) drop.x = W;
     }
   }
 
+  // 배경은 길이 굽을 때만 옆으로 흐른다 (곧은 길에서 속도에 따라 흐르던 것은 틀린 표현이라 뺐다).
+  // 굽은 길의 실제 방향 전환 속도(속도 ÷ 반지름)를 화면 픽셀로 바꾼 값. 먼 층은 덜, 가까운 층은 더 움직인다(시차).
+  var bgNear = 0;
   function updateBgOffset(dt) {
-    var speed = DD.State.speed || 0;
-    var maxSpeed = DD.State.maxSpeed || 200;
-    var speedRatio = speed / maxSpeed;
-    var curve = 0;
-    var segments = getSegments();
-    if (segments.length > 0) {
-      var phys = getPhysics();
-      var camZ = DD.State.playerZ - phys.CAM_BACK;
-      var nearest = null;
-      for (var i = 0; i < segments.length; i++) {
-        var dz = segments[i].z - camZ;
-        if (dz > 0.1 && (!nearest || dz < nearest.dz)) {
-          nearest = { dz: dz, curve: segments[i].curve };
-        }
-      }
-      if (nearest) curve = nearest.curve;
-    }
-    var steer = 0;
-    if (DD.Input && DD.Input.getState) {
-      var input = DD.Input.getState();
-      if (input.left) steer = -1;
-      if (input.right) steer = 1;
-    }
-    bgOffset += (speedRatio * 2 + curve * 0.5 + steer * 1.5) * dt * 30;
+    var S = DD.State;
+    var seg = DD.Road && DD.Road.segmentAt ? DD.Road.segmentAt(S.playerZ) : null;
+    var curve = seg ? seg.curve : 0;
+    var K = (DD.Road && DD.Road.K_CURVE) || 0.0044;
+    var segLen = (DD.Road && DD.Road.SEG_LEN) || 2;
+    var v = (S.speed || 0) / 3.6;
+    // 방향 전환 속도(rad/s) = v × curve × K / segLen² , 화면 1rad ≈ D×240 px
+    var yaw = v * curve * K / (segLen * segLen);
+    var px = yaw * getPhysics().D * 240 * dt;
+    bgOffset += px * 0.7;
+    bgNear += px;
     if (bgOffset > 1e7 || bgOffset < -1e7) bgOffset = 0;
+    if (bgNear > 1e7 || bgNear < -1e7) bgNear = 0;
   }
 
   function drawOverlay(ctx, phase) {
@@ -1039,11 +1172,13 @@
   var lightCv = null, lctx = null;
   var LS_LO = 0.25, lightCvLo = null, lctxLo = null;   // 가벼운 품질용 1/4 해상도 조명층
   var nightLights = [];                  // 매 프레임 drawSprites 에서 채운다
+  var G_AMBER = null;
   var G_MASK = null, G_RED = null, G_LAMP = null, G_WHITE = null, G_SHADOW = null;
   var vignetteCv = null, flameFrames = [];
   var BEAM_Z = [1.2, 4, 8, 14, 22, 32, 44, 58];
   var nitroK = 0, fovScale = 1, fovVel = 0, nitroLines = [];
   var shakeT = 0, shakeAmp = 0, lastFrameT = 0, animT = 0;
+  var speedPct = 0, roll = 0, lean = 0, crashFlash = 0;
   var skyGradCache = {};
 
   function makeCanvas(w, h) {
@@ -1073,6 +1208,7 @@
     lctxLo = lightCvLo.getContext('2d');
     G_MASK = makeGlow(64, 0, 0, 0, 0.75);
     G_RED = makeGlow(32, 255, 45, 30, 0.5);
+    G_AMBER = makeGlow(32, 255, 170, 20, 0.5);
     G_LAMP = makeGlow(64, 255, 200, 120, 0.4);
     G_WHITE = makeGlow(64, 255, 250, 225, 0.35);
     G_SHADOW = makeGlow(64, 0, 0, 0, 0.55);
@@ -1101,11 +1237,17 @@
       flameFrames.push(c);
     }
     for (var i = 0; i < 40; i++) {
-      nitroLines.push({ a: Math.random() * Math.PI * 2, r: Math.random(), l: 0.07 + Math.random() * 0.12 });
+      nitroLines.push({ a: vr() * Math.PI * 2, r: vr(), l: 0.07 + vr() * 0.12 });
     }
     if (DD.Bus && DD.Bus.on) {
       DD.Bus.on('nitro:start', function () { addShake(2.2, 0.35); fovVel -= 0.9; });
-      DD.Bus.on('crash', function (p) { addShake(p && p.type === 'major' ? 4 : 2, p && p.type === 'major' ? 0.45 : 0.25); });
+      DD.Bus.on('crash', function (p) {
+        var major = p && (p.type === 'major' || p.kind === 'major');
+        addShake(major ? 4 : 2, major ? 0.45 : 0.25);
+        if (major && !reduceMotion) crashFlash = 0.1;
+      });
+      // 길 밖(풀·모래)을 달리면 낮게 덜컹거린다
+      DD.Bus.on('player:offroad', function () { addShake(1.1, 0.3); });
     }
   }
 
@@ -1130,7 +1272,20 @@
     animT += dt;
     var on = DD.State.nitroActive ? 1 : 0;
     nitroK += (on - nitroK) * Math.min(1, dt * (on ? 6 : 2.2));
-    var target = 1 - 0.14 * on;                 // 니트로: 시야가 넓어져 세상이 밀려 나간다
+    // 속도감 (2026-11 R4): 빠를수록 시야가 조금 넓어지고(최고속도에서 7%), 니트로면 14% 더
+    var S0 = DD.State;
+    var sp = clamp((S0.speed || 0) / (S0.carMaxSpeed || 200), 0, 1.5);
+    speedPct = sp;
+    var target = 1 - 0.14 * on - (reduceMotion ? 0 : 0.07 * sp);
+    // 카메라가 노면을 따라 3Hz 로 살짝 흔들린다 (가장 낮은 품질에서는 생략)
+    S0.camBob = (fxLevel > 0 && !reduceMotion && S0.phase === 'playing') ? Math.sin(animT * Math.PI * 6) * 0.03 * sp : 0;
+    // 굽은 길에서 화면이 안쪽으로 기운다 (최고 품질에서만)
+    var segR = DD.Road && DD.Road.segmentAt ? DD.Road.segmentAt(S0.playerZ) : null;
+    var rollT = (fxLevel >= 2 && !reduceMotion && S0.phase === 'playing' && segR) ? clamp(-segR.curve * Math.min(sp, 1.2) * 0.005, -0.03, 0.03) : 0;
+    roll += (rollT - roll) * Math.min(1, dt * 3);
+    var steerN = S0.steerN || 0;
+    lean += (steerN * 0.1 - lean) * Math.min(1, dt * 10);
+    if (crashFlash > 0) crashFlash = Math.max(0, crashFlash - dt);
     fovVel += ((target - fovScale) * 120 - fovVel * 14) * dt;
     fovScale += fovVel * dt;
     if (fovScale < 0.75) fovScale = 0.75;
@@ -1139,7 +1294,7 @@
     for (var i = 0; i < nitroLines.length; i++) {
       var L = nitroLines[i];
       L.r += (0.4 + L.r) * dt * 2.6;
-      if (L.r > 1.15) { L.r = 0.42 + Math.random() * 0.18; L.a = Math.random() * Math.PI * 2; }
+      if (L.r > 1.15) { L.r = 0.42 + vr() * 0.18; L.a = vr() * Math.PI * 2; }
     }
     if (shakeT > 0) { shakeT -= dt; if (shakeT <= 0) { shakeT = 0; shakeAmp = 0; } }
   }
@@ -1150,8 +1305,8 @@
     var amp = shakeAmp * (shakeT > 0 ? Math.min(1, shakeT * 4) : 0);
     if (nitroK > 0.5) amp = Math.max(amp, 0.6 * nitroK);   // 니트로 중 미세한 진동
     if (amp <= 0) return null;
-    shakeOut.x = (Math.random() * 2 - 1) * amp;
-    shakeOut.y = (Math.random() * 2 - 1) * amp * 0.7;
+    shakeOut.x = (vr() * 2 - 1) * amp;
+    shakeOut.y = (vr() * 2 - 1) * amp * 0.7;
     return shakeOut;
   }
 
@@ -1168,13 +1323,16 @@
       if (img && img.width > 0) { w = h * (img.width / img.height); if (w > TRAFFIC_MAX_W) { h = h * (TRAFFIC_MAX_W / w); w = TRAFFIC_MAX_W; } }
       if (w < 3) return;
       var ty = sy - h * 0.38, r = Math.max(1.2, w * 0.1);
-      var t1 = lightRec(); t1.k = 'tail'; t1.x = sx - w * 0.33; t1.y = ty; t1.r = r;
-      var t2 = lightRec(); t2.k = 'tail'; t2.x = sx + w * 0.33; t2.y = ty; t2.r = r;
+      if (ty > curClip) return;
+      var br = !!spr.data.braking;
+      var t1 = lightRec(); t1.k = 'tail'; t1.x = sx - w * 0.33; t1.y = ty; t1.r = r; t1.brake = br;
+      var t2 = lightRec(); t2.k = 'tail'; t2.x = sx + w * 0.33; t2.y = ty; t2.r = r; t2.brake = br;
     } else if (spr.type === 'prop' && getShortName(spr.data.type, 'prop_') === 'lamp') {
       var lh = Math.min(PROP_MAX_H, 7 * scale * 240);
       if (lh < 6) return;
       var side = spr.xLane < 0 ? 1 : -1;        // 길 쪽으로 뻗은 팔 끝
       var headX = sx + side * lh * 0.2, headY = sy - lh * 0.93;
+      if (headY > curClip) return;
       var pool = projTo(P1, spr.xLane + side * 1.6, 0, spr.z, 0);
       var pz1 = projTo(P2, spr.xLane, 0, spr.z - 3, 0), pz2 = projTo(P3, spr.xLane, 0, spr.z + 3, 0);
       var pw = pool ? Math.max(8, pool.scale * 240 * 6) : 0;
@@ -1189,7 +1347,7 @@
   var nightLightN = 0;
   function lightRec() {
     var r = lightPool[nightLightN];
-    if (!r) { r = lightPool[nightLightN] = { k: '', x: 0, y: 0, r: 0, hx: 0, hy: 0, hs: 0, px: 0, py: 0, pw: 0, ph: 0 }; }
+    if (!r) { r = lightPool[nightLightN] = { k: '', x: 0, y: 0, r: 0, hx: 0, hy: 0, hs: 0, px: 0, py: 0, pw: 0, ph: 0, brake: false }; }
     nightLights[nightLightN] = r;
     nightLightN++;
     return r;
@@ -1305,7 +1463,14 @@
         if (L.pw > 0 && fxLevel >= 2) { ctx.globalAlpha = 0.22; ctx.drawImage(G_LAMP, L.px - L.pw / 2, L.py - L.ph / 2, L.pw, L.ph); ctx.globalAlpha = 1; }
         continue;
       }
-      var d = L.r * 2.6;
+      if (L.k === 'amber') {
+        var da = L.r * 3.2;
+        ctx.globalAlpha = night ? 0.9 : 0.55;
+        ctx.drawImage(G_AMBER, L.x - da / 2, L.y - da / 2, da, da);
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      var d = L.r * (L.brake ? 3.4 : 2.6);
       ctx.globalAlpha = night ? 1 : 0.7;
       ctx.drawImage(G_RED, L.x - d / 2, L.y - d / 2, d, d * (1 + spd * 0.8));
       if (wet) { ctx.globalAlpha = 0.45; ctx.drawImage(G_RED, L.x - d * 0.3, L.y, d * 0.6, d * 4.5); }
@@ -1364,12 +1529,29 @@
     ctx.stroke();
   }
 
+  // 최고속도 85% 이상이면 니트로가 아니어도 옅은 속도선 (최고 품질에서만)
+  function drawSpeedLines(ctx) {
+    if (fxLevel < 2 || reduceMotion || nitroK > 0.3 || speedPct < 0.85) return;
+    var k = Math.min(1, (speedPct - 0.85) / 0.3);
+    var cx = W / 2, cy = HORIZON + 8, R = W * 0.68;
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.22 * k).toFixed(2) + ')';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (var i = 0; i < nitroLines.length; i += 2) {
+      var L = nitroLines[i];
+      var ca = Math.cos(L.a), sa = Math.sin(L.a) * 0.6, r0 = L.r * R, r1 = r0 + L.l * R * 0.6;
+      ctx.moveTo(cx + ca * r0, cy + sa * r0);
+      ctx.lineTo(cx + ca * r1, cy + sa * r1);
+    }
+    ctx.stroke();
+  }
+
   function drawNitroFlame(ctx, px, py, pw) {
     if (nitroK < 0.05) return;
     ctx.globalCompositeOperation = 'lighter';
     ctx.imageSmoothingEnabled = true;
-    var fr = flameFrames[(Math.random() * 3) | 0];
-    var fl = (pw * 0.22 + Math.random() * pw * 0.1) * nitroK;
+    var fr = flameFrames[(vr() * 3) | 0];
+    var fl = (pw * 0.22 + vr() * pw * 0.1) * nitroK;
     var fw = pw * 0.09;
     ctx.drawImage(fr, px - pw * 0.24 - fw / 2, py - 6, fw, fl);
     ctx.drawImage(fr, px + pw * 0.24 - fw / 2, py - 6, fw, fl);
@@ -1409,16 +1591,25 @@
       if (sh) ctx.translate(sh.x, sh.y);
 
       updateBgOffset(fdt);
+      if (bgFade > 0) { bgFade -= fdt / 1.2; if (bgFade < 0) bgFade = 0; }
+      if (phase !== 'playing') prewarmStep();
       updateRain(fdt);
       if (passFlash > 0) {
         passFlash -= fdt;
         if (passFlash < 0) passFlash = 0;
       }
 
+      var rolled = Math.abs(roll) > 0.0005;
+      if (rolled) {
+        ctx.save();
+        ctx.translate(W / 2, H * 0.62);
+        ctx.rotate(roll);
+        ctx.scale(1.07, 1.07);
+        ctx.translate(-W / 2, -H * 0.62);
+      }
       drawSky(ctx);
       drawBackground(ctx);
       drawRoad(ctx, segments);
-      drawFog(ctx);
       drawSprites(ctx, segments, trafficCars, phase);
 
       var tint = moodTint[getMood()];
@@ -1441,13 +1632,18 @@
         }
       }
 
+      if (rolled) ctx.restore();
+
       if (phase === 'playing') {
+        drawSpeedLines(ctx);
         drawNitroFx(ctx);
         drawPlayer(ctx);
       }
       ctx.restore();
 
       drawPassEffect(ctx);
+      if (crashFlash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + (crashFlash * 5).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
+      if (phase === 'playing') { draftT += fdt; drawDraft(ctx); }
 
       drawWeather(ctx);
 

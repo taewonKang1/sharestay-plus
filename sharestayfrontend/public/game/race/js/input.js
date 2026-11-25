@@ -14,11 +14,20 @@
     nitro: false
   };
 
+  // 기울기 조향 (2026-11 R9): 화면 방향에 맞는 축을 고르고(가로 화면이면 beta), 출발할 때 0.3초 동안 잡은 각도를
+  // 가운데로 삼는다. 3° 이하는 무시하고, 작은 기울기는 부드럽게(|v|^1.3), 80ms 저역 통과로 떨림을 줄인다.
+  // 참고: MDN DeviceOrientationEvent 문서 (축과 screen.orientation.angle).
   var tilt = {
     enabled: false,
     steer: 0,
-    deadzone: 0.12,
-    maxAngle: 30
+    deadzone: 3,
+    maxAngle: 25,
+    neutral: 0,
+    calibUntil: 0,
+    calibSum: 0,
+    calibN: 0,
+    smooth: 0,
+    lastT: 0
   };
 
   var pauseCallback = null;
@@ -135,22 +144,47 @@
     return false;
   }
 
+  function screenAngle() {
+    try {
+      if (window.screen && screen.orientation && typeof screen.orientation.angle === 'number') return screen.orientation.angle;
+    } catch (e) { /* 지원 안 함 */ }
+    return typeof window.orientation === 'number' ? window.orientation : 0;
+  }
+
+  // 화면 방향 기준 '핸들 돌리기' 각도(도). 오른쪽으로 돌리면 +
+  function rawTiltAngle() {
+    var a = screenAngle();
+    if (a === 90) return tiltBeta;
+    if (a === -90 || a === 270) return -tiltBeta;
+    if (a === 180) return -tiltGamma;
+    return tiltGamma;
+  }
+
+  function tiltShape(angle) {
+    var v = angle - tilt.neutral;
+    var av = Math.abs(v);
+    if (av < tilt.deadzone) return 0;
+    var x = (av - tilt.deadzone) / (tilt.maxAngle - tilt.deadzone);
+    if (x > 1) x = 1;
+    x = Math.pow(x, 1.3);
+    return v < 0 ? -x : x;
+  }
+
   function getSteerFromTilt() {
     if (!tilt.enabled || !tiltReady) {
       return 0;
     }
-    var angle = tiltGamma;
-    if (Math.abs(angle) < tilt.deadzone) {
-      return 0;
-    }
-    var value = angle / tilt.maxAngle;
-    if (value > 1) {
-      value = 1;
-    }
-    if (value < -1) {
-      value = -1;
-    }
-    return value;
+    var v = tilt.smooth;
+    if (v > 1) v = 1;
+    if (v < -1) v = -1;
+    return v;
+  }
+
+  // 출발 때 지금 잡고 있는 각도를 가운데로 (0.3초 평균)
+  function calibrateTilt() {
+    tilt.calibUntil = performance.now() + 300;
+    tilt.calibSum = 0;
+    tilt.calibN = 0;
   }
 
   function handleTouchStart(touch) {
@@ -419,6 +453,19 @@
     tiltReady = true;
     tiltBeta = e.beta || 0;
     tiltGamma = e.gamma || 0;
+    var now = performance.now();
+    var raw = rawTiltAngle();
+    if (now < tilt.calibUntil) {
+      tilt.calibSum += raw;
+      tilt.calibN++;
+      tilt.neutral = tilt.calibSum / tilt.calibN;
+      if (Math.abs(tilt.neutral) > 25) tilt.neutral = 0;   // 너무 기울여 잡았으면 무시
+    }
+    var target = tiltShape(raw);
+    var dtt = tilt.lastT ? Math.min(0.2, (now - tilt.lastT) / 1000) : 0.016;
+    tilt.lastT = now;
+    var k = 1 - Math.exp(-dtt / 0.08);
+    tilt.smooth += (target - tilt.smooth) * k;
     tilt.steer = getSteerFromTilt();
   }
 
@@ -587,6 +634,15 @@
 
     if (DD.State) {
       DD.State.input = state;
+    }
+    if (DD.Bus) {
+      DD.Bus.on('race:start', calibrateTilt);
+      // 진동 (안드로이드 등 지원하는 기기만): 칼치기 짧게, 충돌 길게
+      var canVibe = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function' && (('ontouchstart' in window) || navigator.maxTouchPoints > 0);
+      if (canVibe) {
+        DD.Bus.on('pass:close', function (p) { try { navigator.vibrate(p && p.level === 'super' ? 22 : 12); } catch (e) { /* 무시 */ } });
+        DD.Bus.on('crash', function (p) { try { navigator.vibrate(p && p.kind === 'major' ? 60 : 30); } catch (e) { /* 무시 */ } });
+      }
     }
   }
 

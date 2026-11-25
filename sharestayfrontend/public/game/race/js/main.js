@@ -106,6 +106,7 @@
 
   function resetRun() {
     var S = DD.State;
+    slowDebt = 0;
     S.time = 0;
     S.frame = 0;
     S.distance = 0;
@@ -233,11 +234,17 @@
     }
   }
 
+  function reduceMotionPref() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
+
   function isPowerSave() {
     return powerSaveUser || batteryLow;
   }
 
+  var testFrozen = false;      // 시험용: 화면 고정 (스크린샷·그리기 시간 측정 중 자체 루프가 끼어들지 않게)
   function targetFps(phase) {
+    if (testFrozen) { return 0; }
     if (phase === 'playing') { return isPowerSave() ? 30 : 60; }
     if (phase === 'menu' || phase === 'garage') {
       if (Date.now() - lastInputAt > 30000) { return 10; }   // 오래 손대지 않은 메뉴는 아주 천천히
@@ -297,6 +304,9 @@
   }
 
   // 한 화면: 쌓인 시간만큼 1/60초 스텝을 돌리고 한 번 그린다
+  // 초근접 칼치기 순간의 짧은 슬로 모션: 스텝 길이는 그대로 두고, 다음 스텝 몇 개 중 하나씩을 건너뛴다.
+  // 건너뛰는 수를 스텝 단위로 정하므로 화면 주사율과 상관없이 결과가 같다.
+  var slowDebt = 0, slowPhase = 0;
   function frame(ts) {
     var t0 = performance.now();
     var dt = lastTs ? (ts - lastTs) / 1000 : 0;
@@ -307,6 +317,11 @@
     acc += dt;
     var steps = 0;
     while (acc >= STEP - STEP_SLACK && steps < MAX_STEPS) {
+      if (slowDebt > 0 && (slowPhase++ & 1)) {
+        slowDebt--;
+        acc -= STEP;
+        continue;
+      }
       update(STEP);
       acc -= STEP;
       steps++;
@@ -556,6 +571,8 @@
       In.getState = stubs.getState;
     }
     var savedPS = powerSaveUser;
+    var savedFrozen = testFrozen;
+    testFrozen = false;
     var savedVs = 0;
     powerSaveUser = !!opts.powerSave;
     var out = null;
@@ -587,6 +604,7 @@
       Math.random = realRandom;
       if (In) { for (var k2 in real) { if (real.hasOwnProperty(k2)) { In[k2] = real[k2]; } } }
       powerSaveUser = savedPS;
+      testFrozen = savedFrozen;
       if (savedVs) { vsyncEst = savedVs; }
       S.invincible = 0;
       setState('menu');
@@ -708,6 +726,12 @@
       setState('menu');
       startLoop();
     }]);
+    call('Bus', 'on', ['pass:close', function (p) {
+      var S = DD.State;
+      if (p && p.level === 'super' && S.speed > (S.carMaxSpeed || 200) * 0.8 && !reduceMotionPref()) {
+        slowDebt = 6; slowPhase = 0;      // 약 0.2초 동안 0.6배 속도
+      }
+    }]);
     call('Bus', 'on', ['race:end', function () {
       setState('result');
     }]);
@@ -745,6 +769,7 @@
     setQualityMode: setQualityMode,
     perfInfo: perfInfo,
     simulate: simulate,
+    freeze: function (on) { testFrozen = !!on; if (!on) { wake(1000); } },
     wake: wake
   };
 

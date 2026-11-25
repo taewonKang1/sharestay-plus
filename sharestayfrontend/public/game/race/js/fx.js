@@ -30,8 +30,14 @@
     return v < a ? a : (v > b ? b : v);
   }
 
+  // 효과 전용 난수 (시뮬레이션 난수열과 분리)
+  var fSeed = 4242;
+  function fr() {
+    fSeed = (Math.imul(fSeed, 1664525) + 1013904223) | 0;
+    return (fSeed >>> 0) / 4294967296;
+  }
   function rand(a, b) {
-    return a + Math.random() * (b - a);
+    return a + fr() * (b - a);
   }
 
   function randInt(a, b) {

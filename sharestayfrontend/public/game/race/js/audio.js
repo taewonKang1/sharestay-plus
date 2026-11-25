@@ -11,8 +11,6 @@
   var engineOsc = null;
   var engineOsc2 = null;
   var engineFilter = null;
-  var engineLfo = null;
-  var engineLfoGain = null;
   var engineOn = false;
   var engineSpeed = 0;
   var nitroOn = false;
@@ -66,8 +64,10 @@
     var len = Math.floor(ctx.sampleRate * 1.5);
     var buf = ctx.createBuffer(1, len, ctx.sampleRate);
     var data = buf.getChannelData(0);
+    var ns = 777;   // 자체 난수 (시뮬레이션 난수열을 건드리지 않게)
     for (var i = 0; i < len; i++) {
-      data[i] = Math.random() * 2 - 1;
+      ns = (Math.imul(ns, 1664525) + 1013904223) | 0;
+      data[i] = ((ns >>> 0) / 4294967296) * 2 - 1;
     }
     return buf;
   }
@@ -104,37 +104,73 @@
     return ctx ? ctx.state : 'none';
   }
 
+  // ===== 엔진음 (2026-11 R7): 속도 → 단수·RPM → 배음 합성 =====
+  // 6단 변속을 흉내 낸다 (단마다 2500→7000rpm, 올려 넣을 때 0.15초 소리가 꺼지며 회전수가 떨어짐).
+  // 기본음 = rpm/60 × 기통수/2. 톱니파(기본) + 사각파(반 옥타브 아래) + 톱니파(2배, 약하게)를 저역 통과 필터에 넣고,
+  // 밟고 있을수록(부하) 필터가 열리고 약한 찌그러짐(waveshaper)과 흡기 잡음이 섞인다. 매개변수는 약 15Hz 로만 바꾼다.
+  // 참고: engine-sound-generator(Antonio-R1, MIT)의 '회전수 → 폭발 주기' 아이디어. 코드는 새로 작성 (WebAudio 합성만).
+  var GEAR_TOP = [0.17, 0.31, 0.47, 0.63, 0.81, 1.0];
+  var RPM_IDLE = 900, RPM_LOW = 2500, RPM_RED = 7000;
+  var CYL = { car_01: 4, car_02: 4, car_03: 4, car_04: 6, car_05: 6, car_06: 8, car_07: 8, car_08: 8 };
+  var engineOsc3 = null, engineShaper = null, engineNoise = null, engineNoiseFilter = null, engineNoiseGain = null, engineMix = null;
+  var gear = 0, rpm = RPM_IDLE, shiftDip = 0, lastEngSpeed = 0, lastEngT = 0, engineLoad = 0;
+
+  function makeDriveCurve() {
+    var n = 256, c = new Float32Array(n);
+    for (var i = 0; i < n; i++) { var x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * 2.2); }
+    return c;
+  }
+
   function startEngine() {
     if (engineOn || !ctx) { return; }
+    var lite = !!(DD.Main && DD.Main.isPowerSave && DD.Main.isPowerSave());
+    engineMix = ctx.createGain();
+    engineMix.gain.value = 1;
     engineOsc = ctx.createOscillator();
     engineOsc.type = 'sawtooth';
-    engineOsc.frequency.value = 60;
-
+    engineOsc.frequency.value = 40;
     engineOsc2 = ctx.createOscillator();
     engineOsc2.type = 'square';
-    engineOsc2.frequency.value = 30;
-
+    engineOsc2.frequency.value = 20;
+    var g2 = ctx.createGain(); g2.gain.value = lite ? 0 : 0.45;
     engineFilter = ctx.createBiquadFilter();
     engineFilter.type = 'lowpass';
     engineFilter.frequency.value = 400;
-    engineFilter.Q.value = 2;
-
-    engineLfo = ctx.createOscillator();
-    engineLfo.type = 'sine';
-    engineLfo.frequency.value = 8;
-    engineLfoGain = ctx.createGain();
-    engineLfoGain.gain.value = 15;
-
-    engineLfo.connect(engineLfoGain);
-    engineLfoGain.connect(engineOsc.frequency);
-
-    engineOsc.connect(engineFilter);
-    engineOsc2.connect(engineFilter);
+    engineFilter.Q.value = 3;
+    engineShaper = ctx.createWaveShaper();
+    engineShaper.curve = makeDriveCurve();
+    engineOsc.connect(engineMix);
+    engineOsc2.connect(g2); g2.connect(engineMix);
+    if (!lite) {
+      engineOsc3 = ctx.createOscillator();
+      engineOsc3.type = 'sawtooth';
+      engineOsc3.frequency.value = 80;
+      var g3 = ctx.createGain(); g3.gain.value = 0.18;
+      engineOsc3.connect(g3); g3.connect(engineMix);
+      // 흡기 잡음 (밟을 때만 들린다)
+      if (noiseBuffer) {
+        engineNoise = ctx.createBufferSource();
+        engineNoise.buffer = noiseBuffer;
+        engineNoise.loop = true;
+        engineNoiseFilter = ctx.createBiquadFilter();
+        engineNoiseFilter.type = 'bandpass';
+        engineNoiseFilter.frequency.value = 600;
+        engineNoiseFilter.Q.value = 1.5;
+        engineNoiseGain = ctx.createGain();
+        engineNoiseGain.gain.value = 0;
+        engineNoise.connect(engineNoiseFilter);
+        engineNoiseFilter.connect(engineNoiseGain);
+        engineNoiseGain.connect(engineGain);
+        engineNoise.start();
+      }
+    }
+    engineMix.connect(engineShaper);
+    engineShaper.connect(engineFilter);
     engineFilter.connect(engineGain);
-
     engineOsc.start();
     engineOsc2.start();
-    engineLfo.start();
+    if (engineOsc3) engineOsc3.start();
+    gear = 0; rpm = RPM_IDLE; shiftDip = 0; lastEngSpeed = 0; lastEngT = ctx.currentTime;
     engineOn = true;
   }
 
@@ -145,32 +181,74 @@
       var t = ctx.currentTime + 0.3;
       engineOsc.stop(t);
       engineOsc2.stop(t);
-      engineLfo.stop(t);
+      if (engineOsc3) engineOsc3.stop(t);
+      if (engineNoise) engineNoise.stop(t);
     });
     engineOn = false;
     engineOsc = null;
     engineOsc2 = null;
+    engineOsc3 = null;
+    engineNoise = null;
+    engineNoiseFilter = null;
+    engineNoiseGain = null;
     engineFilter = null;
-    engineLfo = null;
-    engineLfoGain = null;
+    engineShaper = null;
+    engineMix = null;
+  }
+
+  // 속도(km/h) → 단수와 회전수. 올려 넣으면 true
+  function gearbox(speed, top) {
+    var up = false;
+    var g = gear;
+    while (g < GEAR_TOP.length - 1 && speed > GEAR_TOP[g] * top * 0.98) { g++; }
+    while (g > 0 && speed < GEAR_TOP[g - 1] * top * 0.88) { g--; }
+    if (g > gear) up = true;
+    gear = g;
+    var lo = g === 0 ? 0 : GEAR_TOP[g - 1] * top;
+    var hi = GEAR_TOP[g] * top;
+    var t = (speed - lo) / Math.max(1, hi - lo);
+    if (t < 0) t = 0;
+    var r = g === 0 ? RPM_IDLE + t * (RPM_RED - RPM_IDLE) : RPM_LOW + t * (RPM_RED - RPM_LOW);
+    if (r > RPM_RED * 1.08) r = RPM_RED * 1.08;   // 니트로로 최고속도를 넘으면 레드존 근처에서 머문다
+    rpm = r;
+    return up;
   }
 
   function updateEngine(speed) {
     if (!engineOn || !ctx) { return; }
     // 오토메이션 이벤트가 프레임마다 쌓이지 않도록 약 15Hz 로만 갱신
-    if ((engineTick++ & 3) !== 0 && Math.abs(speed - engineSpeed) < 8) { return; }
-    engineSpeed = speed;
+    if ((engineTick++ & 3) !== 0) { return; }
     var t = ctx.currentTime;
-    var norm = Math.min(1, speed / 350);
-    var freq = 55 + norm * 220;
-    var freq2 = 27 + norm * 110;
-    var filterFreq = 300 + norm * 2500;
-    var gainVal = 0.04 + norm * 0.12;
-
-    engineOsc.frequency.setTargetAtTime(freq, t, 0.08);
-    engineOsc2.frequency.setTargetAtTime(freq2, t, 0.08);
-    engineFilter.frequency.setTargetAtTime(filterFreq, t, 0.1);
-    engineGain.gain.setTargetAtTime(gainVal, t, 0.1);
+    var dtA = Math.max(0.001, t - lastEngT);
+    lastEngT = t;
+    var accel = (speed - lastEngSpeed) / dtA;     // km/h per s
+    lastEngSpeed = speed;
+    engineSpeed = speed;
+    var load = accel > 3 ? 1 : accel < -3 ? 0 : 0.35;
+    engineLoad += (load - engineLoad) * 0.4;
+    var top = (DD.State && DD.State.carMaxSpeed) || 200;
+    var up = gearbox(speed, top);
+    var cyl = CYL[(DD.State && DD.State.carId) || 'car_01'] || 4;
+    var f = rpm / 60 * cyl / 2;
+    if (up) {
+      // 변속: 잠깐 소리가 꺼지며 회전수가 떨어진다
+      engineGain.gain.cancelScheduledValues(t);
+      engineGain.gain.setValueAtTime(engineGain.gain.value, t);
+      engineGain.gain.linearRampToValueAtTime(0.02, t + 0.05);
+      shiftDip = t + 0.15;
+    }
+    engineOsc.frequency.setTargetAtTime(f, t, up ? 0.02 : 0.06);
+    engineOsc2.frequency.setTargetAtTime(f / 2, t, up ? 0.02 : 0.06);
+    if (engineOsc3) engineOsc3.frequency.setTargetAtTime(f * 2, t, 0.06);
+    var rn = (rpm - RPM_IDLE) / (RPM_RED - RPM_IDLE);
+    engineFilter.frequency.setTargetAtTime(250 + engineLoad * 1800 + rn * 1400, t, 0.08);
+    var gainVal = speed < 1 ? 0.04 : 0.05 + rn * 0.05 + engineLoad * 0.04;
+    if (t >= shiftDip) engineGain.gain.setTargetAtTime(gainVal, t, 0.06);
+    else engineGain.gain.setTargetAtTime(gainVal, shiftDip, 0.05);
+    if (engineNoiseGain) {
+      engineNoiseFilter.frequency.setTargetAtTime(400 + f * 4, t, 0.1);
+      engineNoiseGain.gain.setTargetAtTime(0.025 * engineLoad * (0.4 + rn), t, 0.1);
+    }
   }
 
   function startNitro() {
@@ -276,7 +354,8 @@
     osc.stop(t + 0.06);
   }
 
-  function playWhoosh() {
+  // 지나간 차 쪽에서 들리게 좌우로 나눈다 (pan: -1 왼쪽 … 1 오른쪽)
+  function playWhoosh(pan) {
     if (!ctx) { return; }
     var t = ctx.currentTime;
     var src = ctx.createBufferSource();
@@ -291,7 +370,14 @@
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
     src.connect(filt);
     filt.connect(g);
-    g.connect(sfxGain);
+    if (pan && ctx.createStereoPanner) {
+      var pn = ctx.createStereoPanner();
+      pn.pan.value = pan;
+      g.connect(pn);
+      pn.connect(sfxGain);
+    } else {
+      g.connect(sfxGain);
+    }
     src.start(t);
     src.stop(t + 0.25);
   }
@@ -446,10 +532,10 @@
         stopNitro();
       } else if (name === 'pass:close') {
         markSound();
+        var pan = payload && payload.side ? payload.side * 0.7 : 0;
+        playWhoosh(pan);
         if (payload && payload.level === 'super') {
           playChing();
-        } else {
-          playWhoosh();
         }
       } else if (name === 'crash') {
         markSound();

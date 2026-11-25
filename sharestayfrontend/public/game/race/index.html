@@ -432,6 +432,15 @@
     letter-spacing: 0.5px;
     text-shadow: 0 1px 2px rgba(0,0,0,0.8);
   }
+  /* 미션·오늘의 목표·내 기록 (R8) */
+  .prog-box { width: 100%; display: flex; flex-direction: column; gap: 3px; font-size: 13px; margin: 4px 0; }
+  .prog-box:empty { display: none; }
+  .prog-box .ph { color: #9fb0cc; font-size: 12px; margin-top: 2px; }
+  .prog-box .pm { display: flex; justify-content: space-between; gap: 8px; color: #dfe6f3; }
+  .prog-box .pm.done { color: #7dff9a; }
+  .prog-box .pm .pr { color: #ffd23f; white-space: nowrap; }
+  .prog-rank { color: #ffd23f; font-weight: 700; font-size: 14px; margin: 2px 0; min-height: 0; }
+  .prog-rank:empty { display: none; }
   .result-stats { display: flex; flex-direction: column; gap: 6px; width: 100%; }
   .result-stats .row { justify-content: space-between; }
   .result-stats .lbl { color: #9fb0cc; }
@@ -518,6 +527,10 @@
   }
   /* 모바일(높이 ≤ 450px): 로고·버튼·차고 축소 */
   @media (max-height: 450px) {
+    #result-missions { display: none; }
+    #screen-result .panel { gap: 6px; padding: 12px 20px; }
+    #screen-result .result-stats { gap: 2px; }
+    #garage-missions { font-size: 11px; }
     #menu-logo { max-height: 30vh; }
     .menu-btns { gap: 8px; }
     .menu-btns .btn { height: 40px; padding: 8px 20px; font-size: 14px; min-width: 150px; }
@@ -842,6 +855,7 @@
         <div id="garage-coins">보유 코인 0</div>
         <div id="garage-car-list"></div>
         <div id="garage-upgrade"></div>
+        <div id="garage-missions" class="prog-box"></div>
         <button id="btn-back-menu" class="btn ghost">← 뒤로</button>
       </div>
     </div>
@@ -894,6 +908,8 @@
           <div class="row"><span class="lbl">최고 콤보</span><span class="val" id="result-combo">x0</span></div>
           <div class="row"><span class="lbl">코인</span><span class="val gold" id="result-coins">0</span></div>
         </div>
+        <div id="result-rank" class="prog-rank"></div>
+        <div id="result-missions" class="prog-box"></div>
         <button id="btn-retry" class="btn green">다시 달리기</button>
         <button id="btn-menu" class="btn ghost">메뉴</button>
       </div>
@@ -955,20 +971,20 @@
   <p>가로로 돌려 주세요</p>
 </div>
 
-<script src="js/core.js?v=1126c"></script>
-<script src="js/config.js?v=1126c"></script>
-<script src="js/data.js?v=1126c"></script>
-<script src="js/assets.js?v=1126c"></script>
-<script src="js/save.js?v=1126c"></script>
-<script src="js/input.js?v=1126c"></script>
-<script src="js/audio.js?v=1126c"></script>
-<script src="js/fx.js?v=1126c"></script>
-<script src="js/road.js?v=1126c"></script>
-<script src="js/traffic.js?v=1126c"></script>
-<script src="js/player.js?v=1126c"></script>
-<script src="js/render.js?v=1126c"></script>
-<script src="js/ui.js?v=1126c"></script>
-<script src="js/ai.js?v=1126c"></script>
-<script src="js/main.js?v=1126c"></script>
+<script src="js/core.js?v=1126d"></script>
+<script src="js/config.js?v=1126d"></script>
+<script src="js/data.js?v=1126d"></script>
+<script src="js/assets.js?v=1126d"></script>
+<script src="js/save.js?v=1126d"></script>
+<script src="js/input.js?v=1126d"></script>
+<script src="js/audio.js?v=1126d"></script>
+<script src="js/fx.js?v=1126d"></script>
+<script src="js/road.js?v=1126d"></script>
+<script src="js/traffic.js?v=1126d"></script>
+<script src="js/player.js?v=1126d"></script>
+<script src="js/render.js?v=1126d"></script>
+<script src="js/ui.js?v=1126d"></script>
+<script src="js/ai.js?v=1126d"></script>
+<script src="js/main.js?v=1126d"></script>
 </body>
 </html>
