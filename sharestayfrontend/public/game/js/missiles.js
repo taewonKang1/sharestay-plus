@@ -39,7 +39,8 @@
 
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function S() { return DD.State; }
-  function zHeight(z) { return ZH[z.type] || 0.84 * (z.size || 1); }
+  // 3D 렌더러가 있으면 그 키(그림과 같은 크기)를 쓴다
+  function zHeight(z) { var R = DD.Render; if (R && R.is3D && R.zombieHeight) return R.zombieHeight(z); return ZH[z.type] || 0.84 * (z.size || 1); }
   function zFeet(z) { return (z.fl | 0) + (z.climbZ || 0); }
   function zRad(z) { return BODY_R * Math.min(1.4, z.size || 1); }
   function valid(z) { return z && z.state !== 'dying' && z.state !== 'spawn' && z.hp > 0; }
@@ -62,7 +63,7 @@
     var ok;
     if (fl > 0) {
       var u = Mp.cell(cx, cy, fl);
-      ok = u === 'i' || u === 'O' || u === ' ' || u === 'B' || u === 'G';
+      ok = u === 'i' || u === 'O' || u === ' ' || u === 'B' || u === 'G' || u === 'V';
       return ok;
     }
     ok = Wp && Wp.bulletPassable ? Wp.bulletPassable(cx, cy, 0) : !Mp.isSolid(cx, cy, 'projectile', 0);

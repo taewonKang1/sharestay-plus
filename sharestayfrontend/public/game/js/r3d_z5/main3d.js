@@ -1,0 +1,433 @@
+// 좀비 하우스 3D 렌더러 — DD.Render (three.js WebGL)
+// 예전 레이캐스터(js/render.js)와 같은 공개 API 를 낸다: init/update/draw/setQuality/quality/setResolution/project/size/…
+// 게임 논리(판정·길찾기)는 그대로, 그림만 3D. 시뮬레이션 스텝마다 update(dt) 가 불리고 화면마다 draw() 한 번.
+// 모듈 스크립트(defer)라 classic 스크립트(main.js 등) 다음, DOMContentLoaded(Main.init) 전에 실행된다.
+import * as THREE from '../vendor/three/three.module.min.js';
+import { FH, EYE, zH } from './geo3d.js';
+import * as T from './tex3d.js';
+import { World } from './world3d.js';
+import { Actors } from './actors3d.js';
+import { Effects } from './fx3d.js';
+import { ViewModel } from './view3d.js';
+import { Hud } from './hud2d.js';
+
+const DD = window.DD;
+const S = DD.State;
+const TAU = Math.PI * 2;
+const PITCH_MAX = 0.62, PITCH_MIN_UP = 0.85;
+const HUD_H = 360;                         // 덮개(HUD) 논리 높이 — 예전 화면 높이와 같아 판정 여유(px)가 그대로
+const BASE_TAN = 0.5;                      // 세로 시야 절반의 tan (예전 FOCAL = H 와 같음, 약 53°)
+
+const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+const DPR = Math.min(3, window.devicePixelRatio || 1);
+// 품질 단계 → 픽셀 비율·그림자·효과 양. 휴대폰은 픽셀 비율 상한을 낮게(발열)
+const QUAL = [
+    { pr: 0.6, shadow: false, parts: 0.4, lights: 1, anim: 3 },
+    { pr: 0.75, shadow: false, parts: 0.6, lights: 2, anim: 2 },
+    { pr: 1.0, shadow: false, parts: 0.85, lights: 3, anim: 1 },
+    { pr: isTouch ? Math.min(DPR, 1.5) : Math.min(DPR, 2), shadow: true, parts: 1, lights: 3, anim: 1 }
+];
+
+const C = {                                // 모듈끼리 나누는 맥락
+    THREE, scene: null, camera: null, renderer: null,
+    time: 0, simT: 0, frame: 0, nightT: 0, q: 3, Q: QUAL[3], isTouch,
+    viewer: { x: 16, y: 16, z: 0, fl: 0, inside: false, dir: 0 },
+    hud: null, world: null, actors: null, fx: null, view: null,
+    W: 640, H: HUD_H, focal: HUD_H, zoom: 1
+};
+window.__r3d = C;                          // 시험·디버그용
+
+let ok = false, failed = false, canvas = null, hudCanvas = null;
+let hemi, sun, amb, flash, sky, skyMat, pool = [];
+let qLevel = 3, pendingDt = 0, phaseT = 10, lastPhase = '', menuT = 0, shakeT = 0, downT = 0;
+let phaseLen = 90;
+const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
+const frustum = new THREE.Frustum(), projM = new THREE.Matrix4();
+C.frustum = frustum;
+
+function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+// ---------------------------------------------------------------- 만들기
+function makeRenderer() {
+    canvas = document.getElementById('game-canvas');
+    if (!canvas) return false;
+    let r;
+    try {
+        r = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, alpha: false, powerPreference: isTouch ? 'low-power' : 'high-performance',
+            stencil: false, depth: true, preserveDrawingBuffer: /[?&]test=1/.test(location.search) });
+    } catch (e) {
+        try { r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false }); }
+        catch (e2) { return false; }
+    }
+    if (!r || !r.getContext()) return false;
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 1.0;
+    r.shadowMap.enabled = false;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.info.autoReset = false;
+    T.setAniso(r.capabilities.getMaxAnisotropy());
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); C.lost = true; }, false);
+    canvas.addEventListener('webglcontextrestored', () => { C.lost = false; }, false);
+    C.renderer = r;
+    return true;
+}
+
+function showNoGL() {
+    failed = true;
+    const d = document.createElement('div');
+    d.id = 'nogl';
+    d.className = 'nogl';
+    d.innerHTML = '<div class="nogl-card"><b>3D 그래픽을 켤 수 없어요</b><p>이 기기나 브라우저에서 WebGL 을 쓸 수 없습니다.<br>' +
+        '브라우저를 최신으로 업데이트하거나, 설정에서 하드웨어 가속을 켠 뒤 다시 열어 주세요.<br>' +
+        '(Chrome·Safari·Edge·삼성 인터넷 최신 버전에서 됩니다)</p></div>';
+    document.body.appendChild(d);
+}
+
+function makeScene() {
+    const scene = new THREE.Scene();
+    C.scene = scene;
+    scene.fog = new THREE.Fog(0xc7d8e6, 30, 110);
+    const cam = new THREE.PerspectiveCamera(53.13, 16 / 9, 0.04, 220);
+    cam.rotation.order = 'YXZ';
+    C.camera = cam;
+    scene.add(cam);
+    hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5b4b36, 1.2);
+    scene.add(hemi);
+    amb = new THREE.AmbientLight(0xffd9a8, 0);
+    scene.add(amb);
+    sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
+    sun.position.set(-14, 26, -10);
+    sun.target.position.set(16, 0, 16);
+    sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
+    const sc = sun.shadow.camera;
+    sc.left = -22; sc.right = 22; sc.top = 22; sc.bottom = -22; sc.near = 1; sc.far = 80;
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.03;
+    scene.add(sun, sun.target);
+    // 손전등(밤): 카메라에 붙음. 낮에는 세기 0 — 빛 개수를 늘 같게 해 셰이더 재컴파일을 막음
+    flash = new THREE.SpotLight(0xfff2d6, 0, 26, 0.5, 0.55, 1.4);
+    flash.position.set(0.12, -0.1, 0);
+    flash.target.position.set(0, -0.6, -6);
+    cam.add(flash, flash.target);
+    // 점광원 풀: 0 총구, 1·2 폭발·터렛, 3 가까운 등불
+    for (let i = 0; i < 4; i++) {
+        const p = new THREE.PointLight(0xffc070, 0, 7, 1.6);
+        p.position.set(0, -50, 0);
+        scene.add(p);
+        pool.push(p);
+    }
+    C.pool = pool;
+    // 하늘
+    skyMat = T.skyMaterial();
+    sky = new THREE.Mesh(new THREE.SphereGeometry(180, 24, 12), skyMat);
+    sky.frustumCulled = false;
+    sky.renderOrder = -10;
+    scene.add(sky);
+    // 주변광 반사(IBL): 하늘 그라데이션을 PMREM 으로 한 번 구움 — 금속(금고·터렛·총)이 검게 보이지 않게
+    try {
+        const pm = new THREE.PMREMGenerator(C.renderer);
+        const es = new THREE.Scene();
+        const eg = new THREE.SphereGeometry(10, 16, 8);
+        const cols = [], pos = eg.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+            const y = pos.getY(i) / 10;
+            const c = y > 0 ? new THREE.Color(0xa8c8ee).lerp(new THREE.Color(0x5a88c8), y) : new THREE.Color(0x8a7a62).lerp(new THREE.Color(0x3a3228), -y);
+            cols.push(c.r, c.g, c.b);
+        }
+        eg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+        es.add(new THREE.Mesh(eg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+        scene.environment = pm.fromScene(es, 0.04).texture;
+        pm.dispose();
+    } catch (e) { }
+    // 달
+    const moon = new THREE.Mesh(new THREE.CircleGeometry(4.5, 24), new THREE.MeshBasicMaterial({ color: 0xe8ecff, fog: false, transparent: true, opacity: 0 }));
+    moon.name = 'moon';
+    scene.add(moon);
+    C.moon = moon;
+}
+
+// ---------------------------------------------------------------- 크기·품질
+function resize() {
+    if (!C.renderer) return;
+    const iw = Math.max(1, window.innerWidth || 1280), ih = Math.max(1, window.innerHeight || 720);
+    const pr = C.Q.pr;
+    C.renderer.setPixelRatio(pr);
+    C.renderer.setSize(iw, ih, false);
+    C.camera.aspect = iw / ih;
+    C.camera.updateProjectionMatrix();
+    C.W = Math.round(HUD_H * iw / ih);
+    C.H = HUD_H;
+    if (C.hud) C.hud.resize(iw, ih, C.W, C.H);
+    if (C.view) C.view.resize(iw / ih);
+}
+function setQuality(lv) {
+    lv = clamp(lv | 0, 0, 3);
+    if (lv === qLevel && C.renderer && C._qApplied) return;
+    qLevel = lv; C.q = lv; C.Q = QUAL[lv]; C._qApplied = true;
+    if (!C.renderer) return;
+    const sh = !!C.Q.shadow;
+    if (C.renderer.shadowMap.enabled !== sh) {
+        C.renderer.shadowMap.enabled = sh;
+        sun.castShadow = sh;
+        C.scene.traverse(o => { if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) m.needsUpdate = true; } });
+    }
+    resize();
+}
+function setZoom(zm) {
+    if (zm === C.zoom) return;
+    C.zoom = zm;
+    C.camera.fov = 2 * Math.atan(BASE_TAN / zm) * 180 / Math.PI;
+    C.camera.updateProjectionMatrix();
+}
+
+// ---------------------------------------------------------------- 공개 도우미
+function feetZ() { return (typeof S.pz === 'number' && isFinite(S.pz)) ? S.pz : (S.floor | 0); }
+function project(wx, wy, wz) {
+    if (!ok) return null;
+    const cam = C.camera;
+    const cs = Math.cos(C.viewer.dir), sn = Math.sin(C.viewer.dir);
+    const depth = (wx - cam.position.x) * cs + (wy - cam.position.z) * sn;
+    if (depth <= 0.05) return null;
+    tmpV.set(wx, (wz || 0) * FH, wy).project(cam);
+    if (tmpV.z > 1) return null;
+    return { x: (tmpV.x + 1) * 0.5 * C.W, y: (1 - tmpV.y) * 0.5 * C.H, scale: C.H * C.zoom / depth, depth };
+}
+C.project = project;
+
+// ---------------------------------------------------------------- 사건
+function onEvents() {
+    const B = DD.Bus;
+    B.on('player:down', () => { downT = 999; });
+    B.on('player:revive', () => { downT = 0; });
+    B.on('game:over', () => { downT = 999; });
+    // 같은 때로 다시 시작(새 게임·불러오기)이면 전환 효과 없이 바로
+    B.on('night:start', () => { phaseT = lastPhase === 'night' ? 999 : 0; lastPhase = 'night'; phaseLen = Math.max(20, S.timeLeft || 90); });
+    B.on('day:start', () => { phaseT = lastPhase === 'day' ? 999 : 0; lastPhase = 'day'; phaseLen = Math.max(20, S.timeLeft || 90); });
+    B.on('weapon:fired', (p) => { if (p && (p.gid === 'g_rocket' || p.gid === 'g_shotgun')) shakeT = Math.max(shakeT, p.gid === 'g_rocket' ? 0.2 : 0.1); });
+    B.on('boss:slam', () => { shakeT = Math.max(shakeT, 0.45); });
+}
+
+// ---------------------------------------------------------------- 매 스텝
+function update(dt) {
+    if (!ok) return;
+    dt = dt || 0;
+    C.simT += dt;
+    pendingDt += dt;
+    phaseT += dt;
+    if (S.phase && S.phase !== lastPhase) { phaseT = lastPhase === '' ? 999 : 0; lastPhase = S.phase; }
+    shakeT = Math.max(0, shakeT - dt);
+    if (S.state !== 'gameover' && S.state !== 'ending' && downT < 900) downT = Math.max(0, downT - dt);
+    if (S.state === 'day' && downT > 900 && (S.hp || 0) > 0) downT = 0;
+    if (S.state === 'menu') menuT += dt;
+    if (C.fx) C.fx.step(dt);
+    if (C.hud) C.hud.step(dt);
+}
+
+// ---------------------------------------------------------------- 빛·하늘
+const DAY = { hs: new THREE.Color(0xcfe3ff), hg: new THREE.Color(0x6b5a40), sun: new THREE.Color(0xfff0d8), fog: new THREE.Color(0xc9d9e6),
+    top: new THREE.Color(0x3d7fd6), mid: new THREE.Color(0xa9d0f0), bot: new THREE.Color(0xd9e5ec) };
+const DUSK = { sun: new THREE.Color(0xffb070), fog: new THREE.Color(0xd8b8a0), top: new THREE.Color(0x4a5fa8), mid: new THREE.Color(0xf0b890) };
+const NIGHT = { hs: new THREE.Color(0x30406e), hg: new THREE.Color(0x0b0d14), sun: new THREE.Color(0x9fb4ff), fog: new THREE.Color(0x0b1122),
+    top: new THREE.Color(0x02040c), mid: new THREE.Color(0x0e1830), bot: new THREE.Color(0x0a0f1c) };
+const cA = new THREE.Color(), cB = new THREE.Color();
+
+function lighting(isMenu) {
+    const n = C.nightT, inside = C.viewer.inside;
+    // 해 높이: 낮 동안 아침 → 저녁, 밤에는 달
+    const prog = clamp(1 - (S.timeLeft || 0) / phaseLen, 0, 1);
+    let az, el;
+    if (isMenu) { az = 2.3; el = 0.5; }
+    else if (S.phase === 'night') { az = 1.2 + prog * 1.4; el = 0.55 + 0.25 * Math.sin(prog * Math.PI); }
+    else { az = 0.35 + prog * 2.4; el = 0.35 + 0.65 * Math.sin(0.15 + prog * 0.85 * Math.PI); }
+    const dusk = S.phase === 'night' || isMenu ? 0 : clamp((prog - 0.72) / 0.28, 0, 1);
+    const ce = Math.cos(el);
+    const sd = tmpV2.set(Math.cos(az) * ce, Math.sin(el), Math.sin(az) * ce);
+    sun.position.set(16 + sd.x * 40, sd.y * 40, 16 + sd.z * 40);
+    sun.target.position.set(16, 0, 16);
+    // 색
+    cA.copy(DAY.sun).lerp(DUSK.sun, dusk);
+    sun.color.copy(cA).lerp(NIGHT.sun, n);
+    sun.intensity = lerp(lerp(2.7, 1.6, dusk), 0.32, n) * (inside ? 0.55 : 1);
+    hemi.color.copy(DAY.hs).lerp(NIGHT.hs, n);
+    hemi.groundColor.copy(DAY.hg).lerp(NIGHT.hg, n);
+    hemi.intensity = lerp(1.15, 0.45, n) * (inside ? 0.7 : 1);
+    // 실내: 따뜻한 조명(밤엔 천장등이 켜짐)
+    amb.intensity = inside ? lerp(0.35, 0.75, n) : lerp(0, 0.04, n);
+    const fogC = cA.copy(DAY.fog).lerp(DUSK.fog, dusk * 0.6).lerp(NIGHT.fog, n);
+    C.scene.fog.color.copy(fogC);
+    C.scene.fog.near = lerp(32, 10, n);
+    C.scene.fog.far = lerp(120, 48, n);
+    const u = skyMat.uniforms;
+    u.top.value.copy(DAY.top).lerp(DUSK.top, dusk).lerp(NIGHT.top, n);
+    u.mid.value.copy(DAY.mid).lerp(DUSK.mid, dusk).lerp(NIGHT.mid, n);
+    u.bot.value.copy(fogC);
+    u.sunDir.value.copy(sd);
+    u.sunCol.value.copy(sun.color).multiplyScalar(lerp(1, 0.0, n));
+    u.glow.value = lerp(0.35, 0.0, n) + dusk * 0.5;
+    u.stars.value = n;
+    // 달(밤): 해 방향 반대편 높이
+    const moon = C.moon;
+    moon.material.opacity = n;
+    moon.visible = n > 0.02;
+    moon.position.set(C.camera.position.x + sd.x * 150, C.camera.position.y + sd.y * 150, C.camera.position.z + sd.z * 150);
+    moon.lookAt(C.camera.position);
+    // 손전등
+    flash.intensity = isMenu ? 0 : n * 24;
+    C.renderer.toneMappingExposure = lerp(1.0, 1.25, n);
+    C.scene.environmentIntensity = lerp(0.55, 0.08, n) * (inside ? 0.6 : 1);
+}
+
+// 점광원 풀 배치: 총구(0), 효과(1,2), 가까운 등불(3)
+function placeLamps() {
+    const v = C.viewer, n = C.nightT, w = C.world;
+    const p3 = pool[3];
+    let best = null, bd = 1e9;
+    if (n > 0.05 && w) {
+        const fl = v.inside ? v.fl : -1;
+        const list = fl >= 0 ? w.ceilLamps[fl] : w.lamps.concat(C.actors ? C.actors.decorLamps : []);
+        for (const L of list) {
+            const d = (L.x - v.x) * (L.x - v.x) + (L.y - v.y) * (L.y - v.y);
+            if (d < bd) { bd = d; best = L; }
+        }
+    }
+    if (best && C.Q.lights >= 2) {
+        p3.position.set(best.x, best.z, best.y);
+        p3.color.setHex(0xffcf8a);
+        p3.distance = v.inside ? 6 : 8;
+        p3.intensity = n * (v.inside ? 5 : 4);
+    } else p3.intensity = 0;
+}
+
+// ---------------------------------------------------------------- 카메라
+function placeCamera(isMenu, vm) {
+    const cam = C.camera, v = C.viewer;
+    if (isMenu) {
+        const a = menuT * 0.12;
+        const w = C.world, cx = w && w.fp ? (w.fp[0] + w.fp[2] + 1) / 2 : 16, cz = w && w.fp ? (w.fp[1] + w.fp[3] + 1) / 2 : 16;
+        cam.position.set(cx + Math.cos(a) * 12.5, 3.4, cz + Math.sin(a) * 12.5);
+        cam.lookAt(cx, 2.0, cz);
+        v.x = cam.position.x; v.y = cam.position.z; v.z = 0; v.fl = 0; v.inside = false;
+        v.dir = Math.atan2(cz - cam.position.z, cx - cam.position.x);
+        setZoom(1);
+        return;
+    }
+    if (C.camOverride) {   // 시험용 자유 카메라 {x, y(칸), h(세계 높이), dir, pitch}
+        const o = C.camOverride;
+        cam.position.set(o.x, o.h, o.y);
+        cam.rotation.set(o.pitch || 0, -o.dir - Math.PI / 2, 0, 'YXZ');
+        v.x = o.x; v.y = o.y; v.z = o.h / FH; v.fl = clamp(Math.floor(o.h / FH), 0, 2); v.dir = o.dir;
+        v.inside = !!(C.world && C.world.insideRect(o.x, o.y)) && o.h < 3 * FH;
+        setZoom(1);
+        return;
+    }
+    const fz = feetZ();
+    v.x = S.px; v.y = S.py; v.z = fz; v.fl = clamp(S.floor | 0, 0, 2); v.dir = S.dir || 0;
+    v.inside = !!(DD.Map && DD.Map.inFoot && DD.Map.inFoot(S.px, S.py)) && C.world && C.world.insideRect(S.px, S.py);
+    const st = S.state;
+    const zm = (st !== 'day' && st !== 'night') ? 1 : Math.max(1, +S.zoom || 1);
+    setZoom(zm);
+    const pmin = (S.floor | 0) > 0 ? -PITCH_MIN_UP : -PITCH_MAX;
+    const pitch = clamp(+S.pitch || 0, pmin, PITCH_MAX);
+    let ex = S.px, ey = (fz + EYE) * FH, ez = S.py;
+    const shake = Math.max((vm && vm.shake) ? vm.shake : 0, Math.min(1, shakeT * 2.2));
+    if (shake > 0) { ex += (Math.random() - 0.5) * shake * 0.05; ey += (Math.random() - 0.5) * shake * 0.05; }
+    cam.position.set(ex, ey, ez);
+    cam.rotation.set(pitch, -v.dir - Math.PI / 2, 0, 'YXZ');
+}
+
+// ---------------------------------------------------------------- 화면마다
+let lastDrawAt = 0;
+function draw() {
+    if (!ok || C.lost) return;
+    const r = C.renderer;
+    const now = performance.now();
+    const realDt = lastDrawAt ? Math.min(0.1, (now - lastDrawAt) / 1000) : 0;
+    lastDrawAt = now;
+    const dt = Math.min(0.25, pendingDt);
+    pendingDt = 0;
+    C.time += dt;
+    C.frame++;
+    C.realDt = realDt;
+    const st = S.state, isMenu = st === 'menu';
+    if (!C.world.ensure()) {
+        r.setClearColor(0x0b1026, 1); r.clear();
+        if (C.hud) C.hud.clear();
+        return;
+    }
+    if (isMenu) C.nightT = 0.85;
+    else {
+        const fade = clamp(phaseT / 2, 0, 1);
+        C.nightT = S.phase === 'night' ? fade : 1 - fade;
+        if (lastPhase === '') C.nightT = S.phase === 'night' ? 1 : 0;
+    }
+    const vm = (DD.Weapons && DD.Weapons.getViewModel) ? safeVM() : null;
+    placeCamera(isMenu, vm);
+    C.camera.updateMatrixWorld();
+    projM.multiplyMatrices(C.camera.projectionMatrix, C.camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(projM);
+    sky.position.copy(C.camera.position);
+    lighting(isMenu);
+    C.world.update(dt, C.nightT, isMenu ? null : C.viewer);
+    C.actors.update(dt, isMenu);
+    C.fx.update(dt);
+    placeLamps();
+    r.info.reset();
+    r.autoClear = true;
+    r.render(C.scene, C.camera);
+    const showVM = !isMenu && (st === 'day' || st === 'night') && !(C.zoom > 1.01) && downT <= 0;
+    if (showVM && C.view.ready()) {
+        r.autoClear = false;
+        r.clearDepth();
+        C.view.update(dt, vm, C);
+        r.render(C.view.scene, C.view.camera);
+        r.autoClear = true;
+    }
+    C.stats = { calls: r.info.render.calls, tris: r.info.render.triangles, geo: r.info.memory.geometries, tex: r.info.memory.textures, prog: r.info.programs ? r.info.programs.length : 0 };
+    C.hud.draw(st, isMenu, vm, downT, C.nightT);
+}
+function safeVM() { try { return DD.Weapons.getViewModel(); } catch (e) { return null; } }
+
+// ---------------------------------------------------------------- init
+function init() {
+    if (ok || failed) return;
+    if (!makeRenderer()) { showNoGL(); return; }
+    makeScene();
+    hudCanvas = document.getElementById('hud-canvas');
+    C.hud = new Hud(C, hudCanvas);
+    C.world = new World(C);
+    C.fx = new Effects(C);
+    C.actors = new Actors(C);
+    C.view = new ViewModel(C);
+    ok = true;
+    setQuality(qLevel);
+    C._qApplied = true;
+    resize();
+    window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', () => setTimeout(resize, 150));
+    onEvents();
+}
+
+const API = {
+    init,
+    update,
+    draw,
+    setResolution: function () { resize(); },
+    setQuality,
+    quality: () => qLevel,
+    project,
+    floorH: () => FH,
+    zombieHeight: (z) => zH(z),
+    zombieHalfWidth: (z) => (C.actors ? C.actors.halfWidth(z) : zH(z) * FH * 0.2),
+    headFrac: (z) => (C.actors ? C.actors.headFrac(z) : 0.2),
+    pxToWorld: () => 1 / (HUD_H * C.zoom),
+    horizon: () => C.H / 2 + Math.tan(clamp(+S.pitch || 0, -PITCH_MIN_UP, PITCH_MAX)) * C.H * C.zoom,
+    pitchMax: PITCH_MAX,
+    size: () => ({ w: C.W, h: C.H, focal: C.H * C.zoom, plane: C.W / (2 * C.H * C.zoom), zoom: C.zoom }),
+    zoom: () => C.zoom,
+    depthAt: () => -1,
+    stats: () => Object.assign({ q: qLevel, pr: C.renderer ? C.renderer.getPixelRatio() : 0, ok, failed }, C.stats || {}),
+    is3D: true
+};
+DD.Render = API;

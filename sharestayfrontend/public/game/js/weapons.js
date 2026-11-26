@@ -14,7 +14,7 @@
 
   var PLANE = Math.tan(0.66 / 2); // render.js FOV 와 같게
   var PITCH_MAX = 0.62;          // 위아래 시점 한계 (render.js·player.js 와 같게)
-  var EYE_Z = 0.5;               // 눈높이 (render.js POSZ)
+  var EYE_Z = 0.52;              // 눈높이(층 단위, 발 높이 위) — player.js Player.eyeZ 와 같게
   // 헤드샷: 그림(불투명 상자) 위쪽 이 비율이 머리. 보스는 그림마다 다름.
   var HEAD_FRAC = { z_boss_grant: 0.27, z_boss_demon: 0.34, z_boss_hybrid: 0.3 };
   var HEAD_FRAC_DEFAULT = 0.3;
@@ -371,6 +371,7 @@
     var hasR = R && typeof R.zombieHalfWidth === 'function';
     var dims = canvasDims();
     var pxToWorldAt1 = (R && typeof R.pxToWorld === 'function') ? R.pxToWorld() : (2 * PLANE) / dims.w;
+    var VS = (R && typeof R.floorH === 'function') ? R.floorH() : 1;
     for (var i = 0; i < zs.length; i++) {
       var z = zs[i];
       // 땅에서 올라오는 중(무적)인 좀비는 총알이 지나감 → 뒤의 좀비가 맞음
@@ -395,11 +396,14 @@
       if (lat > half) continue;
       // 세로: 조준선(화면 가운데)이 이 깊이에서 가리키는 높이 — 위아래 시점(pitch) 반영
       var zh = (R && typeof R.zombieHeight === 'function') ? R.zombieHeight(z) : 0.84 * zombieSize(z);
-      var aimZ = EYE_Z + (vfl - (z.fl | 0) - (z.climbZ || 0)) + tanP * depth; // 좀비 발 기준 조준 높이(위층이면 그만큼 높음, 계단 오르는 중이면 그 높이만큼)
+      // 좀비 발 기준 조준 높이(층 단위): 눈높이(연속 높이 pz — 계단·점프 반영) − 좀비 발 높이 + 시선 기울기.
+      // 3D 렌더러는 한 층 높이가 가로 VS 칸이라 기울기로 오르는 높이를 층 단위로 바꿔 준다.
+      var pzE = (typeof DD.State.pz === 'number' && isFinite(DD.State.pz)) ? DD.State.pz : vfl;
+      var aimZ = pzE + EYE_Z - ((z.fl | 0) + (z.climbZ || 0)) + tanP * depth / VS;
       var tolV = Math.max(4 * pxToWorldAt1 * depth, extraR || 0);
       if (depth < 1.0 && tolV < 0.12) tolV = 0.12;
       if (aimZ < -tolV || aimZ > zh + tolV) continue; // 머리 위로 지나가거나 발밑 땅에 박힘
-      var hf = HEAD_FRAC[z.type] || HEAD_FRAC_DEFAULT;
+      var hf = (R && typeof R.headFrac === 'function') ? R.headFrac(z) : (HEAD_FRAC[z.type] || HEAD_FRAC_DEFAULT);
       var headHalf = Math.max(bodyHalf * 0.8, 3 * pxToWorldAt1 * depth) + (extraR || 0) * 0.5;
       var head = aimZ >= zh * (1 - hf) && lat <= headHalf;
       out.push({ z: z, d: depth, head: head });

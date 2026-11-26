@@ -60,6 +60,7 @@
     var dashTimer = 0;
     var dashCooldown = 0;
     var dashQueued = false;
+    var jumpQueued = false;
     var interactQueued = false;
     var interactPulse = false;
     var interactCooldown = 0;
@@ -234,7 +235,12 @@
         if (code === 'KeyT') {
             if (DD.Main && DD.Main.cycleSpeed) DD.Main.cycleSpeed();
         }
+        // 2026-11: Space = 점프, Q = 대시(예전 Space)
         if (code === 'Space') {
+            e.preventDefault();
+            jumpQueued = isGameplay();
+        }
+        if (code === 'KeyQ') {
             dashQueued = true;
         }
         if (code === 'Digit1') weaponQueued = 1;
@@ -560,6 +566,9 @@
         bindButton('btn-zoom', function () {
             if (isGameplay()) zoomToggle = !zoomToggle;
         }, null);
+        bindButton('btn-jump', function () {
+            if (isGameplay()) jumpQueued = true;
+        }, null);
         bindButton('btn-stairs', function () {
             if (isGameplay() && DD.Player && DD.Player.useStair) DD.Player.useStair();
         }, null);
@@ -800,6 +809,12 @@
         return !!(keys['ShiftLeft'] || keys['ShiftRight']);
     }
 
+    function consumeJump() {
+        var j = jumpQueued;
+        jumpQueued = false;
+        return j && isGameplay();
+    }
+
     function getDashState() {
         return {
             active: dashTimer > 0,
@@ -893,6 +908,7 @@
         dash: dash,
         run: run,
         getDashState: getDashState,
+        consumeJump: consumeJump,
         getPointerLocked: getPointerLocked,
         requestPointerLock: requestPointerLock,
         releasePointerLock: releasePointerLock,

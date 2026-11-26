@@ -21,7 +21,11 @@
     overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none;}
   #stage{position:fixed;inset:0;background:#000;}
   #game-canvas{position:fixed;left:0;top:0;width:100vw;height:100vh;height:100dvh;
-    background:#000;image-rendering:pixelated;image-rendering:crisp-edges;cursor:crosshair;display:block;}
+    background:#000;cursor:crosshair;display:block;}
+  #hud-canvas{position:fixed;left:0;top:0;width:100vw;height:100vh;height:100dvh;pointer-events:none;display:block;}
+  .nogl{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(5,8,20,0.92);padding:16px;}
+  .nogl-card{max-width:440px;background:#1b2233;color:#fff;border:3px solid #ffd23f;border-radius:16px;padding:20px;text-align:center;line-height:1.55;}
+  .nogl-card b{font-size:20px;color:#ffd23f;}
   button{font:inherit;}
 
   /* ===== 공통 버튼/바 ===== */
@@ -287,6 +291,7 @@
   #btn-zoom{right:calc(38px + var(--safe-r));bottom:calc(198px + var(--safe-b));display:none;background:#2b3442;color:#fff;font-size:12px;}
   body.touch #btn-zoom.show{display:flex;}
   #btn-zoom.on{background:#ffd23f;color:#3a2a00;}
+  #btn-jump{right:calc(208px + var(--safe-r));bottom:calc(22px + var(--safe-b));background:#3a8f5a;color:#fff;font-size:13px;}
   #zoom-hint{position:absolute;left:50%;bottom:118px;transform:translateX(-50%);display:none;pointer-events:none;font-size:12px;font-weight:800;color:#fff;background:rgba(0,0,0,.45);padding:4px 10px;border-radius:999px;}
   #zoom-hint.on{display:block;}
   body.touch #zoom-hint{display:none !important;}
@@ -374,6 +379,7 @@
 <body>
   <div id="stage">
     <canvas id="game-canvas" width="640" height="360"></canvas>
+    <canvas id="hud-canvas" width="640" height="360"></canvas>
   </div>
 
   <!-- HUD -->
@@ -525,6 +531,7 @@
     <button class="m-btn" id="btn-use"><span class="pc-key">E<br></span>🔧<br><small>수리·설치</small></button>
     <button class="m-btn" id="btn-stairs" aria-label="계단">⬆<br><small>2층</small></button>
     <button class="m-btn" id="btn-zoom" aria-label="조준경">🔭<br><small>줌</small></button>
+    <button class="m-btn" id="btn-jump" aria-label="점프">⤒<br><small>점프</small></button>
     <div id="m-topbar">
       <button class="m-top" id="btn-shop">🛒 상점</button>
       <button class="m-top" id="btn-house">🏠 집</button>
@@ -542,27 +549,27 @@
 
   <div id="toast-container"></div>
 
-  <script src="js/core.js?v=1126z4"></script>
-  <script src="js/config.js?v=1126z4"></script>
-  <script src="js/data.js?v=1126z4"></script>
-  <script src="js/maps.js?v=1126z4"></script>
-  <script src="js/assets.js?v=1126z4"></script>
-  <script src="js/map.js?v=1126z4"></script>
-  <script src="js/input.js?v=1126z4"></script>
-  <script src="js/audio.js?v=1126z4"></script>
-  <script src="js/player.js?v=1126z4"></script>
-  <script src="js/weapons.js?v=1126z4"></script>
-  <script src="js/zombies.js?v=1126z4"></script>
-  <script src="js/missiles.js?v=1126z4"></script>
-  <script src="js/turrets.js?v=1126z4"></script>
-  <script src="js/indoor.js?v=1126z4"></script>
-  <script src="js/house.js?v=1126z4"></script>
-  <script src="js/economy.js?v=1126z4"></script>
-  <script src="js/daynight.js?v=1126z4"></script>
-  <script src="js/ai.js?v=1126z4"></script>
-  <script src="js/gfx.js?v=1126z4"></script>
-  <script src="js/render.js?v=1126z4"></script>
-  <script src="js/ui.js?v=1126z4"></script>
-  <script src="js/main.js?v=1126z4"></script>
+  <script src="js/core.js?v=1126z5"></script>
+  <script src="js/config.js?v=1126z5"></script>
+  <script src="js/data.js?v=1126z5"></script>
+  <script src="js/maps.js?v=1126z5"></script>
+  <script src="js/assets.js?v=1126z5"></script>
+  <script src="js/map.js?v=1126z5"></script>
+  <script src="js/input.js?v=1126z5"></script>
+  <script src="js/audio.js?v=1126z5"></script>
+  <script src="js/player.js?v=1126z5"></script>
+  <script src="js/weapons.js?v=1126z5"></script>
+  <script src="js/zombies.js?v=1126z5"></script>
+  <script src="js/missiles.js?v=1126z5"></script>
+  <script src="js/turrets.js?v=1126z5"></script>
+  <script src="js/indoor.js?v=1126z5"></script>
+  <script src="js/house.js?v=1126z5"></script>
+  <script src="js/economy.js?v=1126z5"></script>
+  <script src="js/daynight.js?v=1126z5"></script>
+  <script src="js/ai.js?v=1126z5"></script>
+  <script src="js/gfx.js?v=1126z5"></script>
+  <script src="js/ui.js?v=1126z5"></script>
+  <script src="js/main.js?v=1126z5"></script>
+  <script type="module" src="js/r3d_z5/main3d.js"></script>
 </body>
 </html>

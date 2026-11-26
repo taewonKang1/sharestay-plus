@@ -180,7 +180,10 @@
     }
 
     function applyQualityCaps() {
-        Q.max = isPowerSave() ? 2 : 3;
+        // 터치 기기(휴대폰·태블릿)는 그림자가 켜지는 최고 화질을 쓰지 않는다 (발열)
+        var coarse = false;
+        try { coarse = navigator.maxTouchPoints > 0 && window.matchMedia && window.matchMedia('(pointer: coarse)').matches; } catch (e) { }
+        Q.max = (isPowerSave() || coarse) ? 2 : 3;
         if (!Q.auto) Q.level = Q.fixed;
         if (Q.level > Q.max) Q.level = Q.max;
         if (Q.level < Q.min) Q.level = Q.min;

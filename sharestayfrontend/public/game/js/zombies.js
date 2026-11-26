@@ -585,10 +585,15 @@
       }
     }
     var ns = map && map.nextStep ? map.nextStep(z.x, z.y, z.bias, fl) : null;
-    // 계단: 계단 칸 안이거나, 다음 칸이 오름 계단이고 거의 다 왔으면 오르기(계단이 차 있으면 줄 서기)
-    var stIn = map && map.stairAt ? map.stairAt(z.x, z.y, fl) : null;
-    var stW = (stIn && stIn.to > fl) ? stIn : null;
-    if (!stW && ns && ns.stair && ns.stair.to > fl && dist(z.x, z.y, ns.x, ns.y) < STAIR_ENTER_R) { stW = ns.stair; }
+    // 계단(경사로): 발치 칸에 오면 오르기 시작(계단이 차 있으면 발치에서 줄 서기). 경사로가 없는 옛 계단은 예전처럼 계단 칸에서.
+    var stW = null;
+    var gF = map && map.stairFootAt ? map.stairFootAt(z.x, z.y, fl) : null;
+    if (gF && gF.to > fl) { stW = gF.st; }
+    if (!stW) {
+      var stIn = map && map.stairAt ? map.stairAt(z.x, z.y, fl) : null;
+      if (stIn && stIn.to > fl && !(map.stairGeomOf && map.stairGeomOf(stIn))) { stW = stIn; }
+      if (!stW && ns && ns.stair && ns.stair.to > fl && dist(z.x, z.y, ns.x, ns.y) < STAIR_ENTER_R) { stW = ns.stair; }
+    }
     if (stW) {
       // 계단 철문(js/indoor.js): 서 있으면 부숴야 오른다
       if (DD.Indoor && DD.Indoor.gateBlocks(stW)) {
@@ -604,7 +609,8 @@
       if (startClimb(z, stW)) { return; }
       z.state = 'queue';
       z.frame = 0;
-      z.dir = Math.atan2(stW.y + 0.5 - z.y, stW.x + 0.5 - z.x);
+      var gq = map.stairGeomOf ? map.stairGeomOf(stW) : null;
+      z.dir = gq ? Math.atan2(-gq.dy, -gq.dx) : Math.atan2(stW.y + 0.5 - z.y, stW.x + 0.5 - z.x);
       return;
     }
     if (!ns) {
@@ -701,17 +707,69 @@
     var ldx = st.land[0] - st.x, ldy = st.land[1] - st.y, ll = Math.sqrt(ldx * ldx + ldy * ldy) || 1;
     c.lx = st.land[0] + 0.5 - (ldy / ll) * z.lane; c.ly = st.land[1] + 0.5 + (ldx / ll) * z.lane;
     if (solid(c.lx, c.ly, st.to)) { c.lx = st.land[0] + 0.5; c.ly = st.land[1] + 0.5; }
+    // 경사로: 발치 가장자리 → 경사로를 걸어 올라 꼭대기 평지 → 도착 칸. 거리(칸)로 진행(속도대로 걷는다)
+    var g = DD.Map && DD.Map.stairGeomOf ? DD.Map.stairGeomOf(st) : null;
+    c.g = g;
+    if (g) {
+      var side = clamp(z.lane * 0.35, -0.22, 0.22);           // 계단 폭 안에서 좀비마다 조금 다른 줄
+      var px = -g.dy, py = g.dx;                                // 경사로 가로 방향
+      c.bx = g.bx - g.dx * 0.05 + px * side; c.by = g.by - g.dy * 0.05 + py * side;
+      c.tx = g.x + 0.5 - g.dx * 0.2 + px * side * 0.5; c.ty = g.y + 0.5 - g.dy * 0.2 + py * side * 0.5;
+      c.d1 = dist(c.x0, c.y0, c.bx, c.by); c.d2 = c.d1 + dist(c.bx, c.by, c.tx, c.ty); c.d3 = c.d2 + dist(c.tx, c.ty, c.lx, c.ly);
+      c.walked = 0;
+    }
     z.climb = c;
     z.climbZ = 0;
     z.state = 'climb';
-    z.dir = Math.atan2(c.sy - z.y, c.sx - z.x);
+    z.dir = g ? Math.atan2(-g.dy, -g.dx) : Math.atan2(c.sy - z.y, c.sx - z.x);
     if (DD.Bus) { DD.Bus.emit('zombie:climbstart', { id: z.id, fl: from, to: st.to, x: c.sx, y: c.sy, type: z.type, stair: si, boss: z.boss }); }
     return true;
   }
 
   // 계단을 오르는 중(레일 위 이동: 밀리지 않고 벽 판정도 없음). 맞으면 다치고 얼면 멈춘다.
+  // 경사로를 걸어 오르기: 발치 → (경사로, 높이 = 경사로 높이) → 꼭대기에서 위층으로 → 도착 칸.
+  // 레일 위 이동이라 밀리지 않고 벽 판정도 없다. 맞으면 다치고 얼면 멈춘다(속도 배수).
+  function updateRamp(z, dt) {
+    var c = z.climb, g = c.g;
+    var sp = z.slowMul || 1;
+    z.state = 'climb';
+    var v = Math.max(0.9, z.speed) * sp;
+    animate(z, dt, v);
+    c.walked += v * dt;
+    var w = c.walked, ax, ay, bx, by, u;
+    if (w < c.d1) { ax = c.x0; ay = c.y0; bx = c.bx; by = c.by; u = c.d1 > 0 ? w / c.d1 : 1; }
+    else if (w < c.d2) { ax = c.bx; ay = c.by; bx = c.tx; by = c.ty; u = (w - c.d1) / Math.max(1e-6, c.d2 - c.d1); }
+    else { ax = c.tx; ay = c.ty; bx = c.lx; by = c.ly; u = c.d3 > c.d2 ? (w - c.d2) / (c.d3 - c.d2) : 1; }
+    if (u > 1) { u = 1; }
+    var nx = ax + (bx - ax) * u, ny = ay + (by - ay) * u;
+    if (Math.abs(nx - z.x) + Math.abs(ny - z.y) > 1e-5) { z.dir = Math.atan2(ny - z.y, nx - z.x); }
+    z.x = nx; z.y = ny;
+    if (w < c.d2) {
+      z.climbZ = DD.Map.rampZ(g, z.x, z.y) - c.from;
+      c.t = 0.5 * Math.min(1, w / Math.max(1e-6, c.d2));
+      return;
+    }
+    if (!c.half) {
+      // 꼭대기: 이제 위층(그 층에서 보이고 맞음)
+      c.half = true;
+      z.fl = c.to;
+    }
+    z.climbZ = 0;
+    c.t = 0.5 + 0.5 * Math.min(1, (w - c.d2) / Math.max(1e-6, c.d3 - c.d2));
+    if (w >= c.d3) {
+      z.x = c.lx; z.y = c.ly;
+      z.climb = null;
+      z.climbZ = 0;
+      z.state = 'walk';
+      z.lastX = z.x; z.lastY = z.y; z.stuckT = 0;
+      z.modeT = 0; z.mode = 'house';
+      if (DD.Bus) { DD.Bus.emit('zombie:climb', { id: z.id, fl: z.fl, x: z.x, y: z.y, type: z.type, stair: c.si, boss: z.boss }); }
+    }
+  }
+
   function updateClimb(z, dt) {
     var c = z.climb;
+    if (c.g) { updateRamp(z, dt); return; }
     var sp = z.slowMul || 1;
     c.t += dt * sp / c.dur;
     z.state = 'climb';

@@ -74,12 +74,49 @@
     return a;
   }
 
-  function solidAt(x, y) {
+  function solidAt(x, y, fl) {
     var map = DD.Map;
     if (!map || typeof map.isSolid !== 'function') {
       return false;
     }
-    return map.isSolid(x, y, 'player', DD.State.floor | 0);
+    return map.isSolid(x, y, 'player', fl == null ? (DD.State.floor | 0) : fl);
+  }
+
+  // ---------------------------------------------------------------- 높이(층 단위 연속값)·점프 (2026-11 3D)
+  // DD.State.pz = 발 높이(절대, 층 단위: 1층 바닥 0, 2층 바닥 1 …). 계단은 경사로라 걸으며 높이가 이어진다.
+  // 수평 충돌은 언제나 '디딘 바닥' 기준(점프해도 벽·울타리·난간을 넘지 못함 → 집 밖으로 나가거나 층을 건너뛸 수 없다).
+  var STEP = 0.15;          // 한 번에 오르내릴 수 있는 턱(층 단위 ≈ 45cm)
+  var PLAYER_H = 0.6;       // 키(층 단위 ≈ 1.8m) — 천장 판정
+  var GRAV = 6.5;           // 중력(층/초²)
+  var JUMP_V = 1.65;        // 점프 속도(층/초) → 약 0.21층(≈63cm)
+  var curGround = 0, vz = 0, grounded = true, jumpBuf = 0;
+  function groundInfo(x, y, refZ) {
+    var map = DD.Map;
+    var g = map && map.stairGeomAt ? map.stairGeomAt(x, y) : null;
+    if (g) return { z: map.rampZ(g, x, y), fl: g.fl, ramp: g };
+    var f = Math.round(refZ);
+    if (f < 0) f = 0; else if (f > 2) f = 2;
+    return { z: f, fl: f, ramp: null };
+  }
+  function ceilingAt(x, y, gz) {
+    var map = DD.Map;
+    var g = map && map.stairGeomAt ? map.stairGeomAt(x, y) : null;
+    if (g) return g.to + 1 - 0.04;
+    var f = Math.floor(gz + 0.001);
+    if (map && map.inFoot && map.inFoot(x, y) && !(map.isBooth && map.isBooth(Math.floor(x), Math.floor(y)))) return f + 1 - 0.04;
+    return 99;
+  }
+  function syncHeight() {
+    var S = DD.State;
+    var gi = groundInfo(S.px, S.py, S.floor | 0);
+    if (!(typeof S.pz === 'number' && isFinite(S.pz)) || Math.round(curGround) !== (S.floor | 0) && !gi.ramp || Math.abs(gi.z - curGround) > 0.5) {
+      curGround = gi.z; S.pz = gi.z; vz = 0; grounded = true;
+    }
+  }
+  function setPos(nx, ny) {
+    DD.State.px = nx;
+    DD.State.py = ny;
+    curGround = groundInfo(nx, ny, curGround).z;
   }
 
   function pitchMin() { return (DD.State.floor | 0) > 0 ? PITCH_MIN_UP : -PITCH_MAX; }
@@ -93,11 +130,20 @@
   function useStair(st, how) {
     if (!st || stairCd > 0) return false;
     var from = DD.State.floor | 0;
+    var g = DD.Map && DD.Map.stairGeomOf ? DD.Map.stairGeomOf(st) : null;
     DD.State.floor = st.to;
-    DD.State.px = st.land[0] + 0.5;
-    DD.State.py = st.land[1] + 0.5;
-    // 계단에서 방 안쪽(도착 칸 방향)을 바라봄
-    DD.State.dir = Math.atan2(st.land[1] - st.y, st.land[0] - st.x);
+    if (g && st.to < from) {
+      // 경사로로 내려가기(버튼·E): 아래층 발치에 서서 방 쪽을 봄
+      DD.State.px = g.fx + 0.5;
+      DD.State.py = g.fy + 0.5;
+      DD.State.dir = Math.atan2(g.dy, g.dx);
+    } else {
+      DD.State.px = st.land[0] + 0.5;
+      DD.State.py = st.land[1] + 0.5;
+      // 계단에서 방 안쪽(도착 칸 방향)을 바라봄
+      DD.State.dir = Math.atan2(st.land[1] - st.y, st.land[0] - st.x);
+    }
+    curGround = st.to; DD.State.pz = st.to; vz = 0; grounded = true;
     velX = 0;
     velY = 0;
     stairCd = 0.45;
@@ -115,12 +161,55 @@
     if (stairCd > 0) stairCd -= dt;
     var map = DD.Map;
     if (!map || !map.stairAt) return;
+    // 경사로 계단: 디딘 높이가 층을 정한다(경사로 아래 절반 = 아래층, 위 절반 = 위층)
+    var nf = Math.round(curGround);
+    if (nf < 0) nf = 0; else if (nf > 2) nf = 2;
+    var from = DD.State.floor | 0;
+    if (nf !== from) {
+      DD.State.floor = nf;
+      DD.Bus.emit('floor:change', { floor: nf, from: from, how: 'walk' });
+      var hf = DD.Map && DD.Map.getHeartFloor ? DD.Map.getHeartFloor() : 2;
+      var tip = nf === hf ? ' — 💰 금고가 있는 층' : (nf > 0 && nf > from ? ' — 발코니로 나가 아래 마당 좀비를 쏠 수 있어요' : '');
+      DD.Bus.emit('toast', { text: (nf > from ? '⬆ ' : '⬇ ') + floorName(nf) + tip, duration: 1800 });
+      return;
+    }
+    // 경사로가 없는 옛 계단 칸(데이터에 경사로를 만들 자리가 없을 때)만 예전처럼 걸어 들어가면 이동
     var cx = Math.floor(DD.State.px), cy = Math.floor(DD.State.py);
     var key = cx + ',' + cy;
     if (key === stairCellKey) return;
     stairCellKey = key;
     var st = map.stairAt(cx, cy, DD.State.floor | 0);
-    if (st) useStair(st, 'walk');
+    if (st && !(map.stairGeomOf && map.stairGeomOf(st))) useStair(st, 'walk');
+  }
+  // 점프·중력·착지(천장에 머리 닿으면 멈춤)
+  function updateVertical(dt) {
+    var S = DD.State;
+    var input = DD.Input;
+    if (input && input.consumeJump && input.consumeJump()) jumpBuf = 0.12;
+    if (jumpBuf > 0) jumpBuf -= dt;
+    var pz = S.pz;
+    if (grounded && jumpBuf > 0) {
+      jumpBuf = 0;
+      grounded = false;
+      vz = JUMP_V;
+      DD.Bus.emit('player:jump', { x: S.px, y: S.py, z: pz });
+      if (DD.Audio && DD.Audio.play) { try { DD.Audio.play('dash'); } catch (e) { } }
+    }
+    if (!grounded) {
+      vz -= GRAV * dt;
+      pz += vz * dt;
+      var ceil = ceilingAt(S.px, S.py, curGround);
+      if (pz + PLAYER_H > ceil) { pz = ceil - PLAYER_H; if (vz > 0) vz = 0; }
+      if (pz <= curGround) {
+        pz = curGround;
+        grounded = true;
+        if (vz < -1.2) DD.Bus.emit('player:land', { x: S.px, y: S.py, z: pz, v: -vz });
+        vz = 0;
+      }
+    } else {
+      pz = curGround;
+    }
+    S.pz = pz;
   }
   // E 키·계단 버튼: 가까운 계단 사용
   function stairNearby() {
@@ -129,14 +218,20 @@
     return map.stairNear(DD.State.px, DD.State.py, DD.State.floor | 0, 1.6);
   }
 
+  // 높이를 아는 이동 판정: 그 자리 바닥이 지금 바닥과 턱(STEP) 넘게 다르면 막힘(계단 옆면·난간), 그다음 그 층의 벽 판정
   function blockedAt(x, y) {
+    var gi = groundInfo(x, y, curGround);
+    if (Math.abs(gi.z - curGround) > STEP) return true;
+    return blocked2D(x, y, gi.fl);
+  }
+  function blocked2D(x, y, fl) {
     var minX = Math.floor(x - RADIUS);
     var maxX = Math.floor(x + RADIUS);
     var minY = Math.floor(y - RADIUS);
     var maxY = Math.floor(y + RADIUS);
     for (var cx = minX; cx <= maxX; cx++) {
       for (var cy = minY; cy <= maxY; cy++) {
-        if (solidAt(cx, cy)) {
+        if (solidAt(cx, cy, fl)) {
           // 집 바깥벽: 얇은 판만 막는다(판까지 다가갈 수 있음)
           var tb = DD.Map.thinBoxes ? DD.Map.thinBoxes(cx, cy) : null;
           if (!tb) return true;
@@ -160,8 +255,7 @@
     var nx = axis === 'x' ? px + amount : px;
     var ny = axis === 'y' ? py + amount : py;
     if (!blockedAt(nx, ny)) {
-      DD.State.px = nx;
-      DD.State.py = ny;
+      setPos(nx, ny);
       return true;
     }
     // 모서리 보정: 수직 방향으로 조금 옮기면 지나갈 수 있으면 옮김
@@ -176,9 +270,9 @@
         if (!blockedAt(sx, sy) && !blockedAt(tx, ty)) {
           // 옆으로는 조금씩만(순간이동 느낌 없게)
           if (axis === 'x') {
-            DD.State.py = py + sgn * Math.min(off, step);
+            setPos(px, py + sgn * Math.min(off, step));
           } else {
-            DD.State.px = px + sgn * Math.min(off, step);
+            setPos(px + sgn * Math.min(off, step), py);
           }
           return false;
         }
@@ -199,9 +293,9 @@
       }
     }
     if (axis === 'x') {
-      DD.State.px = px + dir * lo;
+      setPos(px + dir * lo, py);
     } else {
-      DD.State.py = py + dir * lo;
+      setPos(px, py + dir * lo);
     }
     return false;
   }
@@ -219,8 +313,7 @@
         var tx = px + Math.cos(ang) * r * 0.25;
         var ty = py + Math.sin(ang) * r * 0.25;
         if (!blockedAt(tx, ty)) {
-          DD.State.px = tx;
-          DD.State.py = ty;
+          setPos(tx, ty);
           return;
         }
       }
@@ -617,9 +710,11 @@
       return;
     }
 
+    syncHeight();
     unstick();
     updateMovement(dt);
     updateStairs(dt);
+    updateVertical(dt);
     updateDash(dt);
     updateHeal(dt);
     updateInteract(dt);
@@ -635,6 +730,8 @@
     DD.State.dir = start[2];
     DD.State.pitch = 0;
     DD.State.floor = 0;
+    DD.State.pz = 0;
+    curGround = 0; vz = 0; grounded = true; jumpBuf = 0;
     stairCellKey = '';
     stairCd = 0;
     var hpMax = Math.max(1, Math.round(MAX_HP * (DD.Cfg ? DD.Cfg.get('playerHp') : 1)));
@@ -825,6 +922,8 @@
   Player.heal = heal;
   Player.die = die;
   Player.revive = revive;
+  Player.isGrounded = function () { return grounded; };
+  Player.eyeZ = function () { return (+DD.State.pz || 0) + 0.52; };
   Player.isDead = function () {
     return dead;
   };

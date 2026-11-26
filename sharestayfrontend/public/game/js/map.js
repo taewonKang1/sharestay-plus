@@ -32,6 +32,11 @@
   var refreshCount = { ground: 0, upper: 0 };
   var stageIndex = 0;
   var loaded = false;
+  // 계단 = 진짜 경사로(2026-11 3D): 오름 계단 칸 U 와 그 앞 칸 E 두 칸에 걸친 경사로. 발치(foot) 칸에서 올라가
+  // U 칸 안쪽 절반(꼭대기 평지)에서 위층 도착 칸(land)으로 나간다. 위층의 E 자리는 구멍(V, 난간).
+  var STAIR_RUN = 1.5;                 // 경사로 길이(칸): 발치 가장자리에서 U 칸 가운데까지 → 한 층(높이 1)
+  var stairGeo = [];                   // {fl,to,x,y,ex,ey,fx,fy,dx,dy,x0,y0,x1,y1,st}
+  var stairRect = [null, null, null];  // 층별 Uint8Array: 그 층에서 경사로가 차지한 칸(U, E)
 
   function idx(x, y) {
     return y * W + x;
@@ -128,15 +133,17 @@
     if (!inBounds(cx, cy)) return true;
     fl = fl | 0;
     var c = cell(cx, cy, fl);
+    // 계단(경사로) 칸: 아래층의 계단 두 칸(U 와 그 앞 칸)은 플레이어·총알만 지나간다(좀비는 줄 서서 경사로를 오른다 — zombies.js).
+    // 위층의 계단 구멍(V)은 난간: 사람·좀비는 막히고 총알·시야는 통과. 계단 꼭대기(L)는 플레이어만.
+    if (stairRect[fl] && stairRect[fl][idx(cx, cy)]) return who === 'zombie';
     if (fl > 0) {
-      // 위층: 바깥 허공·창문은 총알·시야만 통과, 계단 U 는 누구나 들어감(들어가면 층 이동), L 은 플레이어만
       if (c === 'i' || c === 'B' || c === 'G') return false;
-      if (c === ' ' || c === 'O') return who === 'player' || who === 'zombie';
-      if (c === 'U') return who !== 'player' && who !== 'zombie';
-      if (c === 'L') return who !== 'player';
+      if (c === ' ' || c === 'O' || c === 'V') return who === 'player' || who === 'zombie';
+      if (c === 'U') return who === 'zombie';
+      if (c === 'L') return who !== 'player' && who !== 'ray' && who !== 'projectile';
       return true;
     }
-    if (c === 'U') return who !== 'player' && who !== 'zombie';
+    if (c === 'U') return who === 'zombie';
     if (isFloorChar(c)) {
       if (who === 'player' || who === 'zombie') {
         if (turretAt(cx, cy)) return true;
@@ -242,6 +249,7 @@
 
   function cellCost(x, y, fl) {
     if (!inBounds(x, y)) return -1;
+    if (stairRect[fl] && stairRect[fl][idx(x, y)]) return -1;
     var c = cell(x, y, fl);
     if (fl > 0) return (c === 'i' || c === 'U' || c === 'G' || c === 'B') ? 1 : -1;
     if (c === 'U') return 1;
@@ -346,11 +354,16 @@
     for (var fl = top - 1; fl >= 1; fl--) {
       var st = stairUp(fl);
       if (!st) { flows[fl].fill(FLOW_INF); continue; }
-      flowFloor(fl, [[idx(st.x, st.y), upSeed(fl)]]);
+      flowFloor(fl, [[stairSeedIdx(st), upSeed(fl)]]);
     }
     for (var f2 = top + 1; f2 < NFL; f2++) flows[f2].fill(FLOW_INF);
     seedCost1F = upSeed(0);
     refreshCount.upper++;
+  }
+  // 흐름장 시작 칸: 경사로 발치(없으면 예전처럼 계단 칸)
+  function stairSeedIdx(st) {
+    var g = geomOf(st);
+    return g ? idx(g.fx, g.fy) : idx(st.x, st.y);
   }
   // fl 층 오름 계단 칸의 비용 = 위층 도착 칸의 비용 + 2
   function upSeed(fl) {
@@ -358,7 +371,7 @@
     if (!st) return FLOW_INF;
     var above = flows[fl + 1][idx(st.land[0], st.land[1])];
     if (above >= FLOW_INF) above = 20000;
-    return Math.min(29000, above + 2);
+    return Math.min(29000, above + 2 + (geomOf(st) ? 3 : 0));
   }
   function refreshGround() {
     var segs = DD.State.segments || [];
@@ -374,7 +387,7 @@
       // TODO(계단이 여러 개인 단계가 생기면): 계단마다 줄 선 좀비 수 × 2 를 시작 비용에 더해 다른 계단으로 나뉘게
       var st = stairUp(0);
       if (!st) flows[0].fill(FLOW_INF);
-      else flowFloor(0, [[idx(st.x, st.y), seedCost1F]]);
+      else flowFloor(0, [[stairSeedIdx(st), seedCost1F]]);
     }
     groundDirty = false;
     groundUrgent = false;
@@ -507,7 +520,7 @@
     var zf = z.fl | 0;
     viewFl = viewFl | 0;
     if (zf === viewFl) return true;
-    if (z.climb) return false;
+    if (z.climb) return viewFl === z.climb.from || viewFl === z.climb.to;
     if (inThinRect(z.x, z.y)) return false;
     if (zf === 0 && viewFl > 0) {
       var zc = cell(Math.floor(z.x), Math.floor(z.y), 1);
@@ -687,6 +700,7 @@
     for (i = 0; i < fls.length && i < NFL - 1; i++) fgrid[i + 1] = fls[i].slice(0);
     stairs = (stage.stairs || []).map(function (q) { return { fl: q.fl, x: q.x, y: q.y, to: q.to, land: q.land.slice(0) }; });
     foot = stage.footprint ? stage.footprint.slice(0) : [0, 0, -1, -1];
+    buildStairGeo();
     spawns = stage.spawns || [];
     playerStart = stage.playerStart || [16, 16, 0];
     stageIndex = si;
@@ -706,6 +720,68 @@
     }
 
     DD.Bus.emit('map:loaded', { stage: si });
+  }
+
+  function setCh(fl, x, y, ch) {
+    if (fl > 0) { var r = fgrid[fl][y] || ''; fgrid[fl][y] = r.substring(0, x) + ch + r.substring(x + 1); }
+    else { var r0 = grid[y] || ''; grid[y] = r0.substring(0, x) + ch + r0.substring(x + 1); }
+  }
+  function walkableCh(c, fl) { return fl > 0 ? c === 'i' : (c === 'i' || c === 'P'); }
+  // 오름 계단마다 경사로를 만든다: 도착 칸 방향과 직각인 쪽으로 '앞 칸(E)'과 '발치(foot)'가 아래층 바닥이어야 한다.
+  function buildStairGeo() {
+    stairGeo = [];
+    stairRect = [new Uint8Array(W * H), new Uint8Array(W * H), new Uint8Array(W * H)];
+    for (var i = 0; i < stairs.length; i++) {
+      var st = stairs[i];
+      if (!(st.to > st.fl)) continue;
+      var lx = Math.sign(st.land[0] - st.x), ly = Math.sign(st.land[1] - st.y);
+      var cands = lx ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
+      var pick = null;
+      for (var c = 0; c < cands.length && !pick; c++) {
+        var dx = cands[c][0], dy = cands[c][1];
+        var ex = st.x + dx, ey = st.y + dy, fx = st.x + 2 * dx, fy = st.y + 2 * dy;
+        if (!inBounds(fx, fy)) continue;
+        var ec = cell(ex, ey, st.fl), fc = cell(fx, fy, st.fl);
+        if ((walkableCh(ec, st.fl) || ec === 'I') && walkableCh(fc, st.fl) && cell(ex, ey, st.to) !== 'U' && cell(ex, ey, st.to) !== 'L') pick = [dx, dy, ex, ey, fx, fy];
+      }
+      if (!pick) continue;
+      var g = { st: st, fl: st.fl, to: st.to, x: st.x, y: st.y, dx: pick[0], dy: pick[1], ex: pick[2], ey: pick[3], fx: pick[4], fy: pick[5],
+        lx: lx, ly: ly, land: st.land };
+      g.x0 = Math.min(g.x, g.ex); g.y0 = Math.min(g.y, g.ey); g.x1 = Math.max(g.x, g.ex) + 1; g.y1 = Math.max(g.y, g.ey) + 1;
+      // 발치 가장자리 가운데(높이 0)와 오르는 방향(-d)
+      g.bx = g.x + 0.5 + 1.5 * g.dx; g.by = g.y + 0.5 + 1.5 * g.dy;
+      if (cell(g.ex, g.ey, g.fl) === 'I') setCh(g.fl, g.ex, g.ey, 'i');
+      setCh(g.to, g.ex, g.ey, 'V');
+      stairRect[g.fl][idx(g.x, g.y)] = 1; stairRect[g.fl][idx(g.ex, g.ey)] = 1;
+      stairGeo.push(g);
+    }
+  }
+  function geomOf(st) {
+    for (var i = 0; i < stairGeo.length; i++) if (stairGeo[i].st === st) return stairGeo[i];
+    // 내림 계단 기록(st.fl > st.to)은 같은 자리의 오름 경사로
+    for (var j = 0; j < stairGeo.length; j++) { var g = stairGeo[j]; if (st.x === g.x && st.y === g.y && st.fl === g.to && st.to === g.fl) return g; }
+    return null;
+  }
+  // 점(x,y)이 들어 있는 경사로(직사각형 두 칸)
+  function stairGeomAt(x, y) {
+    for (var i = 0; i < stairGeo.length; i++) {
+      var g = stairGeo[i];
+      if (x >= g.x0 && x < g.x1 && y >= g.y0 && y < g.y1) return g;
+    }
+    return null;
+  }
+  // 경사로 위 높이(층 단위, 절대): 발치 가장자리 g.fl → U 칸 가운데 g.to, 그 안쪽은 평평한 꼭대기
+  function rampZ(g, x, y) {
+    var s = -((x - g.bx) * g.dx + (y - g.by) * g.dy);
+    var t = s / STAIR_RUN;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    return g.fl + (g.to - g.fl) * t;
+  }
+  // 발치 칸에 있으면 그 계단(좀비가 오르기 시작하는 곳)
+  function stairFootAt(x, y, fl) {
+    var cx = Math.floor(x), cy = Math.floor(y);
+    for (var i = 0; i < stairGeo.length; i++) { var g = stairGeo[i]; if (g.fl === (fl | 0) && g.fx === cx && g.fy === cy) return g; }
+    return null;
   }
 
   // 터렛을 현재 단계 설치대 위치에 다시 고정한다.
@@ -844,6 +920,12 @@
   Map.getHeartFloor = function () { return heartFl; };
   Map.getStairs = function () { return stairs; };
   Map.stairAt = stairAt;
+  Map.stairGeoms = function () { return stairGeo; };
+  Map.stairGeomAt = stairGeomAt;
+  Map.stairGeomOf = geomOf;
+  Map.stairFootAt = stairFootAt;
+  Map.rampZ = rampZ;
+  Map.STAIR_RUN = STAIR_RUN;
   Map.stairNear = stairNear;
   Map.zVisible = zVisible;
   Map.inFoot = function (x, y) { return inFoot(Math.floor(x), Math.floor(y)); };
