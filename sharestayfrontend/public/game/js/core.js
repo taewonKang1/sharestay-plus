@@ -23,7 +23,7 @@
       turrets: [],
       expansion: 0,
       weapon: 'g_pistol',
-      ammo: 12,
+      ammo: 17,
       reserve: 0,
       px: 0,
       py: 0,
@@ -49,6 +49,7 @@
       segments: [],
       traps: [],
       decor: [],
+      indoor: { mounts: [], gates: {}, vault: 0 },   // 실내 방어(js/indoor.js): 공사한 실내 설치대 id·계단 철문 체력·금고 장치 단계
       reinforce: 'r_wood',
       speed: 1,              // 게임 배속(1·2·3·5·10). 저장 안 함 — 새 게임·이어하기는 1배속, 한 판 안에서는 낮·밤 넘어도 유지
       stats: {
@@ -78,7 +79,7 @@
       s.timeLeft = 90;
       s.coins = 0;
       s.weapon = 'g_pistol';
-      s.ammo = 12;
+      s.ammo = 17;
       s.reserve = 0;
       s.expansion = 0;
       s.reinforce = 'r_wood';
@@ -295,8 +296,9 @@
         };
       }),
       traps: s.traps.map(function (t) {
-        return { id: t.id, tid: t.tid, x: t.x, y: t.y, cooldown: t.cooldown };
+        return { id: t.id, tid: t.tid, x: t.x, y: t.y, fl: t.fl || 0, cooldown: t.cooldown };
       }),
+      indoor: JSON.parse(JSON.stringify(s.indoor || { mounts: [], gates: {}, vault: 0 })),
       decor: s.decor.map(function (d) {
         return { id: d.id, did: d.did, x: d.x, y: d.y };
       }),
@@ -343,6 +345,16 @@
     if (Array.isArray(p.segments)) s.segments = p.segments.slice(0);
     if (Array.isArray(p.traps)) s.traps = p.traps.slice(0);
     if (Array.isArray(p.decor)) s.decor = p.decor.slice(0);
+    // 실내 방어(없으면 옛 저장 → 아무것도 없음)
+    s.indoor = { mounts: [], gates: {}, vault: 0 };
+    if (p.indoor && typeof p.indoor === 'object') {
+      if (Array.isArray(p.indoor.mounts)) s.indoor.mounts = p.indoor.mounts.filter(function (m) { return typeof m === 'string'; });
+      if (p.indoor.gates && typeof p.indoor.gates === 'object') for (var gk in p.indoor.gates) {
+        var gv = p.indoor.gates[gk];
+        if (gv && typeof gv.hp === 'number') s.indoor.gates[gk] = { hp: Math.max(0, gv.hp) };
+      }
+      if (typeof p.indoor.vault === 'number') s.indoor.vault = Math.max(0, Math.min(3, p.indoor.vault | 0));
+    }
     if (p.mission) s.mission = p.mission;
     if (typeof p.totalKills === 'number') s.totalKills = p.totalKills;
   }
@@ -425,6 +437,12 @@
     p.life = 0;
     p.effect = 'none';
     p.fl = 0;
+    // 3D 상태(유도 미사일은 missiles.js 가 채움): 높이 z(층 단위), vz, 종류 type, 목표 targetId
+    p.z = 0.32;
+    p.vz = 0;
+    p.type = '';
+    p.targetId = -1;
+    p.homing = false;
     return p;
   }
 
@@ -506,6 +524,11 @@
         if (obj.life != null) p.life = obj.life;
         if (obj.effect) p.effect = obj.effect;
         if (obj.fl) p.fl = obj.fl | 0;
+        p.z = obj.z != null ? obj.z : p.fl + 0.32;
+        if (obj.vz != null) p.vz = obj.vz;
+        p.type = obj.type || p.kind;
+        if (obj.targetId != null) p.targetId = obj.targetId;
+        p.homing = !!obj.homing;
       }
       arr.push(p);
       return p;
@@ -543,6 +566,11 @@
       var projs = s.projectiles;
       for (i = projs.length - 1; i >= 0; i--) {
         p = projs[i];
+        // 유도 미사일: 3D 이동·유도·충돌·폭발은 missiles.js
+        if (p.homing && DD.Missiles) {
+          if (DD.Missiles.step(p, dt)) { projPool.push(p); projs.splice(i, 1); }
+          continue;
+        }
         p.life -= dt;
         if (p.life <= 0) {
           // 수명 종료: 폭발 또는 제거

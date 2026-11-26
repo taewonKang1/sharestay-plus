@@ -50,6 +50,9 @@
     kickVel: 0,
     kickX: 0,
     bloom: 0,
+    bloomDeg: 0,          // 명중 모델: 연사로 쌓인 추가 퍼짐(도)
+    recIdx: 0,            // 반동 패턴에서 몇 번째 발
+    pitchKick: 0,         // 반동으로 올라간 시점(돌아올 양)
     shake: 0,
     yawKick: 0,
     emptyCd: 0,
@@ -115,8 +118,12 @@
       spread: base.spread === undefined ? 5 : base.spread,
       range: base.range || 8,
       price: base.price || 0,
-      unlockDay: base.unlockDay || 1
+      unlockDay: base.unlockDay || 1,
+      acc: base.acc || null,          // 명중 모델(도) — data.js 설명 참고
+      falloff: base.falloff || null,  // 거리별 피해
+      recoil: base.recoil || null     // 발마다 시점 반동 패턴
     };
+    var spread0 = s.spread, range0 = s.range;
     var inv = DD.State.inv || {};
     var magId = inv.mags ? inv.mags[gid] : null;
     if (magId && DD.Data && DD.Data.mags && DD.Data.mags[magId]) {
@@ -144,6 +151,15 @@
     }
     s.spread = Math.max(0, s.spread);
     s.range = Math.max(1, s.range);
+    // 파츠의 퍼짐 %·사거리 + 를 명중 모델·거리 감쇠에도 같은 비율로
+    if (s.acc) {
+      var sm = spread0 > 0 ? s.spread / spread0 : 1;
+      s.acc = { base: s.acc.base * sm, perShot: s.acc.perShot * sm, max: s.acc.max * sm, decay: s.acc.decay, move: s.acc.move };
+    }
+    if (s.falloff) {
+      var dr = s.range - range0;
+      s.falloff = { near: s.falloff.near + dr, far: s.falloff.far + dr, min: s.falloff.min };
+    }
     s.rof = Math.max(0.1, s.rof);
     s.reload = Math.max(0.1, s.reload);
     s.mag = Math.max(1, Math.round(s.mag));
@@ -504,35 +520,28 @@
     return 0;
   }
 
+  // 바나나 캐논: 조준선(yaw·pitch) 근처 좀비를 골라 유도 미사일로 쏜다(missiles.js). 목표가 없으면 조준선대로 곧게 날다가 앞에 보이는 좀비를 찾는다.
   function fireRocket(gid, st) {
-    var px = DD.State.px;
-    var py = DD.State.py;
-    var dir = DD.State.dir;
-    var speed = 9;
+    var S0 = DD.State;
+    var px = S0.px, py = S0.py, dir = S0.dir, fl = S0.floor | 0;
     var data = DD.Data && DD.Data.ammo ? DD.Data.ammo[st.ammo] : null;
-    var splash = (data && data.effect && data.effect.splash) || { r: 2, dmg: 20 };
-    // 문/창문 칸 안에서 쏘면 바로 터지지 않게 살짝 앞에서 출발
-    var obj = {
-      id: 100000 + (W.projId++),
-      owner: 'player',
-      kind: 'rocket',
-      x: px + Math.cos(dir) * 0.3,
-      y: py + Math.sin(dir) * 0.3,
-      vx: Math.cos(dir) * speed,
-      vy: Math.sin(dir) * speed,
+    var splash = (data && data.splash) || { r: 2, dmg: 20 };
+    var tp = aimTan();
+    var ux = Math.cos(dir), uy = Math.sin(dir), uz = tp;
+    var l = Math.sqrt(ux * ux + uy * uy + uz * uz);
+    ux /= l; uy /= l; uz /= l;
+    var ez = fl + EYE_Z - 0.12;
+    var M = DD.Missiles;
+    var tgt = M ? M.pickForPlayer(px, py, ez, ux, uy, uz, st.range * 1.6, fl) : null;
+    var p = M ? M.launch({
+      type: 'banana', owner: 'player',
+      // 문/창문 칸 안에서 쏘면 바로 터지지 않게 살짝 앞에서 출발
+      x: px + ux * 0.3, y: py + uy * 0.3, z: ez + uz * 0.3,
+      dx: ux, dy: uy, dz: uz,
       dmg: st.dmg * cfgv('playerDamage'),
-      fl: DD.State.floor | 0,
       radius: Math.max(splash.r, 1.6),
-      life: (st.range * 1.5) / speed,
-      effect: 'none'
-    };
-    var p = null;
-    if (DD.FX && typeof DD.FX.projectile === 'function') {
-      p = DD.FX.projectile(obj);
-    } else if (DD.State.projectiles) {
-      DD.State.projectiles.push(obj);
-      p = obj;
-    }
+      targetId: tgt ? tgt.id : -1
+    }) : null;
     if (p) {
       // 폭발 직전 주변 좀비 hp 기록 → 폭발 피해를 히트마커/숫자로
       W.rockets.push({ p: p, id: p.id, x: p.x, y: p.y });
@@ -644,12 +653,6 @@
     W.kickX = rand(-1, 1) * feel.kickX;
     W.shake = Math.max(W.shake, feel.shake);
     W.lastFireAt = W.time;
-    if (feel.yaw) {
-      var yk = rand(-1, 1) * feel.yaw;
-      DD.State.dir = normAng(DD.State.dir + yk);
-      W.yawKick += yk;
-    }
-
     var inv = ensureInv();
     var specialId = inv.loadedSpecial ? inv.loadedSpecial[gid] : null;
     if (specialId && !(inv.special && inv.special[specialId] > 0)) specialId = null;
@@ -660,12 +663,20 @@
     if (st.kind === 'rocket') {
       fireRocket(gid, st);
     } else {
-      var spreadHalf = (st.spread * feel.spreadMul) * Math.PI / 180;
-      spreadHalf *= 1 + W.bloom * 0.5 + moveFrac() * 0.6;
-      W.bloom = Math.min(feel.bloomMax, W.bloom + feel.bloomAdd);
+      var spreadHalf;
+      if (st.acc) {
+        // 첫 발은 base, 연사하면 perShot 씩 max 까지, 움직이면 move 배만큼 더
+        spreadHalf = (st.acc.base + W.bloomDeg) * (1 + moveFrac() * st.acc.move) * Math.PI / 180;
+        W.bloomDeg = Math.min(Math.max(0, st.acc.max - st.acc.base), W.bloomDeg + st.acc.perShot);
+        W.bloom = st.acc.base > 0 ? W.bloomDeg / st.acc.base : 0;   // 조준선 벌어짐(그림용)
+      } else {
+        spreadHalf = (st.spread * feel.spreadMul) * Math.PI / 180;
+        spreadHalf *= 1 + W.bloom * 0.5 + moveFrac() * 0.6;
+        W.bloom = Math.min(feel.bloomMax, W.bloom + feel.bloomAdd);
+      }
       var pellets = st.pellets || 1;
       var pierce = feel.pierce + (specialId === 'a_piercing' ? 2 : 0);
-      var maxRange = Math.min(st.range * feel.falloff, 26);
+      var maxRange = st.falloff ? Math.min(st.falloff.far, 26) : Math.min(st.range * feel.falloff, 26);
       var acc = {};
       var order = [];
       for (var p = 0; p < pellets; p++) {
@@ -681,7 +692,11 @@
         for (var h = 0; h < n; h++) {
           var z = hits[h].z;
           var d = hits[h].d;
-          var fall = d <= st.range ? 1 : clamp(1 - (d - st.range) / (st.range * (feel.falloff - 1) || 1) * 0.6, 0.4, 1);
+          var fall;
+          if (st.falloff) {
+            var FO = st.falloff;
+            fall = d <= FO.near ? 1 : (d >= FO.far ? FO.min : 1 - (1 - FO.min) * (d - FO.near) / Math.max(0.01, FO.far - FO.near));
+          } else fall = d <= st.range ? 1 : clamp(1 - (d - st.range) / (st.range * (feel.falloff - 1) || 1) * 0.6, 0.4, 1);
           var dmg = st.dmg * cfgv('playerDamage') * fall * (h === 0 ? 1 : 0.7);
           if (hits[h].head) dmg *= headMul(z, pellets > 1);
           if (!acc[z.id]) { acc[z.id] = { z: z, dmg: 0, head: false }; order.push(z.id); }
@@ -730,6 +745,25 @@
       if (inv.special[specialId] <= 0) inv.loadedSpecial[gid] = null;
     }
 
+    // 반동은 이번 발이 나간 뒤에(첫 발은 조준한 곳으로)
+    if (st.recoil && st.recoil.pattern && st.recoil.pattern.length) {
+      // 실제 총 반동: 패턴대로 시점이 위·옆으로 움직이고(조준점도 같이), 쉬면 recover 속도로 돌아온다
+      var pat = st.recoil.pattern, n0 = pat.length;
+      var pr = W.recIdx < n0 ? pat[W.recIdx] : pat[Math.max(0, n0 - 3) + ((W.recIdx - n0) % Math.min(3, n0))];
+      W.recIdx++;
+      var rk = Math.PI / 180;
+      var yk2 = (pr[0] + rand(-0.08, 0.08)) * rk, pk = pr[1] * rk;
+      DD.State.dir = normAng(DD.State.dir + yk2);
+      W.yawKick += yk2;
+      var p0 = +DD.State.pitch || 0, p1 = Math.min(PITCH_MAX, p0 + pk);
+      DD.State.pitch = p1;
+      W.pitchKick += p1 - p0;
+    } else if (feel.yaw) {
+      var yk = rand(-1, 1) * feel.yaw;
+      DD.State.dir = normAng(DD.State.dir + yk);
+      W.yawKick += yk;
+    }
+
     emit('weapon:fired', { gid: gid, ammoLeft: DD.State.ammo });
 
     if (DD.State.ammo <= 0 && reserveOf(gid) > 0) {
@@ -765,6 +799,8 @@
     W.switchTo = id;
     W.switchT = SWITCH_DUR;
     W.bloom = 0;
+    W.bloomDeg = 0;
+    W.recIdx = 0;
     W.muzzleT = 0;
     emit('weapon:switch', { from: W.gid, to: id });
   }
@@ -822,6 +858,8 @@
     W.switchTo = null;
     W.kick = 0;
     W.bloom = 0;
+    W.bloomDeg = 0;
+    W.recIdx = 0;
     W.muzzleT = 0;
     W.emptyCd = 0;
     W.rockets = [];
@@ -897,7 +935,22 @@
       W.yawKick -= back;
       if (Math.abs(W.yawKick) < 1e-5) W.yawKick = 0;
     }
-    if (W.lastFireAt < W.time - 0.12) W.bloom = Math.max(0, W.bloom - dt * 4);
+    if (W.lastFireAt < W.time - 0.12) {
+      if (st.acc) {
+        W.bloomDeg = Math.max(0, W.bloomDeg - dt * (st.acc.decay || 6));
+        W.bloom = st.acc.base > 0 ? W.bloomDeg / st.acc.base : 0;
+      } else W.bloom = Math.max(0, W.bloom - dt * 4);
+    }
+    // 반동 패턴: 잠깐(0.3초) 쉬면 처음부터, 올라간 시점은 recover 속도로 되돌림
+    if (W.lastFireAt < W.time - 0.3) W.recIdx = 0;
+    if (W.pitchKick !== 0) {
+      // 쏘는 동안에도 일부(35%) 돌아옴 → 길게 연사해도 몇 도에서 멈춤(폰에서도 조준 유지)
+      var rcv = ((st.recoil && st.recoil.recover) || 8) * (W.lastFireAt < W.time - 0.06 ? 1 : 0.35);
+      var pb = W.pitchKick * (1 - Math.exp(-dt * rcv));
+      DD.State.pitch = (+DD.State.pitch || 0) - pb;
+      W.pitchKick -= pb;
+      if (Math.abs(W.pitchKick) < 1e-5) W.pitchKick = 0;
+    }
     if (W.emptyCd > 0) W.emptyCd -= dt;
     if (W.emptyToastCd > 0) W.emptyToastCd -= dt;
     trackRockets();
@@ -1177,6 +1230,7 @@
     hitScan: hitScan,
     traceShot: traceShot,
     bulletWallDist: bulletWallDist,
+    bulletPassable: bulletPassable,
     loadSpecial: loadSpecial,
     getViewModel: getViewModel,
     drawOverlay: drawOverlay,

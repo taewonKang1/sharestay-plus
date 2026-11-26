@@ -243,18 +243,21 @@
     return [Math.floor(fx), Math.floor(fy)];
   }
 
+  // 함정: 지금 층(fl), 바로 앞 칸(걸을 수 있는 칸이 아니면 발밑)
   function placeTrap(tid) {
     var S = DD().State;
     if (!S.traps) S.traps = [];
-    var c = frontCell();
+    var c = frontCell(), fl = S.floor | 0, Mp = DD().Map;
+    if (Mp && Mp.isSolid && Mp.isSolid(c[0], c[1], 'zombie', fl)) c = [Math.floor(S.px), Math.floor(S.py)];
     S.traps.push({
       id: (S.traps.length + 1) * 1000 + Math.floor(Math.random() * 1000),
       tid: tid,
       x: c[0],
       y: c[1],
+      fl: fl,
       cooldown: 0
     });
-    try { DD().Bus.emit('trap:placed', { tid: tid, x: c[0], y: c[1] }); } catch (e) {}
+    try { DD().Bus.emit('trap:placed', { tid: tid, x: c[0], y: c[1], fl: fl }); } catch (e) {}
   }
 
   function placeDecor(did) {
@@ -350,6 +353,13 @@
     return (st && st.mounts) || [];
   }
 
+  // 실내 설치대는 공사(잠금 해제)해야 쓸 수 있다
+  function mountUsable(m) {
+    var I = DD().Indoor;
+    return !I || I.mountAvailable(m);
+  }
+  function isInner(m) { var I = DD().Indoor; return !!(I && I.isInnerMount(m)); }
+
   function mountTaken(mountId) {
     var arr = DD().State.turrets || [];
     for (var i = 0; i < arr.length; i++) if (arr[i].mountId === mountId) return true;
@@ -374,10 +384,11 @@
     var first = (DD().State.turrets || []).length === 0;
     var fs = first ? frontSpot() : null;
     for (var i = 0; i < ms.length; i++) {
-      if (mountTaken(ms[i].id)) continue;
+      if (mountTaken(ms[i].id) || !mountUsable(ms[i])) continue;
       var md = DD().Data.mounts && DD().Data.mounts[ms[i].type];
       var b = (md && md.bonus) || {};
       var sc = (b.range || 0) + (b.dmgMul || 0) * 10 + (b.rofMul || 0) * 8 + (b.rotMul || 0) * 2;
+      if (isInner(ms[i])) sc -= 50;   // 상점에서 산 터렛은 바깥부터(실내는 집 관리 › 실내 방어에서 직접)
       if (fs) sc -= Math.sqrt((ms[i].x + 0.5 - fs.x) * (ms[i].x + 0.5 - fs.x) + (ms[i].y + 0.5 - fs.y) * (ms[i].y + 0.5 - fs.y)) * 10;
       if (sc > bestScore) { bestScore = sc; best = ms[i]; }
     }
@@ -386,13 +397,14 @@
 
   function emptyMountCount() {
     var ms = stageMounts(), n = 0;
-    for (var i = 0; i < ms.length; i++) if (!mountTaken(ms[i].id)) n++;
+    for (var i = 0; i < ms.length; i++) if (!mountTaken(ms[i].id) && mountUsable(ms[i])) n++;
     return n;
   }
 
   // 집(금고) 기준 방향 이름: '동쪽 ', '북서쪽 '
   function mountDir(m) {
     var S = DD().State;
+    if (isInner(m)) return '';   // 실내 설치대 이름에 층이 들어 있음('2층 계단참 설치대')
     if (m && m.fl) {
       // 발코니 설치대: '2층 북쪽 ' + '발코니'
       var SN = { n: '북쪽', e: '동쪽', s: '남쪽', w: '서쪽' };
@@ -407,6 +419,10 @@
   }
 
   function mountName(m) {
+    if (isInner(m)) {
+      var idd = DD().Data.indoor && DD().Data.indoor.mounts && DD().Data.indoor.mounts[m.id];
+      if (idd) return idd.name;
+    }
     var md = m && DD().Data.mounts && DD().Data.mounts[m.type];
     return md ? md.name : (m ? m.id : '');
   }
@@ -423,6 +439,7 @@
       var ms = stageMounts();
       for (var i = 0; i < ms.length; i++) if (ms[i].id === mountId) m = ms[i];
       if (!m) return { ok: false, reason: '설치대를 찾을 수 없어요' };
+      if (!mountUsable(m)) return { ok: false, reason: '먼저 설치대 공사를 하세요' };
       if (mountTaken(mountId)) return { ok: false, reason: '이미 터렛이 있어요' };
     } else {
       m = bestEmptyMount();
@@ -577,6 +594,15 @@
     return { ok: true };
   }
 
+  // 실내 방어(js/indoor.js): in_ih0..2 실내 설치대 공사, in_gate0/1 계단 철문, in_vault 금고 방어 장치
+  function buyIndoor(id) {
+    var I = DD().Indoor;
+    if (!I) return { ok: false, reason: '없는 상품이에요' };
+    var r = I.buy(id);
+    if (r && r.ok) { emitInv(); toast(r.msg); }
+    return r;
+  }
+
   function buyDecor(id) {
     var d = DD().Data.decor && DD().Data.decor[id];
     var price = d ? d.price : 0;
@@ -601,11 +627,12 @@
     if (id.indexOf('t_') === 0) return buyTurret(id);
     if (id.indexOf('tr_') === 0) return buyTrap(id);
     if (id.indexOf('d_') === 0) return buyDecor(id);
+    if (id.indexOf('in_') === 0) return buyIndoor(id);
     if (id.indexOf('x') === 0 || id.indexOf('r_') === 0 || id === 'repair') return buyHouse(id);
     return { ok: false, reason: '이미 가졌어요' };
   }
 
-  var KIND_KO = { pistol: '권총', smg: '기관단총', shotgun: '샷건', assault: '돌격소총', sniper: '저격총', rocket: '바나나 캐논' };
+  var KIND_KO = { pistol: '권총', smg: '기관단총', shotgun: '샷건', assault: '돌격소총', sniper: '저격총', rocket: '로켓 발사기' };
   var SLOT_KO = { optic: '조준', grip: '손잡이', stock: '개머리판', muzzle: '총구', mech: '장전' };
 
   function makeItem(id, tab, price, locked, owned, canBuy, reason, name, desc, unlockDay, icon) {
@@ -640,7 +667,7 @@
       var canBuy = !locked && !owned && canAfford(price);
       var reason = locked ? unlockDay + '일차에 열려요' : (owned ? '이미 가졌어요' : (canAfford(price) ? '' : '코인이 부족해요'));
       out.push(makeItem(id, 'guns', price, locked, owned, canBuy, reason, d.name,
-        '피해 ' + d.dmg + ' · 연사 ' + d.rof + ' · 탄창 ' + d.mag, unlockDay));
+        (d.real ? d.real + ' · ' : '') + '피해 ' + d.dmg + (d.pellets > 1 ? 'x' + d.pellets : '') + ' · ' + (d.rpm ? d.rpm + '발/분' : '연사 ' + d.rof) + ' · 탄창 ' + d.mag + ' · 장전 ' + d.reload + '초', unlockDay));
     }
     return out;
   }
@@ -788,6 +815,12 @@
         '내구도: 벽 ' + rd.wallHp + ' · 문 ' + rd.doorHp + ' · 창 ' + rd.windowHp, runlock));
     }
 
+    // 실내 방어(계단 철문·실내 설치대 공사·금고 방어 장치)
+    if (DD().Indoor && DD().Indoor.shopItems) {
+      var iis = DD().Indoor.shopItems();
+      for (var q = 0; q < iis.length; q++) out.push(iis[q]);
+    }
+
     var tids = Object.keys(D.traps || {});
     for (var m = 0; m < tids.length; m++) {
       var tid = tids[m];
@@ -798,7 +831,7 @@
       var tcan = !tlocked && canAfford(tprice);
       var treason = tlocked ? tunlock + '일차에 열려요' : (canAfford(tprice) ? '' : '코인이 부족해요');
       var it3 = makeItem(tid, 'house', tprice, tlocked, false, tcan, treason, td.name,
-        (td.desc ? td.desc.split(',')[0] + ' · ' : '') + '내 앞 칸에 설치', tunlock);
+        (td.desc ? td.desc.split(',')[0] + ' · ' : '') + '내 앞 칸에 설치(집 안 계단 앞도 됨)', tunlock);
       it3.consumable = true;
       out.push(it3);
     }

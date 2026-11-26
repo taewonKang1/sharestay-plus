@@ -174,12 +174,16 @@
         var bestScore = -Infinity;
         var data = getTurretData(t.tid);
         var rule = data.targetRule;
+        // 실내 설치대(m_inner): 자기 층 좀비만(창밖 마당·발코니는 안 봄)
+        var md = getMountData(mountTypeOf(t.mountId));
+        var innerFl = md && md.inner ? (t.fl | 0) : -1;
 
         for (var i = 0; i < zombies.length; i++) {
             var z = zombies[i];
             if (z.state === 'dying' || z.state === 'spawn') continue;
             // 2층 발코니 터렛: 2층 좀비와 마당 좀비(발코니 밑 제외). 바깥 터렛: 1층 높이 좀비만
             if (DD.Map.zVisible && !DD.Map.zVisible(t.fl | 0, z)) continue;
+            if (innerFl >= 0 && (z.fl | 0) !== innerFl) continue;
 
             var dist = DD.Utils.dist(t.x, t.y, z.x, z.y);
             if (dist > stats.range) continue;
@@ -209,6 +213,16 @@
         }
 
         return best;
+    }
+
+    // 총구 높이(층 단위): 발코니 난간 위·지붕·옥상·마당 (render.js turretElev 와 같은 자리 + 몸통 절반)
+    function muzzleZ(t) {
+        var mt = mountTypeOf(t.mountId);
+        var md = getMountData(mt);
+        if (md && md.inner) return (t.fl | 0) + 0.45;
+        if (t.fl) return t.fl + 0.34 + 0.3;
+        if (mt === 'm_roof' || mt === 'm_balcony' || mt === 'm_attic') return 1.3 + 0.3;
+        return 0.45;
     }
 
     function heartX() {
@@ -293,22 +307,19 @@
             }
             t.cooldown = 1.0 / stats.rof;
         } else if (tid === 't_rocket') {
-            var dx = Math.cos(angle);
-            var dy = Math.sin(angle);
-            DD.FX.projectile({
-                id: Date.now() + Math.random(),
-                owner: 'turret',
-                kind: 'rocket',
-                x: t.x + (t.fl ? dx * 0.3 : 0), // 발코니 설치대: 난간 위 총구에서 출발
-                y: t.y + (t.fl ? dy * 0.3 : 0),
-                fl: t.fl | 0,
-                vx: dx * ROCKET_SPEED,
-                vy: dy * ROCKET_SPEED,
-                dmg: stats.dmg,
-                radius: ROCKET_RADIUS,
-                life: stats.range / ROCKET_SPEED,
-                effect: 'none'
-            });
+            // 유도 로켓(missiles.js): 목표 몸통 가운데를 향해 3D 로 발사, 비례 항법으로 따라감
+            var mz = muzzleZ(t);
+            var ox = Math.cos(angle) * (t.fl ? 0.3 : 0.2), oy = Math.sin(angle) * (t.fl ? 0.3 : 0.2); // 발코니 설치대: 난간 위 총구에서 출발
+            var tzc = (target.fl | 0) + (target.climbZ || 0) + (DD.Missiles ? DD.Missiles.zHeight(target) : 0.84) * 0.5;
+            var hdist = Math.max(0.5, DD.Utils.dist(t.x, t.y, target.x, target.y));
+            if (DD.Missiles) {
+                DD.Missiles.launch({
+                    type: 'turret_rocket', owner: 'turret',
+                    x: t.x + ox, y: t.y + oy, z: mz,
+                    dx: Math.cos(angle) * hdist, dy: Math.sin(angle) * hdist, dz: tzc - mz,
+                    dmg: stats.dmg, radius: ROCKET_RADIUS, targetId: target.id, src: t
+                });
+            }
             t.cooldown = 1.0 / stats.rof;
         } else if (tid === 't_tesla') {
             var teslaHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl);
@@ -418,6 +429,8 @@
         for (var i = 0; i < arr.length; i++) {
             updateTurret(arr[i], dt);
         }
+        // 실내 방어(금고 방어 장치·함정) — 낮·밤 같은 업데이트 목록에 들어 있는 이 모듈에서 함께 돌린다
+        if (DD.Indoor && DD.Indoor.update) DD.Indoor.update(dt);
     }
 
     function place(tid, mountId) {
@@ -427,6 +440,10 @@
 
         var pos = getMountPosition(mountId);
         if (!pos) {
+            return false;
+        }
+        // 공사하지 않은 실내 설치대에는 못 놓음
+        if (DD.Indoor && DD.Indoor.isInnerMount(getMountData(mountTypeOf(mountId))) && !DD.Indoor.isUnlocked(mountId)) {
             return false;
         }
 

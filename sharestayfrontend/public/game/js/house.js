@@ -213,6 +213,11 @@
     if (heartCost > 0) {
       items.push({ kind: 'heart', id: 'heart', cost: heartCost });
     }
+    var I = window.DD.Indoor;
+    if (I) for (var g = 0; g < 2; g++) {
+      var gc = I.gateRepairCost(g);
+      if (gc > 0) items.push({ kind: 'gate', id: g, cost: gc });
+    }
     items.sort(function (a, b) { return a.cost - b.cost; });
     for (var j = 0; j < items.length; j++) {
       var it = items[j];
@@ -221,6 +226,8 @@
       }
       if (it.kind === 'seg') {
         repairSegment(it.id);
+      } else if (it.kind === 'gate') {
+        I.repairGate(it.id);
       } else {
         repairHeart();
       }
@@ -354,9 +361,10 @@
       if (!def) continue;
       var hit = false;
       var zombies = S.zombies;
+      var tfl = tr.fl | 0;   // 함정은 놓은 층에서만(옛 저장: 1층)
       for (var j = 0; j < zombies.length; j++) {
         var z = zombies[j];
-        if (z.state === 'dying') continue;
+        if (z.state === 'dying' || z.state === 'spawn' || (z.fl | 0) !== tfl || z.climb) continue;
         var dx = z.x - (tr.x + 0.5);
         var dy = z.y - (tr.y + 0.5);
         if (dx * dx + dy * dy <= 0.5) {
@@ -366,12 +374,12 @@
       }
       if (!hit) continue;
       tr.cooldown = def.cooldown || 1;
-      Bus.emit('trap:triggered', { id: tr.id, tid: tr.tid, x: tr.x, y: tr.y });
+      Bus.emit('trap:triggered', { id: tr.id, tid: tr.tid, x: tr.x, y: tr.y, fl: tfl });
       var eff = def.effect;
       if (!eff) continue;
       for (var k = 0; k < zombies.length; k++) {
         var zz = zombies[k];
-        if (zz.state === 'dying') continue;
+        if (zz.state === 'dying' || zz.state === 'spawn' || (zz.fl | 0) !== tfl) continue;
         var ddx = zz.x - (tr.x + 0.5);
         var ddy = zz.y - (tr.y + 0.5);
         if (ddx * ddx + ddy * ddy > 0.5) continue;
@@ -538,6 +546,7 @@
       if (S.heartHp / S.heartMaxHp > 0.5) heartWarn50 = false;
       if (S.heartHp / S.heartMaxHp > 0.25) heartWarn25 = false;
     }
+    if (window.DD.Indoor && window.DD.Indoor.morningPatch) fixed += window.DD.Indoor.morningPatch(segFrac);
     recalcTotals();
     if (fixed || healed) Bus.emit('segment:repaired', { id: 'morning', hp: 0 });
     return { fixed: fixed, healed: healed };

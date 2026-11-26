@@ -70,47 +70,69 @@
     }
   };
 
+  // 총: 실제 총기 이름과 실제에 가까운 상대 성능(연사 RPM·탄창·장전·거리별 피해·퍼짐·반동). id 는 예전 그대로(저장 호환).
+  // rof = 발/초(RPM/60, 반자동·볼트액션은 실전 사격 속도), spread = 상점·파츠용 예전 퍼짐 값(파츠 % 보정의 기준).
+  // acc: 명중 모델(도, 반각) — base 첫 발 퍼짐, perShot 연사할 때마다 더해지는 퍼짐, max 최대, decay 쉬면 줄어드는 속도(도/초), move 움직일 때 배수.
+  // falloff: near 칸까지 100%, far 칸에서 min 배(그 사이 직선), 총알은 far 칸까지 날아감.
+  // recoil.pattern: 연사 n 번째 발마다 시점이 움직이는 양 [좌우, 위](도, 패턴 끝나면 마지막 3발 반복), recover: 쉬면 돌아오는 빠르기(1/초).
+  // 참고(아이디어만, 코드 복사 없음): 퍼짐 누적·감소와 발마다 반동 패턴 — COBRA-FPS-Feelkit(MIT, github.com/WynnSystems907/COBRA-FPS-Feelkit) weapon_config.gd 의 구조,
+  //   거리별 피해 감소 개념 — 일반적인 FPS 의 near/far 선형 감쇠. 수치는 공개된 총기 제원(RPM·탄창)에서 상대값으로 잡음.
   var guns = {
     g_pistol: {
-      name: '피스타치오 권총', kind: 'pistol', ammo: 'a_pistol', dmg: 10,
-      pellets: 1, rof: 4, mag: 12, reload: 1.5, spread: 5, range: 8,
+      name: '글록 17', real: '9×19mm 반자동 권총', kind: 'pistol', ammo: 'a_pistol', dmg: 10,
+      pellets: 1, rof: 4, rpm: 240, mag: 17, reload: 1.6, spread: 5, range: 8,
+      acc: { base: 1.0, perShot: 0.45, max: 2.4, decay: 7, move: 0.6 },
+      falloff: { near: 8, far: 17, min: 0.45 },
+      recoil: { pattern: [[0, 0.7], [0.15, 0.6], [-0.15, 0.6]], recover: 9 },
       price: 0, unlockDay: 1,
-      desc: '시작 무기. 10피해, 4발/초, 탄창 12, 무제한 탄약',
+      desc: '시작 무기. 9mm 반자동, 10피해, 탄창 17, 무제한 탄약',
       icon: 'weapon_g_pistol'
     },
     g_smg: {
-      name: '버터비 스매셔', kind: 'smg', ammo: 'a_rifle', dmg: 8,
-      pellets: 1, rof: 12, mag: 30, reload: 2.0, spread: 12, range: 8,
+      name: 'MP5', real: '9×19mm 기관단총 · 800RPM', kind: 'smg', ammo: 'a_rifle', dmg: 7.5,
+      pellets: 1, rof: 13, rpm: 780, mag: 30, reload: 2.2, spread: 12, range: 8,
+      acc: { base: 1.6, perShot: 0.3, max: 5.6, decay: 9, move: 0.4 },
+      falloff: { near: 7, far: 15, min: 0.4 },
+      recoil: { pattern: [[0, 0.35], [0.1, 0.3], [-0.12, 0.3], [0.12, 0.25], [-0.1, 0.25], [0.08, 0.2]], recover: 10 },
       price: 400, unlockDay: 2,
-      desc: '기관단총. 8피해, 12발/초, 탄창 30, 400코인',
+      desc: '기관단총. 7.5피해, 780발/분, 탄창 30, 400코인',
       icon: 'weapon_g_smg'
     },
     g_shotgun: {
-      name: '팝콘 블라스터', kind: 'shotgun', ammo: 'a_shotgun', dmg: 8,
-      pellets: 5, rof: 1.5, mag: 6, reload: 2.5, spread: 40, range: 4,
+      name: '레밍턴 870', real: '12게이지 펌프 산탄총 · 00벅 8알', kind: 'shotgun', ammo: 'a_shotgun', dmg: 6,
+      pellets: 8, rof: 1.25, rpm: 75, mag: 6, reload: 3.0, spread: 40, range: 4,
+      acc: { base: 4.2, perShot: 0, max: 4.2, decay: 0, move: 0.2 },
+      falloff: { near: 4, far: 7.5, min: 0.3 },
+      recoil: { pattern: [[0, 3.0]], recover: 6 },
       price: 600, unlockDay: 3,
-      desc: '샷건. 8x5피해, 1.5발/초, 탄창 6, 600코인',
+      desc: '펌프 산탄총. 6x8피해, 75발/분, 한 발씩 장전, 600코인',
       icon: 'weapon_g_shotgun'
     },
     g_assault: {
-      name: '스파게티 런처', kind: 'assault', ammo: 'a_rifle', dmg: 10,
-      pellets: 1, rof: 8, mag: 30, reload: 2.0, spread: 10, range: 10,
+      name: 'AK-47', real: '7.62×39mm 돌격소총 · 600RPM', kind: 'assault', ammo: 'a_rifle', dmg: 9,
+      pellets: 1, rof: 10, rpm: 600, mag: 30, reload: 2.4, spread: 10, range: 10,
+      acc: { base: 1.3, perShot: 0.3, max: 4.8, decay: 7, move: 0.6 },
+      falloff: { near: 10, far: 22, min: 0.55 },
+      recoil: { pattern: [[0, 0.55], [0.05, 0.6], [-0.05, 0.6], [0.1, 0.55], [0.2, 0.45], [0.3, 0.35], [-0.35, 0.3], [-0.3, 0.25], [0.35, 0.25]], recover: 8 },
       price: 1000, unlockDay: 4,
-      desc: '돌격소총. 10피해, 8발/초, 탄창 30, 1000코인',
+      desc: '돌격소총. 9피해, 600발/분, 탄창 30, 위로 튀는 반동, 1000코인',
       icon: 'weapon_g_assault'
     },
     g_sniper: {
-      name: '레이저 포인터', kind: 'sniper', ammo: 'a_sniper', dmg: 60,
-      pellets: 1, rof: 1, mag: 5, reload: 3.0, spread: 1, range: 20,
+      name: 'AWM', real: '.338 라푸아 매그넘 볼트액션 저격총', kind: 'sniper', ammo: 'a_sniper', dmg: 75,
+      pellets: 1, rof: 0.8, rpm: 48, mag: 5, reload: 3.3, spread: 1, range: 20,
+      acc: { base: 0.15, perShot: 0, max: 0.15, decay: 0, move: 6 },
+      falloff: { near: 22, far: 26, min: 0.9 },
+      recoil: { pattern: [[0, 3.5]], recover: 4 },
       price: 1800, unlockDay: 5,
-      desc: '저격총. 60피해, 1발/초, 탄창 5, 1800코인',
+      desc: '저격총. 75피해, 볼트액션 48발/분, 탄창 5, 2마리 관통, 1800코인',
       icon: 'weapon_g_sniper'
     },
     g_rocket: {
-      name: '바나나 캐논', kind: 'rocket', ammo: 'a_rocket', dmg: 40,
+      name: 'RPG-7', real: '대전차 로켓 발사기 (유도 개조)', kind: 'rocket', ammo: 'a_rocket', dmg: 40,
       pellets: 1, rof: 0.5, mag: 4, reload: 3.5, spread: 0, range: 12,
       price: 2500, unlockDay: 6,
-      desc: '유탄 발사기. 40폭발피해, 0.5발/초, 탄창 4, 2500코인',
+      desc: '유도 로켓. 조준선 근처 좀비를 따라가 터짐, 40폭발피해, 탄창 4, 2500코인',
       icon: 'weapon_g_rocket'
     }
   };
@@ -141,9 +163,9 @@
       icon: 'icon_a_sniper'
     },
     a_rocket: {
-      name: '바나나 캐논 탄', price: 120, packSize: 4, guns: ['g_rocket'],
+      name: 'RPG 로켓탄', price: 120, packSize: 4, guns: ['g_rocket'],
       effect: null, splash: { r: 2, dmg: 20 }, unlockDay: 6,
-      desc: '바나나 캐논 전용 탄. 폭발 반경 2칸, 4발 120코인',
+      desc: 'RPG-7 전용 로켓탄. 폭발 반경 2칸, 4발 120코인',
       icon: 'icon_a_rocket'
     },
     a_sticky: {
@@ -338,6 +360,33 @@
       price: 0,
       desc: '2층 발코니 난간: 마당 + 발코니, 사거리 +2 · 회전 +20%',
       icon: 'icon_mount'
+    },
+    // 실내 설치대(type m_inner, id ih0 1층 거실 · ih1 2층 계단참 · ih2 3층 금고방 — js/indoor.js 가 단계마다 자리를 고름).
+    // 공사(indoor.mounts 가격)를 해야 쓸 수 있고, 자기 층 좀비만 쏜다. 좁은 방이라 회전이 빠름.
+    m_inner: {
+      name: '실내', slots: 1, inner: true,
+      bonus: { range: 0, dmgMul: 0, rofMul: 0, rotMul: 0.5 },
+      price: 0,
+      desc: '집 안 설치대: 같은 층으로 올라온 좀비만 쏨 · 회전 +50%',
+      icon: 'icon_mount'
+    }
+  };
+
+  // 실내 방어(js/indoor.js): 실내 설치대 공사 · 계단 철문 · 금고 방어 장치
+  var indoor = {
+    mounts: {
+      ih0: { name: '1층 거실 설치대', fl: 0, price: 700, unlockDay: 3, desc: '1층 집 안 구석. 뚫고 들어와 계단으로 가는 좀비를 쏴요' },
+      ih1: { name: '2층 계단참 설치대', fl: 1, price: 1000, unlockDay: 4, desc: '2층 집 안. 계단으로 올라온 좀비를 3층 계단 앞에서 막아요' },
+      ih2: { name: '3층 금고방 설치대', fl: 2, price: 1400, unlockDay: 5, desc: '3층 금고방. 금고에 붙은 좀비를 마지막으로 쏴요' }
+    },
+    gate: { price: 250, unlockDay: 2, hpMul: 2 },       // 계단 철문: 체력 = 지금 강화 단계 문 체력 × hpMul
+    vault: {
+      unlockDay: 4,
+      levels: [
+        { price: 900, dmg: 30, every: 2.5, r: 1.8, stun: 0 },
+        { price: 1800, dmg: 50, every: 2.0, r: 2.0, stun: 0.3 },
+        { price: 3200, dmg: 80, every: 1.5, r: 2.3, stun: 0.5 }
+      ]
     }
   };
 
@@ -551,6 +600,7 @@
     turrets: turrets,
     turretUpgrades: turretUpgrades,
     mounts: mounts,
+    indoor: indoor,
     expansions: expansions,
     reinforce: reinforce,
     traps: traps,

@@ -487,6 +487,15 @@
     }
     if (z.climb) { updateClimb(z, dt); return; }
     z.modeT += dt;
+    // 유도 미사일 피하기(missiles.js 가 날쌘 좀비에게 dodgeT·방향을 줌): 잠깐 옆으로 몸을 날린다
+    if (z.dodgeT > 0) {
+      z.dodgeT -= dt;
+      var dsp = z.speed * z.slowMul * 3;
+      if (!tryMove(z, z.x + z.dodgeX * dsp * dt, z.y + z.dodgeY * dsp * dt)) { z.dodgeX = -z.dodgeX; z.dodgeY = -z.dodgeY; }
+      z.state = 'walk';
+      animate(z, dt, dsp);
+      return;
+    }
 
     if (updateAbilities(z, dt, d)) { return; }
 
@@ -581,6 +590,17 @@
     var stW = (stIn && stIn.to > fl) ? stIn : null;
     if (!stW && ns && ns.stair && ns.stair.to > fl && dist(z.x, z.y, ns.x, ns.y) < STAIR_ENTER_R) { stW = ns.stair; }
     if (stW) {
+      // 계단 철문(js/indoor.js): 서 있으면 부숴야 오른다
+      if (DD.Indoor && DD.Indoor.gateBlocks(stW)) {
+        z.state = 'attack';
+        z.dir = Math.atan2(stW.y + 0.5 - z.y, stW.x + 0.5 - z.x);
+        if (z.attackCd <= 0) {
+          z.attackCd = z.atkRate;
+          z.frame = 3;
+          DD.Indoor.hitGate(stW, z.dmgHouse);
+        }
+        return;
+      }
       if (startClimb(z, stW)) { return; }
       z.state = 'queue';
       z.frame = 0;

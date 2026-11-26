@@ -2202,6 +2202,7 @@
         return null;
     }
     function turretElev(t) {
+        if (mountType(t) === 'm_inner') return t.fl | 0;   // 실내 설치대: 그 층 바닥
         if (t.fl) return t.fl + RAIL_H;        // 2층 발코니 난간 모서리 위 터렛
         var mt = mountType(t);
         if (mt === 'm_roof' || mt === 'm_balcony') return 1.3;
@@ -2213,7 +2214,7 @@
     function inThin(x, y) { return x >= FX0 && x <= FX1 && y >= FY0 && y <= FY1; }
     function turretDrawPos(t) {
         tpos[0] = t.x; tpos[1] = t.y;
-        if (t.fl) {
+        if (t.fl && mountType(t) !== 'm_inner') {
             // 발코니 설치대: 발코니 끝 칸 바깥 난간 쪽
             var ms = DD.Map && DD.Map.getMounts ? DD.Map.getMounts() : [];
             for (var mi = 0; mi < ms.length; mi++) {
@@ -2276,6 +2277,13 @@
             if (!project(cpos(tr[i].x), cpos(tr[i].y))) continue;
             pushSpr('trap', tr[i], pj.ty);
         }
+        // 실내 방어(js/indoor.js): 계단 철문
+        var dfs = DD.Indoor && DD.Indoor.getDefenses ? DD.Indoor.getDefenses() : [];
+        for (i = 0; i < dfs.length; i++) {
+            if (dfs[i].kind !== 'gate' || dfs[i].broken) continue;
+            if (!project(dfs[i].x, dfs[i].y)) continue;
+            pushSpr('gate', dfs[i], pj.ty);
+        }
         var dc = S.decor || [];
         for (i = 0; i < dc.length; i++) {
             if (!project(cpos(dc[i].x), cpos(dc[i].y))) continue;
@@ -2319,7 +2327,8 @@
             switch (s.t) {
                 case 'z': drawZombie(s.o); break;
                 case 't': drawTurret(s.o); break;
-                case 'trap': drawWorldSprite(getSpr('icon_' + s.o.tid), cpos(s.o.x), cpos(s.o.y), 0, 0.22, {}); break;
+                case 'trap': drawWorldSprite(getSpr('icon_' + s.o.tid), cpos(s.o.x), cpos(s.o.y), s.o.fl | 0, 0.22, {}); break;
+                case 'gate': drawGate(s.o); break;
                 case 'decor': drawDecor(s.o); break;
                 case 'proj': drawProjectile(s.o); break;
                 case 'spit':
@@ -2332,6 +2341,9 @@
                     var hr = drawWorldSprite(getSpr('icon_heart'), hh[0], hh[1], heartFl(), 0.5, { flash: hf * 0.7, fr: 255, fg: 80, fb: 80, minL: 0.4 });
                     // 금고 위치를 찾기 쉽게: 은은하게 맥박치는 금빛
                     if (hr) glow(hr.cx, hr.top + hr.h * 0.45, Math.max(8, hr.h * 1.1), 255, 205, 70, pj.ty, 0.22 + 0.12 * Math.sin(time * 3));
+                    // 금고 방어 장치 감전(js/indoor.js)
+                    var vz = DD.Indoor && DD.Indoor.getDefenses ? DD.Indoor.getDefenses() : null;
+                    if (hr && vz) for (var vi = 0; vi < vz.length; vi++) if (vz[vi].kind === 'vault' && vz[vi].zapT > 0) glow(hr.cx, hr.top + hr.h * 0.5, Math.max(10, hr.h * 1.6), 140, 190, 255, pj.ty, Math.min(1, vz[vi].zapT * 4));
                     break;
                 case 'dlamp':
                     var dlo = s.o, dsx = dlo.side === 1 ? 0.13 : dlo.side === -1 ? -0.13 : 0;
@@ -2456,6 +2468,22 @@
         }
     }
 
+    // 계단 철문: 철창 문(체력이 줄면 붉게)
+    function drawGate(g) {
+        var info = procSpr('stair_gate', 64, 80, function (c, w, h) {
+            c.fillStyle = '#5b6068'; c.fillRect(2, 2, w - 4, h - 4);
+            c.fillStyle = '#9aa1ab';
+            for (var x = 6; x < w - 4; x += 10) c.fillRect(x, 4, 4, h - 8);
+            c.fillRect(2, 2, w - 4, 6); c.fillRect(2, h / 2 - 3, w - 4, 6); c.fillRect(2, h - 8, w - 4, 6);
+            c.strokeStyle = '#2a2d33'; c.lineWidth = 3; c.strokeRect(2, 2, w - 4, h - 4);
+        });
+        var f = g.maxHp > 0 ? clamp(g.hp / g.maxHp, 0, 1) : 1;
+        var o = { minL: 0.35 };
+        if (f < 0.5) { o.tr = 1.2; o.tg = 0.75 + f * 0.5; o.tb = 0.75 + f * 0.5; }
+        var r = drawWorldSprite(info, g.x, g.y, g.fl | 0, 0.82, o);
+        if (r && f < 1 && pj.ty < 12) hpBars.push({ x: r.cx, y: r.top - 5, w: Math.max(14, Math.min(50, r.w * 0.6)), f: f, boss: false });
+    }
+
     function drawDecor(d) {
         var x = cpos(d.x), y = cpos(d.y);
         var key = 'icon_' + d.did;
@@ -2471,10 +2499,12 @@
 
     function drawProjectile(p) {
         var key = p.kind === 'slime' ? 'projectile_slime' : 'projectile_grenade';
-        var r = drawWorldSprite(getSpr(key), p.x, p.y, 0.32 + (p.fl | 0), p.kind === 'slime' ? 0.2 : 0.16, { minL: 0.7 });
+        // 유도 미사일은 실제 높이(p.z, 층 단위)에 그림
+        var pz = p.homing ? p.z - 0.08 : 0.32 + (p.fl | 0);
+        var r = drawWorldSprite(getSpr(key), p.x, p.y, pz, p.kind === 'slime' ? 0.2 : 0.16, { minL: 0.7 });
         if (r && p.kind !== 'slime') {
             glow(r.cx, r.top + r.h / 2, Math.max(4, r.h * 0.8), 255, 160, 60, pj.ty, 0.8);
-            if (rrnd() < 0.5) burst(p.x, p.y, 0.32, 1, [150, 150, 150], 0.3, 0.12, true, p.fl | 0);
+            if (rrnd() < 0.5) burst(p.x, p.y, pz - (p.fl | 0), 1, [150, 150, 150], 0.3, 0.12, true, p.fl | 0);
         }
     }
 

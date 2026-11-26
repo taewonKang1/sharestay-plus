@@ -979,6 +979,7 @@
   var HOUSE_TABS = [
     { id: 'wall', label: '🧱 수리' },
     { id: 'mounts', label: '🎯 터렛 배치' },
+    { id: 'indoor', label: '🏠 실내 방어' },
     { id: 'reinforce', label: '🛡️ 벽 강화' },
     { id: 'expand', label: '🏠 증축' }
   ];
@@ -998,7 +999,7 @@
     var box = $('house-content');
     if (!box) return;
     setText('house-coins', fmt(State.coins));
-    var key = houseTab + '|' + State.coins + '|' + State.expansion + '|' + State.reinforce + '|' + Math.round(State.heartHp) + '|' + segSig() + '|' + JSON.stringify((State.turrets || []).map(function (t) { return t.mountId + t.tid + t.level; })) + '|' + State.day;
+    var key = houseTab + '|' + State.coins + '|' + State.expansion + '|' + State.reinforce + '|' + Math.round(State.heartHp) + '|' + segSig() + '|' + JSON.stringify((State.turrets || []).map(function (t) { return t.mountId + t.tid + t.level; })) + '|' + State.day + '|' + JSON.stringify(State.indoor || null);
     if (key === houseKey) return;
     houseKey = key;
     var st = box.scrollTop;
@@ -1011,6 +1012,9 @@
       var heartCost = 0;
       try { heartCost = H.getHeartRepairCost ? H.getHeartRepairCost() : 0; } catch (e) { }
       total += heartCost;
+      var gateCost = 0, IDR = DD.Indoor;
+      if (IDR) for (var gi = 0; gi < 2; gi++) gateCost += IDR.gateRepairCost(gi);
+      total += gateCost;
       var dmg = [];
       for (var i = 0; i < segs.length; i++) {
         var c = 0;
@@ -1047,13 +1051,16 @@
 
       for (var k = 0; k < segs.length; k++) grid.appendChild(segCard(segs[k], H));
     } else if (houseTab === 'mounts') {
-      var ms = stageMounts();
+      var ms = outdoorMounts();
       if (!ms.length) { box.appendChild(mk('div', 'empty-msg', '설치대가 없어요')); return; }
       var nIn = 0;
       for (var mi = 0; mi < ms.length; mi++) if (ms[mi].fl) nIn++;
       box.appendChild(mountMap(ms));
       box.appendChild(mk('div', 'sec', '설치대 ' + ms.length + '곳 — 바깥 ' + (ms.length - nIn) + ' · 2층 발코니 ' + nIn + ' (발코니 터렛은 마당과 계단으로 올라온 2층 좀비를 함께 쏴요)'));
       for (var m = 0; m < ms.length; m++) grid.appendChild(mountCard(ms[m], false, m + 1));
+      box.appendChild(mk('div', 'sec', '집 안 설치대·계단 철문·금고 방어 장치는 🏠 실내 방어 탭에 있어요'));
+    } else if (houseTab === 'indoor') {
+      renderIndoor(box, grid);
     } else if (houseTab === 'reinforce') {
       var R = D().reinforce || {};
       var ord = ['r_wood', 'r_brick', 'r_steel', 'r_titanium'];
@@ -1109,6 +1116,95 @@
     }
     box.appendChild(grid);
     box.scrollTop = st;
+  }
+  // 바깥·발코니 설치대(실내 설치대 m_inner 는 실내 방어 탭)
+  function outdoorMounts() {
+    var ms = stageMounts(), out = [];
+    for (var i = 0; i < ms.length; i++) if (!(DD.Indoor && DD.Indoor.isInnerMount(ms[i]))) out.push(ms[i]);
+    return out;
+  }
+  // 실내 방어 탭: 층별(1·2·3층) 실내 설치대 + 계단 철문 + 금고 방어 장치
+  function renderIndoor(box, grid) {
+    var I = DD.Indoor;
+    if (!I) { box.appendChild(mk('div', 'empty-msg', '실내 방어를 쓸 수 없어요')); return; }
+    var night = State.phase === 'night';
+    box.appendChild(mk('div', 'sec', '좀비는 벽을 뚫고 들어와 계단으로 1층→2층→3층 금고까지 올라와요. 바깥 터렛은 집 안을 못 쏴요.'));
+    var ID = (D().indoor || {}), IM = ID.mounts || {};
+    var ims = I.innerMounts();
+    for (var fl = 0; fl < 3; fl++) {
+      // 이 층: 실내 설치대
+      for (var i = 0; i < ims.length; i++) {
+        if (ims[i].fl !== fl) continue;
+        var im = ims[i], d = IM[im.id] || {};
+        if (im.unlocked) { grid.appendChild(mountCard(im.mount, false, 0)); continue; }
+        grid.appendChild(lockedInnerCard(im.mount));
+      }
+      // 이 층에서 올라가는 계단의 철문
+      if (fl < 2 && I.gateStair(fl)) grid.appendChild(gateCard(fl));
+    }
+    grid.appendChild(vaultCard());
+    void night;
+  }
+  function lockedInnerCard(mount) {
+    var I = DD.Indoor, d = ((D().indoor || {}).mounts || {})[mount.id] || {};
+    var unl = d.unlockDay || 1, can = unl <= State.day && State.coins >= d.price && State.phase !== 'night';
+    var card = mk('div', 'card' + (unl > State.day ? ' locked' : '')); card.setAttribute('data-card', mount.id);
+    card.appendChild(iconBox('icon_mount', 't_'));
+    var tx = mk('div', 'tx');
+    tx.appendChild(mk('div', 'nm', '🔒 ' + (d.name || '실내 설치대')));
+    tx.appendChild(mk('div', 'ds', (d.desc || '') + ' · 공사하면 터렛을 놓을 수 있어요(회전 +50%)'));
+    tx.appendChild(mk('div', 'pr', '🪙 ' + fmt(d.price) + '코인'));
+    if (unl > State.day) tx.appendChild(mk('div', 'why', '🔒 ' + unl + '일차에 열려요'));
+    else if (State.coins < d.price) tx.appendChild(mk('div', 'why', '🪙 ' + fmt(d.price - State.coins) + '코인 더 필요'));
+    card.appendChild(tx);
+    var a = mk('div', 'act');
+    a.appendChild(actBtn('공사', can ? 'yellow' : 'ghost', 'indoorBuy', 'in_' + mount.id, null, !can));
+    card.appendChild(a);
+    void I;
+    return card;
+  }
+  function gateCard(g) {
+    var I = DD.Indoor, gd = (D().indoor || {}).gate || {}, o = I.gate(g), max = I.gateMax();
+    var card = mk('div', 'card'); card.setAttribute('data-card', 'in_gate' + g);
+    card.appendChild(iconBox('tex_door', 'r_'));
+    var tx = mk('div', 'tx');
+    tx.appendChild(mk('div', 'nm', I.gateName(g) + (o ? (o.hp <= 0 ? ' 💥 부서짐' : '') : '')));
+    var a = mk('div', 'act'), night = State.phase === 'night';
+    if (!o) {
+      var unl = gd.unlockDay || 1, can = unl <= State.day && State.coins >= gd.price && !night;
+      tx.appendChild(mk('div', 'ds', '계단 입구를 막아요 · 체력 ' + fmt(max) + '(벽 강화를 따라감) · 부술 때까지 못 올라와요'));
+      tx.appendChild(mk('div', 'pr', '🪙 ' + fmt(gd.price) + '코인'));
+      if (unl > State.day) tx.appendChild(mk('div', 'why', '🔒 ' + unl + '일차에 열려요'));
+      a.appendChild(actBtn('설치', can ? 'yellow' : 'ghost', 'indoorBuy', 'in_gate' + g, null, !can));
+    } else {
+      tx.appendChild(mk('div', 'ds', fmt(Math.ceil(o.hp)) + ' / ' + fmt(max)));
+      var b = mk('div', 'bar house mini'), bi = document.createElement('i');
+      bi.style.width = (max > 0 ? Math.max(0, o.hp / max * 100) : 0) + '%';
+      b.appendChild(bi); tx.appendChild(b);
+      var c = I.gateRepairCost(g);
+      if (c > 0) a.appendChild(actBtn('수리 ' + fmt(c), State.coins >= c && !night ? 'green' : 'ghost', 'gateRepair', String(g), null, State.coins < c || night));
+      else a.appendChild(actBtn('멀쩡함', 'ghost', 'none', 'in_gate' + g, null, true));
+    }
+    card.appendChild(tx); card.appendChild(a);
+    return card;
+  }
+  function vaultCard() {
+    var I = DD.Indoor, vd = (D().indoor || {}).vault || {}, lv = I.state().vault, nx = I.vaultNext();
+    var L = vd.levels || [], cur = lv ? L[lv - 1] : null;
+    var card = mk('div', 'card'); card.setAttribute('data-card', 'in_vault');
+    card.appendChild(iconBox('icon_heart', 'heart'));
+    var tx = mk('div', 'tx');
+    tx.appendChild(mk('div', 'nm', '⚡ 금고 방어 장치' + (lv ? ' Lv.' + lv : '')));
+    tx.appendChild(mk('div', 'ds', cur ? '지금: 금고 옆 ' + cur.r + '칸 좀비에게 ' + cur.dmg + ' 피해 · ' + cur.every + '초마다' + (cur.stun ? ' · ' + cur.stun + '초 정지' : '') : '3층 금고에 붙은 좀비를 감전시켜요'));
+    var a = mk('div', 'act'), night = State.phase === 'night';
+    if (nx) {
+      var unl = vd.unlockDay || 1, can = unl <= State.day && State.coins >= nx.price && !night;
+      tx.appendChild(mk('div', 'pr', 'Lv.' + (lv + 1) + ': ' + nx.dmg + ' 피해 · ' + nx.every + '초 · 🪙 ' + fmt(nx.price)));
+      if (unl > State.day) tx.appendChild(mk('div', 'why', '🔒 ' + unl + '일차에 열려요'));
+      a.appendChild(actBtn(lv ? '업그레이드' : '설치', can ? 'yellow' : 'ghost', 'indoorBuy', 'in_vault', null, !can));
+    } else a.appendChild(actBtn('최대 단계', 'ghost', 'none', 'in_vault', null, true));
+    card.appendChild(tx); card.appendChild(a);
+    return card;
   }
   function unlockDayOf(id) {
     var U = D().unlocks || {};
@@ -1213,6 +1309,7 @@
     return wrap;
   }
   function mountCard(mount, compact, num) {
+    if (DD.Indoor && DD.Indoor.isInnerMount(mount) && !DD.Indoor.isUnlocked(mount.id)) return lockedInnerCard(mount);
     var md = (D().mounts || {})[mount.type] || {};
     var card = mk('div', 'card'); card.setAttribute('data-card', mount.id);
     var here = null, ts = State.turrets || [];
@@ -1222,7 +1319,9 @@
     var tx = mk('div', 'tx');
     var mdir = '';
     try { mdir = DD.Economy && DD.Economy.mountDir ? DD.Economy.mountDir(mount) : ''; } catch (e) { mdir = ''; }
-    tx.appendChild(mk('div', 'nm', (num ? num + '. ' : '') + mdir + (md.name || '설치대') + (here ? ' — ' + (td.name || here.tid) + ' Lv.' + here.level : ' — 비어 있음')));
+    var mname = md.name || '설치대';
+    try { if (DD.Economy && DD.Economy.mountName) mname = DD.Economy.mountName(mount) || mname; } catch (e) { }
+    tx.appendChild(mk('div', 'nm', (num ? num + '. ' : '') + mdir + mname + (here ? ' — ' + (td.name || here.tid) + ' Lv.' + here.level : ' — 비어 있음')));
     var b = md.bonus || {}, bs = [];
     if (b.range) bs.push('사거리 +' + b.range);
     if (b.dmgMul) bs.push('피해 +' + Math.round(b.dmgMul * 100) + '%');
@@ -1303,6 +1402,14 @@
         ok = rr.ok; msg = rr.ok ? '✅ ' + rr.msg : '⚠ ' + rr.reason;
         invVer++;
         if (ok) id = arg;
+      } else if (act === 'indoorBuy') {
+        var ri = E.buy ? E.buy(id) : { ok: false };
+        ok = !!(ri && ri.ok); msg = ok ? '✅ ' + ri.msg : '⚠ ' + ((ri && ri.reason) || '할 수 없어요');
+        invVer++;
+      } else if (act === 'gateRepair') {
+        var rg = DD.Indoor ? DD.Indoor.repairGate(parseInt(id, 10) || 0) : { ok: false };
+        ok = !!(rg && rg.ok); msg = ok ? '🔧 ' + rg.msg : '⚠ ' + ((rg && rg.reason) || '할 수 없어요');
+        id = 'in_gate' + id;
       } else if (act === 'buyHouse') {
         var r2 = E.buy ? E.buy(id) : { ok: false };
         ok = r2 && r2.ok;
@@ -1329,7 +1436,7 @@
     syncOverlayClass();
     // 부서진 곳이 있으면 수리 탭부터
     markTabs('house-tabs', houseTab, null);
-    setFoot('벽 수리 · 터렛 배치 · 강화 · 증축을 할 수 있어요', '');
+    setFoot('벽 수리 · 터렛 배치 · 강화 · 증축 · 실내 방어를 할 수 있어요', '');
     houseKey = '';
     showOverlay('house-overlay', true);
     pointerLock(false);
