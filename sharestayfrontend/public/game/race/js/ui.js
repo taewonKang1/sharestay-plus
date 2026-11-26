@@ -18,9 +18,11 @@
   var settings = { volume: 0.7, sfx: true, control: 'auto', graphics: 'mid', powerSave: false };
 
   var POPUP_SLOTS = [
-    { top: '26%', used: false },
-    { top: '33%', used: false },
-    { top: '40%', used: false }
+    { top: '30%', used: false },
+    { top: '36%', used: false },
+    { top: '42%', used: false },
+    { top: '48%', used: false },
+    { top: '54%', used: false }
   ];
 
   function clamp(v, a, b) {
@@ -838,12 +840,14 @@
     var node = document.createElement('div');
     node.className = 'popup' + (level === 'super' ? ' super' : '');
     node.style.position = 'absolute';
-    // 지나간 차가 있던 쪽으로 조금 치우쳐 띄운다
-    node.style.left = side ? (50 + side * 14) + '%' : '50%';
+    // 도로(가운데)를 가리지 않게 화면 가장자리에 띄운다. 지나간 차가 있던 쪽, 없으면 왼쪽.
+    var onRight = side > 0;
+    if (onRight) { node.style.right = '3%'; node.style.textAlign = 'right'; }
+    else { node.style.left = '3%'; }
+    node.style.transformOrigin = onRight ? 'right center' : 'left center';
     node.style.top = POPUP_SLOTS[slotIndex].top;
-    node.style.transform = 'translateX(-50%)';
-    node.style.font = '900 28px sans-serif';
-    if (window.innerHeight < 450) { node.style.fontSize = '20px'; }
+    node.style.font = '900 22px sans-serif';
+    if (window.innerHeight < 450 || window.innerWidth < 500) { node.style.fontSize = '16px'; }
     node.style.color = level === 'super' ? '#ffd84d' : '#fff';
     node.style.textShadow = '0 0 4px #000, 0 0 8px #000, 2px 2px 0 #000, -2px -2px 0 #000';
     node.style.pointerEvents = 'none';
@@ -866,10 +870,10 @@
         removePopup(p);
       } else {
         var t = elapsed / 900;
-        var scale = 1 + t * 0.25;
+        var scale = 1 + t * 0.12;
         var opacity = 1 - t;
         var y = -30 * t;
-        p.node.style.transform = 'translateX(-50%) translateY(' + y + 'px) scale(' + scale.toFixed(3) + ')';
+        p.node.style.transform = 'translateY(' + y + 'px) scale(' + scale.toFixed(3) + ')';
         p.node.style.opacity = opacity.toFixed(3);
       }
     }
