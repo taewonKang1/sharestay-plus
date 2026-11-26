@@ -117,11 +117,13 @@
     return null;
   }
 
-  function turretAt(x, y) {
+  // fl 층 (x,y) 칸에 놓인 터렛(1층 마당·실내, 2층 발코니, 2·3층 실내). 벽에 붙은 지붕형 설치대(1.3층 높이)는 바닥을 막지 않음.
+  function turretAt(x, y, fl) {
     var arr = DD.State.turrets || [];
+    fl = fl | 0;
     for (var i = 0; i < arr.length; i++) {
       var t = arr[i];
-      if (t.fl) continue;
+      if ((t.fl | 0) !== fl) continue;
       if (Math.floor(t.x) === x && Math.floor(t.y) === y) return t;
     }
     return null;
@@ -137,7 +139,8 @@
     // 위층의 계단 구멍(V)은 난간: 사람·좀비는 막히고 총알·시야는 통과. 계단 꼭대기(L)는 플레이어만.
     if (stairRect[fl] && stairRect[fl][idx(cx, cy)]) return who === 'zombie';
     if (fl > 0) {
-      if (c === 'i' || c === 'B' || c === 'G') return false;
+      // 위층 바닥·발코니: 터렛이 놓인 칸은 사람·좀비가 못 지나감(3D 에서 터렛 속을 걸어 들어가 화면이 터렛으로 가득 찼다)
+      if (c === 'i' || c === 'B' || c === 'G') return (who === 'player' || who === 'zombie') && !!turretAt(cx, cy, fl);
       if (c === ' ' || c === 'O' || c === 'V') return who === 'player' || who === 'zombie';
       if (c === 'U') return who === 'zombie';
       if (c === 'L') return who !== 'player' && who !== 'ray' && who !== 'projectile';
@@ -251,7 +254,7 @@
     if (!inBounds(x, y)) return -1;
     if (stairRect[fl] && stairRect[fl][idx(x, y)]) return -1;
     var c = cell(x, y, fl);
-    if (fl > 0) return (c === 'i' || c === 'U' || c === 'G' || c === 'B') ? 1 : -1;
+    if (fl > 0) return (c === 'i' || c === 'U' || c === 'G' || c === 'B') && !turretAt(x, y, fl) ? 1 : -1;
     if (c === 'U') return 1;
     if (isFloorChar(c)) {
       if (turretAt(x, y)) return -1;
@@ -876,10 +879,12 @@
     }
     DD.Bus.on('segment:broken', groundChanged);
     DD.Bus.on('segment:repaired', groundChanged);   // 금고 수리·아침 보수도 이 이벤트
-    DD.Bus.on('turret:placed', groundChanged);
-    DD.Bus.on('turret:removed', groundChanged);
-    // 밤 시작: 1~2일차 앞벽 가중치(segCost)·낮 동안의 바리케이드·보강이 반영되게
-    DD.Bus.on('night:start', function () { groundDirty = true; groundUrgent = true; });
+    // 터렛: 위층(실내 설치대) 칸도 막으므로 위층 흐름장도 다시
+    function turretsChanged() { if (loaded) refreshUpper(); groundChanged(); }
+    DD.Bus.on('turret:placed', turretsChanged);
+    DD.Bus.on('turret:removed', turretsChanged);
+    // 밤 시작: 1~2일차 앞벽 가중치(segCost)·낮 동안의 바리케이드·보강이 반영되게(위층은 불러온 터렛 자리 반영)
+    DD.Bus.on('night:start', function () { if (loaded) refreshUpper(); groundDirty = true; groundUrgent = true; });
     DD.Bus.on('expansion:done', function (payload) {
       var stage = payload ? payload.stage : DD.State.expansion;
       load(stage);

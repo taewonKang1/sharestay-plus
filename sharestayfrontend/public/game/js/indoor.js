@@ -35,6 +35,13 @@
     for (i = 0; i < st.length; i++) {
       if (st[i].fl === fl) avoid.push([st[i].x, st[i].y]);
       if (st[i].to === fl) avoid.push(st[i].land);
+      // 경사로(3D 계단, map.js buildStairGeo): 계단 칸에서 도착 방향과 직각으로 앞 칸(E)·발치(F) 두 칸을 쓴다.
+      // 그 칸들과 위층의 계단 구멍(E 자리)을 피함 — 예전엔 2·3단계 2층 설치대가 경사로 발치에 놓여 계단을 막았다.
+      if (st[i].to > st[i].fl && (st[i].fl === fl || st[i].to === fl)) {
+        var lx = st[i].land[0] - st[i].x, ly = st[i].land[1] - st[i].y;
+        var cand = lx ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
+        for (var c = 0; c < 2; c++) for (var k = 1; k <= 3; k++) avoid.push([st[i].x + cand[c][0] * k, st[i].y + cand[c][1] * k]);
+      }
     }
     var up = null, land = null;
     for (i = 0; i < st.length; i++) { if (st[i].fl === fl && st[i].to > fl) up = st[i]; if (st[i].to === fl && st[i].fl < fl) land = st[i].land; }
@@ -119,16 +126,38 @@
     var o = gate(stair.fl);
     return !!(o && o.hp > 0);
   }
+  // 철문이 서는 자리: 경사로 발치 가장자리(경사로 없는 옛 계단은 계단 칸 입구 면)
+  function gatePos(stair) {
+    var g = DD.Map && DD.Map.stairGeomOf ? DD.Map.stairGeomOf(stair) : null;
+    if (g) return { x: g.bx + g.dx * 0.05, y: g.by + g.dy * 0.05, nx: g.dx, ny: g.dy, g: g };
+    var ex = stair.land ? stair.land[0] - stair.x : 0, ey = stair.land ? stair.land[1] - stair.y : 0;
+    return { x: stair.x + 0.5 + ex * 0.56, y: stair.y + 0.5 + ey * 0.56, nx: ex, ny: ey, g: null };
+  }
   function hitGate(stair, dmg) {
     var o = gate(stair.fl);
     if (!o || o.hp <= 0) return;
     o.hp = Math.max(0, o.hp - dmg);
-    emit('gate:hit', { gate: stair.fl, hp: o.hp, x: stair.x + 0.5, y: stair.y + 0.5, fl: stair.fl });
+    var gp = gatePos(stair);
+    emit('gate:hit', { gate: stair.fl, hp: o.hp, x: gp.x, y: gp.y, fl: stair.fl });
     if (o.hp <= 0) {
-      emit('gate:broken', { gate: stair.fl, x: stair.x + 0.5, y: stair.y + 0.5, fl: stair.fl });
+      emit('gate:broken', { gate: stair.fl, x: gp.x, y: gp.y, fl: stair.fl });
       if (DD.UI && DD.UI.showBanner) DD.UI.showBanner('⚠️ ' + (stair.fl + 1) + '층 계단 철문이 부서졌어요!', 'danger', 2500);
-      if (DD.FX) for (var i = 0; i < 6; i++) DD.FX.effect('spark', stair.x + 0.5 + (i - 3) * 0.08, stair.y + 0.5, { fl: stair.fl, z: 0.2 + i * 0.08, life: 0.4, color: '#c8c8c8' });
+      if (DD.FX) for (var i = 0; i < 6; i++) DD.FX.effect('spark', gp.x + (i - 3) * 0.08, gp.y, { fl: stair.fl, z: 0.2 + i * 0.08, life: 0.4, color: '#c8c8c8' });
     }
+  }
+  // 좀비가 서 있는 철문(fl 층, 문 바깥쪽 r 안): 그 계단. 발치 칸에 못 들어간 뒤쪽 좀비도 문을 친다.
+  function gateNear(x, y, fl, r) {
+    var sts = DD.Map && DD.Map.getStairs ? DD.Map.getStairs() : [];
+    for (var i = 0; i < sts.length; i++) {
+      var sr = sts[i];
+      if (sr.fl !== fl || !(sr.to > sr.fl) || !gateBlocks(sr)) continue;
+      var gp = gatePos(sr);
+      var dx = x - gp.x, dy = y - gp.y;
+      if (dx * dx + dy * dy > r * r) continue;
+      if (gp.g && dx * gp.nx + dy * gp.ny < 0) continue;
+      return sr;
+    }
+    return null;
   }
   function gateRepairCost(g) {
     var o = gate(g);
@@ -283,9 +312,9 @@
     for (var g = 0; g < 2; g++) {
       var o = gs[g], sr = gateStair(g);
       if (!o || !sr) continue;
-      // 계단 입구 면(올라가는 쪽, land 방향) 바로 앞에 세운다 — 계단 칸 한가운데면 계단 상자에 가려진다
-      var ex = sr.land ? sr.land[0] - sr.x : 0, ey = sr.land ? sr.land[1] - sr.y : 0;
-      out.push({ kind: 'gate', gate: g, fl: g, x: sr.x + 0.5 + ex * 0.56, y: sr.y + 0.5 + ey * 0.56, stairX: sr.x, stairY: sr.y, hp: o.hp, maxHp: gateMax(), broken: o.hp <= 0 });
+      // 경사로 발치 가장자리(좀비가 오르기 시작하는 곳)를 가로질러 선다
+      var gp = gatePos(sr);
+      out.push({ kind: 'gate', gate: g, fl: g, x: gp.x, y: gp.y, nx: gp.nx, ny: gp.ny, stairX: sr.x, stairY: sr.y, hp: o.hp, maxHp: gateMax(), broken: o.hp <= 0 });
     }
     if (st().vault > 0) { var h = heart(); out.push({ kind: 'vault', fl: h.fl, x: h.x, y: h.y, level: st().vault, zapT: zapT }); }
     return out;
@@ -318,6 +347,8 @@
     gateName: gateName,
     gateStair: gateStair,
     gateBlocks: gateBlocks,
+    gateNear: gateNear,
+    gatePos: gatePos,
     hitGate: hitGate,
     gateRepairCost: gateRepairCost,
     repairGate: repairGate,

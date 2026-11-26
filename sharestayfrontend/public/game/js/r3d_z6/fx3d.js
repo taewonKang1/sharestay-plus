@@ -158,7 +158,20 @@ export class Effects {
             if (p.head) this.burst(p.x, p.y, (z ? zH(z) * 0.9 : 0.55) + base, 9, [150, 16, 12], 1.6, 0.05, false, fl);
             else this.burst(p.x, p.y, 0.4 + base, 4, [130, 16, 12], 1.2, 0.05, false, fl);
         });
-        B.on('segment:hit', (p) => { const c = this.segCell(p); if (c) this.burst(c[0], c[1], 0.4, 5, [150, 105, 60], 1.6, 0.05, false, 0); });
+        // 좀비가 벽·문·창을 칠 때: 친 좀비 쪽 벽 면에 파편 + 먼지(예전: 구간 칸 중 '플레이어에게 가장 가까운' 칸 가운데, 판 속에 묻혀 안 보임)
+        B.on('house:hit', (p) => {
+            if (!p || p.segId === 'heart' || p.x == null) return;
+            const zx = p.zx != null ? p.zx : p.x, zy = p.zy != null ? p.zy : p.y;
+            let nx = zx - p.x, ny = zy - p.y;
+            if (Math.abs(nx) >= Math.abs(ny)) { nx = Math.sign(nx) || 1; ny = 0; } else { ny = Math.sign(ny) || 1; nx = 0; }
+            const k = 0.1 + 0.04, along = clamp((nx ? zy - p.y : zx - p.x), -0.4, 0.4);
+            const hx = p.x + nx * k + (nx ? 0 : along), hy = p.y + ny * k + (ny ? 0 : along);
+            const rf = S.reinforce || 'r_wood';
+            const col = rf === 'r_steel' || rf === 'r_titanium' ? [150, 155, 165] : rf === 'r_brick' ? [150, 120, 100] : [150, 105, 60];
+            const big = p.damage >= 20 ? 1.5 : 1;
+            this.burst(hx, hy, 0.42, Math.round(8 * big), col, 1.8 * big, 0.05, false, 0, nx, ny);
+            this.burst(hx, hy, 0.3, 2, [150, 140, 125], 0.6, 0.35, true, 0, nx, ny);
+        });
         B.on('segment:broken', (p) => {
             const seg = this.seg(p); if (!seg) return;
             for (const c of seg.cells) { this.burst(c[0] + 0.5, c[1] + 0.5, 0.4, 14, [140, 100, 60], 2.6, 0.07, false, 0); this.burst(c[0] + 0.5, c[1] + 0.5, 0.3, 6, [170, 165, 155], 1.2, 0.5, true, 0); }
@@ -213,14 +226,17 @@ export class Effects {
 
     // ---------------------------------------------------------------- 공개
     // (x, y) 칸 좌표, z 는 그 층 바닥 위 높이(층 단위), fl 은 층
-    burst(x, y, z, n, col, spd, size, puff, fl) {
+    // bx·by: 있으면 그쪽 반평면으로만 튐(벽에서 튀어나오는 파편)
+    burst(x, y, z, n, col, spd, size, puff, fl, bx, by) {
         if (this.parts.length > 700) return;
         n = Math.max(1, Math.round(n * (this.C.Q.parts || 1)));
         for (let i = 0; i < n; i++) {
             const a = rr() * TAU, s = spd * (0.3 + rr() * 0.7);
+            let vx = Math.cos(a), vy = Math.sin(a);
+            if (bx || by) { const dp = vx * bx + vy * by; if (dp < 0.2) { vx -= bx * (dp - 0.6); vy -= by * (dp - 0.6); } }
             this.parts.push({
                 x, y, z: ((fl | 0) + z) * FH,
-                vx: Math.cos(a) * s * (puff ? 0.25 : 0.5), vy: Math.sin(a) * s * (puff ? 0.25 : 0.5),
+                vx: vx * s * (puff ? 0.25 : 0.5), vy: vy * s * (puff ? 0.25 : 0.5),
                 vz: (puff ? 0.3 + rr() * 0.3 : 0.6 + rr() * s * 0.8) * FH * 0.8,
                 floor: (fl | 0) * FH,
                 life: puff ? 0.9 + rr() * 0.5 : 0.45 + rr() * 0.4, t: 0,
@@ -288,6 +304,7 @@ export class Effects {
         // 투사체 꼬리 연기(스텝마다: 배속과 무관하게 같은 밀도)
         for (const p of (S.projectiles || [])) {
             if (p.kind === 'slime') continue;
+            if (p.owner === 'player' && p.homing && (p.age || 0) < 0.2) continue;   // 화면 속 발사관에서 나오는 동안(그림 보정 중)은 연기 없음
             if (rr() < 0.6) {
                 const pz = p.homing ? p.z : (p.fl | 0) + 0.32;
                 this.parts.push({ x: p.x - p.vx * 0.02, y: p.y - p.vy * 0.02, z: pz * FH, vx: 0, vy: 0, vz: 0.15, floor: -99, life: 0.55, t: 0,
@@ -405,6 +422,19 @@ export class Effects {
         } else L0.intensity = 0;
     }
 
+    // 1인칭 총 끝(뷰 모델)이 화면에 보이는 자리 → 큰 장면에서 그 화면 점을 지나 (x,y,z) 보다 0.6칸 먼 점까지의 차이
+    muzzleOffset(x, y, z) {
+        const C = this.C, V = C.view;
+        const g = V && V.guns && V.guns[V.curGid];
+        if (!g || !g.tip || !g.root.visible) return null;
+        g.root.updateMatrixWorld(true);
+        const tip = g.tip.clone().applyMatrix4(g.root.matrixWorld).project(V.camera);
+        if (!(Math.abs(tip.x) < 1.2 && Math.abs(tip.y) < 1.2)) return null;
+        const cam = C.camera, dir = new THREE.Vector3(tip.x, tip.y, 0.5).unproject(cam).sub(cam.position).normalize();
+        const d = Math.hypot(x - cam.position.x, y - cam.position.y, z - cam.position.z) + 0.6;
+        const tx = cam.position.x + dir.x * d, ty = cam.position.y + dir.y * d, tz = cam.position.z + dir.z * d;
+        return { x: tx - x, y: ty - y, z: tz - z };
+    }
     drawProjectiles(glow) {
         const seen = new Set();
         const scene = this.C.scene;
@@ -421,14 +451,19 @@ export class Effects {
                 this.projMeshes.set(p.id, m);
             }
             const pz = p.homing ? p.z : (p.fl | 0) + (kind === 'slime' ? 0.3 : 0.32);
-            m.position.set(p.x, pz * FH, p.y);
+            // 플레이어 RPG 탄: 판정은 눈높이에서 나가지만, 그림은 화면 속 발사관 끝에서 나와 0.2초 동안 실제 길로 합류
+            // (예전: 눈앞 0.3칸에서 커다랗게 생겨 화면 가운데 아래를 가림)
+            if (p.owner === 'player' && p.homing && m.userData.off === undefined) m.userData.off = this.muzzleOffset(p.x, pz * FH, p.y);
+            const off = m.userData.off, k = off ? Math.max(0, 1 - (p.age || 0) / 0.2) : 0;
+            const ox = off ? off.x * k : 0, oy = off ? off.y * k : 0, oz = off ? off.z * k : 0;
+            m.position.set(p.x + ox, pz * FH + oy, p.y + oz);
             const vx = p.vx || 0, vy = p.vy || 0, vz = (p.vz || 0) * FH;
             if (vx * vx + vy * vy + vz * vz > 1e-6) {
-                m.lookAt(p.x + vx, pz * FH + vz, p.y + vy);
+                m.lookAt(m.position.x + vx, m.position.y + vz, m.position.z + vy);
             }
             if (kind === 'banana') m.rotateZ(this.C.time * 9);   // PG-7 은 날개로 돌며 날아감
             if (kind === 'slime') glow.push(p.x, pz * FH, p.y, 0.35, 0.4, 0.9, 0.2, 0.7);
-            else glow.push(p.x - vx * 0.02, pz * FH - vz * 0.02, p.y - vy * 0.02, 0.32, 1, 0.65, 0.25, 0.9);
+            else glow.push(p.x + ox - vx * 0.02, pz * FH + oy - vz * 0.02, p.y + oz - vy * 0.02, 0.32, 1, 0.65, 0.25, 0.9);
         }
         // 적 침(점액)
         let i = 0;

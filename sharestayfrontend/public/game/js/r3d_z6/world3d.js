@@ -49,7 +49,8 @@ export class World {
         M.floor1 = T.photo('laminate', { color: 0xf4e4c8, rough: 0.6 });
         M.floor2 = T.photo('parquet', { color: 0xa87a58, rough: 0.5 });
         M.tread = T.photo('planks', { color: 0xc89870, rough: 0.6 });
-        M.door = T.photo('darkwood', { color: 0x8a5a3a, rough: 0.55 });
+        // 문짝: 어두운 판재 사진에 진한 갈색까지 곱해 낮엔 거의 새까맸다 → 밝은 따뜻한 색만 살짝
+        M.door = T.photo('darkwood', { color: 0xffe6cc, rough: 0.55 });
         M.barricade = T.photo('planks', { color: 0xc9a27a, rough: 0.9 });
         M.vcol = T.vcol(0.75, 0);
         M.metalV = T.vcol(0.45, 0.6);
@@ -761,7 +762,7 @@ export class World {
     // ---------------------------------------------------------------- 1층 벽(구간별, 상태가 바뀌면 다시)
     segKey(seg) {
         const f = seg.maxHp > 0 ? seg.hp / seg.maxHp : 1;
-        const lvl = seg.broken ? 0 : f < 0.33 ? 2 : f < 0.66 ? 1 : 0;
+        const lvl = seg.broken ? 0 : f < 0.45 ? 2 : f < 0.85 ? 1 : 0;
         return (seg.broken ? 'B' : 'o') + (seg.barricade > 0 ? 'b' : '') + lvl + (S.reinforce || 'r_wood');
     }
     // 1층 벽 전체를 한 묶음으로(재료별 메시 몇 개 = 그리기 호출 적음). 어느 구간 상태가 바뀌면 묶음 전체를 다시 만든다(드묾: 금 단계·부서짐·바리케이드)
@@ -790,7 +791,7 @@ export class World {
         const M = DD.Map, set = ctx.set, group = ctx.group;
         const broken = !!seg.broken;
         const f = seg.maxHp > 0 ? seg.hp / seg.maxHp : 1;
-        const lvl = broken ? 0 : f < 0.33 ? 2 : f < 0.66 ? 1 : 0;
+        const lvl = broken ? 0 : f < 0.45 ? 2 : f < 0.85 ? 1 : 0;
         const crackSet = lvl > 0 ? ctx.crack[lvl] : new GB();
         const barricade = !broken && seg.barricade > 0;
         const boards = ctx.boards;

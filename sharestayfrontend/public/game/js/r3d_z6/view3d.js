@@ -87,17 +87,23 @@ export class ViewModel {
         const box = new THREE.Box3().setFromObject(model, true);
         const sz = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
         const axis = sz.x >= sz.z ? (sz.x >= sz.y ? 'x' : 'y') : (sz.z >= sz.y ? 'z' : 'y');
-        const sign = muzzleSign(model, axis, ctr);
         const holder = new THREE.Group();
         holder.add(model);
         model.position.sub(ctr);
-        if (axis === 'x') holder.rotation.y = sign > 0 ? Math.PI / 2 : -Math.PI / 2;
-        else if (axis === 'y') holder.rotation.x = sign > 0 ? -Math.PI / 2 : Math.PI / 2;
-        else holder.rotation.y = sign > 0 ? Math.PI : 0;
+        // 직접 만든 총(MP5·RPG-7)은 이미 총구가 -Z — 단면 추정(muzzleSign)은 개머리판 끝판·탄두를 총구로 착각해 거꾸로 돌렸다
+        if (!def.proc) {
+            const sign = muzzleSign(model, axis, ctr);
+            if (axis === 'x') holder.rotation.y = sign > 0 ? Math.PI / 2 : -Math.PI / 2;
+            else if (axis === 'y') holder.rotation.x = sign > 0 ? -Math.PI / 2 : Math.PI / 2;
+            else holder.rotation.y = sign > 0 ? Math.PI : 0;
+        }
         const L = Math.max(sz.x, sz.y, sz.z);
         const k = def.len / L;
         holder.scale.setScalar(k);
         root.add(holder);
+        // 총구 자리(root 공간): 가장 앞(-Z) 3% 안 정점들의 가운데 — 총마다 총열 높이가 달라 불꽃을 거기에
+        holder.updateMatrixWorld(true);
+        const tip = muzzlePoint(holder);
         // 손·소매(오른손이 손잡이, 왼손은 앞쪽)
         const skin = 0xd6a47c, sleeve = 0x3a4a5a;
         const arm = [cylGeo(0.026, 0.032, 0.3, 10, 0, 0, 0, sleeve, Math.PI / 2), boxGeo(0.04, 0.03, 0.06, 0, 0, -0.17, skin), sphGeo(0.024, 0, 0, -0.15, skin)];
@@ -123,7 +129,8 @@ export class ViewModel {
         root.visible = false;
         root.position.set(def.pos[0], def.pos[1], def.pos[2]);
         this.rig.add(root);
-        return { root, holder, mixer, fire, reload, def, len: def.len };
+        let warhead = null; model.traverse(o => { if (o.name === 'warhead') warhead = o; });
+        return { root, holder, mixer, fire, reload, def, len: def.len, tip, warhead };
     }
     playFire(gid) {
         const g = this.guns[gid || this.curGid];
@@ -147,10 +154,12 @@ export class ViewModel {
         const d = g.def;
         g.root.position.set(d.pos[0] + ox * PX / sc, d.pos[1] - oy * PX / sc, d.pos[2] + this.kick * 0.035);
         g.root.rotation.set(this.kick * 0.12 + (vm && vm.reload >= 0 ? 0.35 : 0), (vm ? vm.ox : 0) * 0.0015, (vm && vm.reload >= 0 ? -0.25 : 0));
+        // RPG: 탄두는 장전돼 있을 때만(쏜 뒤 빈 발사관, 장전 절반쯤 다시 끼움)
+        if (g.warhead) g.warhead.visible = (S.ammo | 0) > 0 || (vm && vm.reload >= 0.5);
         // 총구 불꽃
         this.muzzleT = Math.max(0, this.muzzleT - dt);
         if (this.muzzle.parent !== g.root) g.root.add(this.muzzle);
-        this.muzzle.position.set(0, 0.015, -g.len * 0.55);
+        if (g.tip) this.muzzle.position.set(g.tip.x, g.tip.y, g.tip.z - 0.02); else this.muzzle.position.set(0, 0.015, -g.len * 0.55);
         this.muzzle.visible = this.muzzleT > 0 && !d.banana;
         if (this.muzzle.visible) { this.muzzle.rotation.z = Math.random() * 6.28; this.muzzle.scale.setScalar(0.8 + Math.random() * 0.6); }
         this.flashL.intensity = this.muzzleT > 0 ? 3 : 0;
@@ -167,6 +176,7 @@ export class ViewModel {
 // 직접 만든 총(정점 색): MP5, RPG-7(PG-7 탄두 장전 상태). 총구는 -Z
 export function procGun(kind) {
     const parts = [];
+    let warhead = null;
     const blk = 0x1c1d1f, dk = 0x2c2e31;
     if (kind === 'mp5') {
         parts.push(boxGeo(0.05, 0.07, 0.32, 0, 0, 0, blk));                                  // 몸통
@@ -185,22 +195,47 @@ export function procGun(kind) {
         const g1 = boxGeo(0.026, 0.1, 0.04, 0, -0.07, -0.08, 0x4a3018); g1.rotateX(0.15); parts.push(g1);
         const g2 = boxGeo(0.026, 0.1, 0.04, 0, -0.07, 0.1, 0x4a3018); g2.rotateX(0.15); parts.push(g2);
         parts.push(boxGeo(0.022, 0.05, 0.12, 0.045, 0.045, 0.02, 0x22251f), cylGeo(0.016, 0.016, 0.03, 8, 0.045, 0.045, 0.09, 0x111111, Math.PI / 2));
-        // PG-7 탄두
-        parts.push(cylGeo(0.022, 0.022, 0.1, 10, 0, 0, -0.52, 0x4a5a32, Math.PI / 2));
-        parts.push(cylGeo(0.055, 0.03, 0.09, 14, 0, 0, -0.615, 0x55663a, Math.PI / 2));
-        parts.push(cylGeo(0.035, 0.055, 0.12, 14, 0, 0, -0.72, 0x55663a, Math.PI / 2));
-        parts.push(cylGeo(0.006, 0.035, 0.09, 10, 0, 0, -0.825, 0x4a5a32, Math.PI / 2));
+        // PG-7 탄두(따로: 쏘면 사라지고 장전 끝 무렵 다시 보임)
+        const wh = [];
+        wh.push(cylGeo(0.022, 0.022, 0.1, 10, 0, 0, -0.52, 0x4a5a32, Math.PI / 2));
+        wh.push(cylGeo(0.055, 0.03, 0.09, 14, 0, 0, -0.615, 0x55663a, Math.PI / 2));
+        wh.push(cylGeo(0.035, 0.055, 0.12, 14, 0, 0, -0.72, 0x55663a, Math.PI / 2));
+        wh.push(cylGeo(0.006, 0.035, 0.09, 10, 0, 0, -0.825, 0x4a5a32, Math.PI / 2));
+        warhead = mergeGeometries(wh);
     }
-    const g = mergeGeometries(parts);
     // 역할(알파) 0 = 그대로 쓰도록 RGBA 로
-    const c = g.getAttribute('color'), out = new Float32Array(c.count * 4);
-    for (let i = 0; i < c.count; i++) { out[i * 4] = c.getX(i); out[i * 4 + 1] = c.getY(i); out[i * 4 + 2] = c.getZ(i); out[i * 4 + 3] = 0.9; }
-    g.setAttribute('color', new THREE.BufferAttribute(out, 4));
+    const rgba = (g) => {
+        const c = g.getAttribute('color'), out = new Float32Array(c.count * 4);
+        for (let i = 0; i < c.count; i++) { out[i * 4] = c.getX(i); out[i * 4 + 1] = c.getY(i); out[i * 4 + 2] = c.getZ(i); out[i * 4 + 3] = 0.9; }
+        g.setAttribute('color', new THREE.BufferAttribute(out, 4));
+        return g;
+    };
     const root = new THREE.Group();
-    root.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true })));
+    root.add(new THREE.Mesh(rgba(mergeGeometries(parts)), new THREE.MeshStandardMaterial({ vertexColors: true })));
+    if (warhead) { const w = new THREE.Mesh(rgba(warhead), new THREE.MeshStandardMaterial({ vertexColors: true })); w.name = 'warhead'; root.add(w); }
     return root;
 }
 
+// holder(정렬·축척 끝난 총) 안에서 총구 점: 가장 앞(-Z) 끝 3% 안 정점의 x·y 가운데, z 는 맨 앞
+function muzzlePoint(holder) {
+    const v = new THREE.Vector3(), pts = [];
+    let minZ = Infinity, maxZ = -Infinity;
+    const inv = new THREE.Matrix4().copy(holder.matrixWorld).invert();
+    holder.traverse(o => {
+        if (!o.isMesh) return;
+        const p = o.geometry.getAttribute('position');
+        for (let i = 0; i < p.count; i++) {
+            o.getVertexPosition(i, v); v.applyMatrix4(o.matrixWorld).applyMatrix4(inv).applyMatrix4(holder.matrix);
+            pts.push(v.x, v.y, v.z);
+            if (v.z < minZ) minZ = v.z; if (v.z > maxZ) maxZ = v.z;
+        }
+    });
+    if (!pts.length) return null;
+    const cut = minZ + (maxZ - minZ) * 0.03;
+    let sx = 0, sy = 0, n = 0;
+    for (let i = 0; i < pts.length; i += 3) if (pts[i + 2] <= cut) { sx += pts[i]; sy += pts[i + 1]; n++; }
+    return new THREE.Vector3(sx / n, sy / n, minZ);
+}
 // 총구 쪽 부호: 축 끝 10% 안 정점 단면이 작은 쪽
 function muzzleSign(model, axis, ctr) {
     const ai = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;

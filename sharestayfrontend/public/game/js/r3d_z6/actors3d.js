@@ -52,6 +52,7 @@ export class Actors {
         this.load();
         DD.Bus.on('turret:fired', (p) => { if (p) this.flashT[p.tid + ':' + (p.mountId || '')] = 0.08; this.lastTurretFire = p; });
         DD.Bus.on('heart:hit', () => { this.heartFlash = 0.15; });
+        DD.Bus.on('gate:hit', (p) => { const gm = p && this.gateMeshes && this.gateMeshes[p.gate]; if (gm) gm.shake = 0.2; });
     }
 
     // ---------------------------------------------------------------- 불러오기
@@ -165,6 +166,7 @@ export class Actors {
         if (!t) {
             // 모델이 아직 없음: 자리표시 상자
             const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.5, 4, 8), new THREE.MeshStandardMaterial({ color: 0x6a8a50 }));
+            m.userData.ownGeo = true; m.userData.ownMat = true;
             m.position.y = 0.45;
             obj.add(m);
             this.root.add(obj);
@@ -188,6 +190,8 @@ export class Actors {
             const b = bones[boneName];
             if (!b) return null;
             const mm = new THREE.Mesh(geo, m || T.vcol(0.6, 0.1));
+            mm.userData.ownGeo = true;          // 좀비마다 새로 합친 소품 형상 → dispose 에서 해제
+            if (m) mm.userData.ownMat = true;
             // 뼈 크기 비율을 상쇄(모델 축척 k 가 뼈 공간에 이미 곱해져 있음)
             const ws = 1 / k;
             mm.scale.setScalar(ws * (scaleFix || 1));
@@ -233,10 +237,16 @@ export class Actors {
         it.cur = a;
         it.curName = name;
     }
+    // 좀비 하나를 치움: 장면에서 빼고 GPU 자원까지 해제(예전엔 뼈 텍스처·소품 형상이 남아 좀비 하나마다 텍스처 1개·형상 1개씩 쌓였다)
     dispose(it) {
         this.root.remove(it.obj);
         if (it.mat) it.mat.dispose();
-        if (it.mixer) it.mixer.stopAllAction();
+        if (it.mixer) { it.mixer.stopAllAction(); if (it.model) it.mixer.uncacheRoot(it.model); }
+        it.obj.traverse(o => {
+            if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose();
+            if (o.userData.ownGeo && o.geometry) o.geometry.dispose();
+            if (o.userData.ownMat && o.material) o.material.dispose();
+        });
     }
 
     // ---------------------------------------------------------------- 화면마다
@@ -269,7 +279,7 @@ export class Actors {
             if (it.deadT > 3.2) { this.dispose(it); this.corpses.splice(i, 1); }
         }
         if (!isMenu) { this.syncTurrets(dt); this.syncProps(dt); }
-        else { for (const [k, o] of this.turrets) { this.root.remove(o.obj); } this.turrets.clear(); this.static.visible = false; }
+        else { for (const [k, o] of this.turrets) { this.root.remove(o.obj); freeObj(o.obj); } this.turrets.clear(); this.static.visible = false; }
         for (const k in this.flashT) { this.flashT[k] -= dt; if (this.flashT[k] <= 0) delete this.flashT[k]; }
         this.heartFlash = Math.max(0, (this.heartFlash || 0) - dt);
     }
@@ -309,6 +319,10 @@ export class Actors {
         let want2 = 'walk', ts = 1;
         const def = it.t.def;
         if (st === 'dying') { want2 = it.acts.death ? 'death' : 'idle'; it.wasDying = true; }
+        // 벽·문·창·철문·금고를 칠 때(침 뱉는 리모컨 제외): 서서 두 팔을 들어 내리치는 동작(공격 간격에 맞춤 — pose)
+        const pound = st === 'attack' && (z.mode === 'house' || z.mode === 'heart') && !it.t.def.remote && z.type !== 'z_remote';
+        it.pound = pound;
+        if (pound) want2 = 'idle';
         else if (st === 'attack' || st === 'windup') want2 = 'attack';
         else if (st === 'queue' || (st !== 'climb' && st !== 'spawn' && it.spd < 0.05)) want2 = 'idle';
         else if (st === 'spawn') want2 = 'idle';
@@ -375,6 +389,16 @@ export class Actors {
             if (st === 'climb') worldRot(b.Spine, _ax, 0.2);
         }
         // 뼈대 없는 쓰러짐(좀비 GLB 에는 죽는 동작이 없음)
+        if (it.pound) {
+            // 내리치기: 맞히는 순간(attackCd 가 atkRate 로 돌아감) 팔이 앞 아래로, 그 사이 머리 위로 천천히 들어 올림
+            const T = Math.max(0.4, z.atkRate || 1), ts = clamp(T - Math.max(0, z.attackCd || 0), 0, T);
+            let a, lean;
+            if (ts < 0.15) { a = 1.0 + 0.2 * ts / 0.15; lean = 0.32; }
+            else if (ts < T - 0.14) { const u = (ts - 0.15) / Math.max(0.01, T - 0.29), e = u * u * (3 - 2 * u); a = 1.2 + 1.6 * e; lean = 0.32 - 0.45 * e; }
+            else { const u = (ts - (T - 0.14)) / 0.14; a = 2.8 - 1.8 * u; lean = -0.13 + 0.45 * u; }
+            if (it.t.def.anim === 'human') { worldRot(b.UpperArmL, _ax, -a); worldRot(b.UpperArmR, _ax, -a * 0.95); worldRot(b.Torso, _ax, lean * 0.7); }
+            else { worldRot(b.LeftArm, _ax, -a); worldRot(b.RightArm, _ax, -a * 0.95); worldRot(b.Spine2, _ax, lean * 0.7); }
+        }
         if (st === 'dying' && !it.acts.death) {
             const t = 1 - clamp((z.dyingT || 0) / 0.5, 0, 1);
             it.model.rotation.x = -t * t * 1.45;
@@ -470,7 +494,7 @@ export class Actors {
             o.gun.rotation.x = -o.pitch;
             if (t.tid === 't_minigun' && this.flashT[t.tid + ':' + (t.mountId || '')] > 0) o.spin += dt * 40;
             if (o.barrels) o.barrels.rotation.z = o.spin;
-            const fl = this.flashT[t.tid + ':' + (t.mountId || '')] || this.flashT[t.tid + ':'] || 0;
+            const fl = this.flashT[t.tid + ':' + (t.mountId || '')] || 0;   // 이 터렛이 쏠 때만(예전엔 같은 종류 아무 터렛이 쏴도 다 번쩍였다)
             o.flash.visible = fl > 0;
             if (fl > 0) { o.flash.rotation.z = Math.random() * TAU; o.flash.scale.setScalar(0.8 + Math.random() * 0.5); }
             // 레벨 표시
@@ -555,7 +579,7 @@ export class Actors {
         const defs = DD.Indoor && DD.Indoor.getDefenses ? DD.Indoor.getDefenses() : [];
         let vaultLv = 0, zap = 0;
         const gates = [];
-        for (const d of defs) { if (d.kind === 'vault') { vaultLv = d.level; zap = d.zapT || 0; } else if (d.kind === 'gate' && !d.broken) gates.push(d.gate); }
+        for (const d of defs) { if (d.kind === 'vault') { vaultLv = d.level; zap = d.zapT || 0; } else if (d.kind === 'gate') gates.push(d.gate + (d.broken ? 'x' : '')); }
         const tr = (S.traps || []).map(t => t.tid + '@' + t.x + ',' + t.y + ',' + (t.fl | 0)).join(';');
         const dc = (S.decor || []).map(d => d.did + '@' + d.x + ',' + d.y).join(';');
         const key = h.join(',') + ':' + hfl + ':' + vaultLv + ':' + gates.join(',') + ':' + tr + ':' + dc + ':' + (C.world ? C.world.key : '');
@@ -569,15 +593,20 @@ export class Actors {
             if (zap > 0 && C.fx && Math.random() < 0.5) C.fx.bolt(h[0] + 0.5, h[1] + 0.5, hfl + 0.75, h[0] + 0.5 + (Math.random() - 0.5) * 1.6, h[1] + 0.5 + (Math.random() - 0.5) * 1.6, hfl + 0.1);
             if (C.fx) C.fx.glow.push(h[0] + 0.5, (hfl + 0.55) * FH, h[1] + 0.5, 0.9, 1, 0.78, 0.3, 0.12 + 0.08 * pulse);
         }
-        // 철문 체력 → 붉게
+        // 철문: 체력 → 붉게·맞으면 흔들림, 플레이어가 다가가면 문짝이 바깥으로 열림(좀비는 못 지나감)
         for (const d of defs) {
             if (d.kind !== 'gate' || d.broken) continue;
             const gm = this.gateMeshes && this.gateMeshes[d.gate];
             if (!gm) continue;
             const f = d.maxHp > 0 ? clamp(d.hp / d.maxHp, 0, 1) : 1;
-            gm.material.color.setRGB(1, 0.6 + 0.4 * f, 0.6 + 0.4 * f);
+            gm.mat.color.setRGB(1, 0.55 + 0.45 * f, 0.55 + 0.45 * f);
+            const pz = typeof S.pz === 'number' ? S.pz : (S.floor | 0);
+            const near = pz > d.fl - 0.3 && pz < d.fl + 0.75 && Math.hypot(S.px - gm.obj.position.x, S.py - gm.obj.position.z) < 1.25;
+            gm.open += ((near ? 1.45 : 0) - gm.open) * Math.min(1, dt * 7);
+            gm.shake = Math.max(0, gm.shake - dt);
+            gm.leaf.rotation.y = gm.open + Math.sin(C.time * 70) * 0.05 * (gm.shake / 0.2);
             if (f < 1) {
-                const p = C.project(gm.position.x, gm.position.z, d.fl + 0.85);
+                const p = C.project(gm.obj.position.x, gm.obj.position.z, d.fl + 0.9);
                 if (p && p.depth < 12) C.hud.bars.push({ x: p.x, y: p.y, w: 36, f, boss: false });
             }
         }
@@ -590,7 +619,7 @@ export class Actors {
         const C = this.C;
         // 금고: 강철 상자 + 다이얼 + 손잡이 + 금빛 띠
         const hx = h[0] + 0.5, hy = h[1] + 0.5, hz = hfl * FH;
-        const vp = [boxGeo(0.62, 0.72, 0.56, 0, 0.36, 0, 0x4a5058), boxGeo(0.66, 0.06, 0.6, 0, 0.03, 0, 0x2a2e34), boxGeo(0.5, 0.56, 0.02, 0, 0.38, 0.285, 0x5a626c),
+        const vp = [boxGeo(0.62, 0.72, 0.56, 0, 0.36, 0, 0x76808c), boxGeo(0.66, 0.06, 0.6, 0, 0.03, 0, 0x3a3e44), boxGeo(0.5, 0.56, 0.02, 0, 0.38, 0.285, 0x8a94a0),
             cylGeo(0.08, 0.08, 0.03, 16, -0.1, 0.42, 0.3, 0xc0c4c8, Math.PI / 2), boxGeo(0.03, 0.16, 0.03, 0.15, 0.4, 0.31, 0xb0b4b8),
             boxGeo(0.04, 0.04, 0.04, 0.2, 0.08, 0.28, 0x22262a), boxGeo(0.04, 0.04, 0.04, -0.2, 0.08, 0.28, 0x22262a)];
         for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; vp.push(boxGeo(0.01, 0.025, 0.01, -0.1 + Math.cos(a) * 0.065, 0.42 + Math.sin(a) * 0.065, 0.317, 0x202020)); }
@@ -599,7 +628,8 @@ export class Actors {
             const a = i / 3 * TAU + 0.6;
             vp.push(cylGeo(0.03, 0.04, 0.7, 8, Math.cos(a) * 0.55, 0.35, Math.sin(a) * 0.55, 0xb87333), sphGeo(0.06, Math.cos(a) * 0.55, 0.74, Math.sin(a) * 0.55, 0x9ab8ff));
         }
-        const vault = new THREE.Mesh(mergeGeometries(vp), T.vcol(0.35, 0.75));
+        // 강철 금고: 덜 반짝이게(예전 0.35/0.75 는 실내에서 하늘 환경맵을 비춰 어떤 각도에선 하얀 상자로 보였다)
+        const vault = new THREE.Mesh(mergeGeometries(vp), T.vcol(0.5, 0.3));
         vault.castShadow = true; vault.receiveShadow = true;
         vault.position.set(hx, hz, hy);
         // 앞면은 계단 쪽(가장 가까운 계단 착지 방향)을 봄
@@ -610,21 +640,43 @@ export class Actors {
         glow.position.copy(vault.position); glow.rotation.copy(vault.rotation);
         this.static.add(glow);
         this.vault = vault; this.vaultGlow = glow;
-        // 계단 철문: 경사로 아래 끝(좀비가 부수는 곳)
+        // 계단 철문: 경사로 발치 가장자리를 가로질러(경사로 폭 전체) 세운 쇠창살 문. 기둥 둘 + 경첩에 달린 문짝(플레이어가 오면 열림).
+        // 부서지면 문짝이 바깥 바닥에 쓰러져 있다.
         const gs = DD.Map.stairGeoms ? DD.Map.stairGeoms() : [];
-        for (const gi of gates) {
+        for (const gk of gates) {
+            const broken = String(gk).slice(-1) === 'x', gi = parseInt(gk, 10);
             const g = gs.find(q => q.fl === gi && q.to > q.fl);
             if (!g) continue;
-            const px = -g.dy, pz = g.dx, W = 0.48, Hh = 0.82 * FH;
-            const parts = [boxGeo(W * 2, 0.05, 0.05, 0, Hh, 0, 0x7a808a), boxGeo(W * 2, 0.05, 0.05, 0, 0.05, 0, 0x7a808a), boxGeo(W * 2, 0.04, 0.04, 0, Hh / 2, 0, 0x7a808a),
-                boxGeo(0.06, Hh, 0.06, -W, Hh / 2, 0, 0x5b6068), boxGeo(0.06, Hh, 0.06, W, Hh / 2, 0, 0x5b6068)];
-            for (let i = 1; i < 9; i++) parts.push(cylGeo(0.012, 0.012, Hh, 6, -W + i * W * 2 / 9, Hh / 2, 0, 0x9aa1ab));
-            const m = new THREE.Mesh(mergeGeometries(parts), own(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.4 })));
-            m.castShadow = true;
-            m.position.set(g.bx, g.fl * FH, g.by);
-            m.rotation.y = Math.atan2(px, pz);
-            this.static.add(m);
-            this.gateMeshes[gi] = m;
+            const W = 0.5, Hh = 0.8 * FH, bar = 0x6f757e, dark = 0x3e434a;
+            const mat = own(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.38 }));
+            const obj = new THREE.Group();
+            // 기둥(벽·난간에 박힌 문틀) + 위 가로대
+            const post = [boxGeo(0.08, Hh + 0.06, 0.08, -W - 0.02, (Hh + 0.06) / 2, 0, dark), boxGeo(0.08, Hh + 0.06, 0.08, W + 0.02, (Hh + 0.06) / 2, 0, dark),
+                boxGeo(W * 2 + 0.12, 0.06, 0.08, 0, Hh + 0.06, 0, dark)];
+            for (const sy of [0.2, Hh / 2, Hh - 0.2]) post.push(cylGeo(0.028, 0.028, 0.07, 8, -W + 0.02, sy, 0, 0x2a2d31));   // 경첩
+            post.push(boxGeo(0.07, 0.12, 0.06, W - 0.01, Hh * 0.5, 0.0, 0x2a2d31));   // 자물쇠 받이
+            const pm = new THREE.Mesh(mergeGeometries(post), mat); pm.castShadow = true; obj.add(pm);
+            // 문짝(경첩 쪽 -W 가 원점): 테두리 + 세로 창살 + X 보강대 + 자물쇠
+            const L = W * 2 - 0.02, lp = [boxGeo(L, 0.05, 0.045, L / 2, Hh - 0.04, 0, bar), boxGeo(L, 0.05, 0.045, L / 2, 0.06, 0, bar), boxGeo(L, 0.04, 0.04, L / 2, Hh * 0.5, 0, bar),
+                boxGeo(0.05, Hh - 0.04, 0.045, 0.025, Hh / 2, 0, bar), boxGeo(0.05, Hh - 0.04, 0.045, L - 0.025, Hh / 2, 0, bar)];
+            for (let i = 1; i < 9; i++) lp.push(cylGeo(0.014, 0.014, Hh - 0.08, 6, i * L / 9, Hh / 2, 0, 0x9aa1ab));
+            const dg = Math.hypot(L, Hh * 0.5), da = Math.atan2(Hh * 0.5, L);
+            for (const [cy, sgn] of [[Hh * 0.28, 1], [Hh * 0.72, -1]]) { const b = boxGeo(dg, 0.035, 0.03, 0, 0, 0, bar); b.rotateZ(sgn * da); b.translate(L / 2, cy, 0.0); lp.push(b); }
+            lp.push(boxGeo(0.08, 0.1, 0.07, L - 0.06, Hh * 0.5, -0.03, 0x8a7020));   // 자물쇠(놋쇠)
+            const leaf = new THREE.Group();
+            const lm = new THREE.Mesh(mergeGeometries(lp), mat); lm.castShadow = true; leaf.add(lm);
+            leaf.position.set(-W + 0.02, 0, 0);
+            obj.add(leaf);
+            if (broken) {
+                // 바깥쪽 바닥에 쓰러진 문짝(로컬 -Z = 계단 바깥)
+                leaf.position.set(-W + 0.06, 0.03, -0.1); leaf.rotation.set(-Math.PI / 2 + 0.06, 0.25, 0.04);
+                mat.color.setRGB(0.55, 0.5, 0.48);
+            }
+            // 발치 가장자리 바로 바깥(경사로 면과 겹치지 않게), 문짝은 경사로 폭(가로 방향)으로
+            obj.position.set(g.bx + g.dx * 0.05, g.fl * FH, g.by + g.dy * 0.05);
+            obj.rotation.y = Math.atan2(-g.dx, -g.dy);
+            this.static.add(obj);
+            if (!broken) this.gateMeshes[gi] = { obj, leaf, mat, open: 0, shake: 0 };
         }
         // 함정
         const trapParts = [];

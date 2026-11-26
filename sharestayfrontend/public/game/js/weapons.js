@@ -230,11 +230,13 @@
       W.switchT = 0;
       W.switchTo = null;
       W.gid = curGid();
+      var heldOk = true;
       if (inv.guns.indexOf(W.gid) === -1) {
         W.gid = inv.guns[0];
         DD.State.weapon = W.gid;
+        heldOk = false;   // State.ammo 는 다른 총의 탄창 → 이 총에 옮겨 담지 않음
       }
-      if (typeof inv.magLeft[W.gid] !== 'number' && typeof DD.State.ammo === 'number') {
+      if (heldOk && typeof inv.magLeft[W.gid] !== 'number' && typeof DD.State.ammo === 'number') {
         inv.magLeft[W.gid] = DD.State.ammo;
       }
       loadMag(W.gid);

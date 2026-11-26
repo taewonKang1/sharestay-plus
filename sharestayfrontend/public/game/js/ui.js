@@ -135,7 +135,10 @@
     var ro = $('rotate-overlay');
     if (!ro) return;
     var portrait = window.innerHeight > window.innerWidth * 1.05;
-    ro.classList.toggle('show', isTouch() && portrait);
+    var show = isTouch() && portrait;
+    ro.classList.toggle('show', show);
+    // 세로로 돌리면 화면이 가려지므로 게임도 멈춤(예전엔 밤이 그대로 흘러 안 보이는 채로 좀비에게 맞았다). 다시 가로로 돌리면 일시정지 창에서 이어서.
+    if (show && (State.state === 'day' || State.state === 'night') && !overlayOpen()) togglePause();
   }
 
   // ---------------------------------------------------------------- 토스트 (아래 가운데, 짧게, 같은 문구 하나)

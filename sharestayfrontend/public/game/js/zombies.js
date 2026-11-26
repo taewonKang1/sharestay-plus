@@ -140,10 +140,87 @@
     if (DD.Player && DD.Player.takeDamage) { DD.Player.takeDamage(Math.round(n), src); }
   }
 
-  function hitSegment(segId, n, x, y) {
+  function hitSegment(segId, n, x, y, z) {
     if (!segId || n <= 0) { return; }
     if (DD.House) { DD.House.damageSegment(segId, n); }
-    if (DD.Bus) { DD.Bus.emit('house:hit', { segId: segId, x: x, y: y, damage: n }); }
+    // zx·zy: 친 좀비 자리(그림: 벽의 그쪽 면에 파편) — 없으면 터진 자리
+    if (DD.Bus) { DD.Bus.emit('house:hit', { segId: segId, x: x, y: y, damage: n, zx: z ? z.x : x, zy: z ? z.y : y, zid: z ? z.id : -1, type: z ? z.type : null }); }
+  }
+
+  // 1층 바깥벽(구간) 칸 가운데가 r 안에 있는 가장 가까운 칸
+  function nearSegCell(x, y, r) {
+    var segs = S().segments || [], best = null, bd = r;
+    for (var i = 0; i < segs.length; i++) {
+      var sg = segs[i];
+      if (sg.broken) { continue; }
+      var cells = sg.cells || [];
+      for (var j = 0; j < cells.length; j++) {
+        var dd = dist(x, y, cells[j][0] + 0.5, cells[j][1] + 0.5);
+        if (dd <= bd) { bd = dd; best = { id: sg.id, x: cells[j][0] + 0.5, y: cells[j][1] + 0.5 }; }
+      }
+    }
+    return best;
+  }
+  // 바깥벽 칸(cx,cy)을 치려고 설 자리: 칸 바로 바깥(모서리 칸은 좀비 쪽 면)
+  function wallSpot(cx, cy, zx, zy) {
+    var f = DD.Map && DD.Map.footprint ? DD.Map.footprint() : null;
+    if (!f) { return null; }
+    var ox = cx === f[0] ? -1 : (cx === f[2] ? 1 : 0), oy = cy === f[1] ? -1 : (cy === f[3] ? 1 : 0);
+    var nx = 0, ny = 0;
+    if (ox && oy) { if (Math.abs(zx - cx - 0.5) >= Math.abs(zy - cy - 0.5)) { nx = ox; } else { ny = oy; } }
+    else if (ox) { nx = ox; } else if (oy) { ny = oy; } else { return null; }
+    var k = 0.5 + BODY_R + 0.06;
+    return { x: cx + 0.5 + nx * k, y: cy + 0.5 + ny * k, cx: cx, cy: cy };
+  }
+  // 벽을 치는 동안 몸을 벽 판에 붙인다: 걸어서는 벽 칸 밖(판 중심에서 ~0.9칸)까지만 가므로 판(칸 가운데, 두께 0.2)과의 사이에
+  // 1.5m 넘는 허공이 남아 '허공을 친다'로 보였다. 판 중심에서 PRESS_D 칸 자리로 천천히 다가가 서고, 다음 틱 시작에 원래 자리로 되돌린다.
+  var PRESS_D = 0.46;
+  function pressToWall(z, hitC, dt) {
+    var dx = z.x - hitC.x, dy = z.y - hitC.y;
+    var tx, ty;
+    // 벽을 따라선 제자리(옆 좀비와 겹치지 않게), 벽 방향으로만 다가감. 집 모서리 밖으로는 안 나감
+    var f = DD.Map && DD.Map.footprint ? DD.Map.footprint() : null;
+    if (Math.abs(dx) >= Math.abs(dy)) { tx = hitC.x + (dx >= 0 ? 1 : -1) * PRESS_D; ty = f ? clamp(z.y, f[1] + 0.5, f[3] + 0.5) : z.y; }
+    else { ty = hitC.y + (dy >= 0 ? 1 : -1) * PRESS_D; tx = f ? clamp(z.x, f[0] + 0.5, f[2] + 0.5) : z.x; }
+    var a = Math.min(1, (z._paPrev || 0) + dt * 3);
+    z._pa = a;
+    z._pb = { x: z.x, y: z.y };
+    z.x += (tx - z.x) * a; z.y += (ty - z.y) * a;
+    z.dir = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? Math.PI : 0) : (dy >= 0 ? -Math.PI / 2 : Math.PI / 2);
+  }
+  // 자리 sp 를 다른 좀비가 쓰고 있나(그 자리에서 치는 중이거나 그 자리로 가는 중)
+  function spotTaken(z, sp) {
+    var zs = S().zombies;
+    for (var i = 0; i < zs.length; i++) {
+      var o = zs[i];
+      if (o === z || o.state === 'dying' || (o.fl | 0) !== 0 || o.climb) { continue; }
+      if (o._spot && o._spot.cx === sp.cx && o._spot.cy === sp.cy && o.id < z.id) { return true; }
+      var ox = o._pb ? o._pb.x : o.x, oy = o._pb ? o._pb.y : o.y;   // 벽에 붙어 치는 좀비는 원래 자리로 따짐
+      if (o.state === 'attack' && dist(ox, oy, sp.x, sp.y) < 0.45) { return true; }
+    }
+    return false;
+  }
+  // 목표 칸 앞자리가 차 있으면 3칸 안 다른 바깥벽 칸 앞 빈자리(가까운 것). 0.6초마다 다시 고름.
+  function pickWallSpot(z, ns) {
+    if (z._spot && Z._time - z._spot.t < 0.6) { return z._spot; }
+    var cx = Math.floor(ns.x), cy = Math.floor(ns.y);
+    var sp = wallSpot(cx, cy, z.x, z.y);
+    if (sp && !spotTaken(z, sp) && !solid(sp.x, sp.y, 0)) { z._spot = null; return null; }
+    var segs = S().segments || [], best = null, bd = 3.2;
+    for (var i = 0; i < segs.length; i++) {
+      if (segs[i].broken) { continue; }
+      var cells = segs[i].cells || [];
+      for (var j = 0; j < cells.length; j++) {
+        if (dist(z.x, z.y, cells[j][0] + 0.5, cells[j][1] + 0.5) > 3.4) { continue; }
+        var c = wallSpot(cells[j][0], cells[j][1], z.x, z.y);
+        if (!c || solid(c.x, c.y, 0) || spotTaken(z, c)) { continue; }
+        var dd = dist(z.x, z.y, c.x, c.y);
+        if (dd < bd) { bd = dd; best = c; }
+      }
+    }
+    if (best) { best.t = Z._time; }
+    z._spot = best;
+    return best;
   }
 
   function segmentsNear(x, y, r) {
@@ -306,7 +383,7 @@
       var pd = dist(z.x, z.y, S().px, S().py);
       if (pd <= r && sameFloor(z.fl)) { hurtPlayer(d.splash.dmgPlayer * (z.dmgMul || 1) * (1 - 0.5 * pd / r), z); }
       var near = z.fl ? [] : segmentsNear(z.x, z.y, r);
-      for (var n = 0; n < near.length; n++) { hitSegment(near[n].id, d.splash.dmgHouse * (z.dmgMul || 1), near[n].x, near[n].y); }
+      for (var n = 0; n < near.length; n++) { hitSegment(near[n].id, d.splash.dmgHouse * (z.dmgMul || 1), near[n].x, near[n].y, z); }
       if (DD.Bus) { DD.Bus.emit('zombie:splat', { x: z.x, y: z.y, r: r, fl: z.fl | 0 }); }
     }
   }
@@ -342,7 +419,7 @@
     var sl = d.slam;
     var segs = z.fl ? [] : segmentsNear(z.x, z.y, sl.r);
     var bm = z.dmgMul || 1;
-    for (var i = 0; i < segs.length; i++) { hitSegment(segs[i].id, sl.dmgHouse * bm, segs[i].x, segs[i].y); }
+    for (var i = 0; i < segs.length; i++) { hitSegment(segs[i].id, sl.dmgHouse * bm, segs[i].x, segs[i].y, z); }
     var pd = dist(z.x, z.y, S().px, S().py);
     if (pd <= sl.r && sameFloor(z.fl)) { hurtPlayer(sl.dmgPlayer * bm, z); }
     for (var k = 0; k < 12; k++) {
@@ -486,6 +563,9 @@
       return;
     }
     if (z.climb) { updateClimb(z, dt); return; }
+    // 벽에 붙어 치던 좀비: 지난 틱에 판 쪽으로 당겨 둔 자리 → 원래(걸어서 닿은) 자리로 되돌린 뒤 판단(길찾기·충돌은 늘 원래 자리 기준)
+    z._paPrev = z._pa || 0; z._pa = 0;
+    if (z._pb) { z.x = z._pb.x; z.y = z._pb.y; z._pb = null; }
     z.modeT += dt;
     // 유도 미사일 피하기(missiles.js 가 날쌘 좀비에게 dodgeT·방향을 줌): 잠깐 옆으로 몸을 날린다
     if (z.dodgeT > 0) {
@@ -594,11 +674,21 @@
       if (stIn && stIn.to > fl && !(map.stairGeomOf && map.stairGeomOf(stIn))) { stW = stIn; }
       if (!stW && ns && ns.stair && ns.stair.to > fl && dist(z.x, z.y, ns.x, ns.y) < STAIR_ENTER_R) { stW = ns.stair; }
     }
+    // 철문 바로 앞(발치 칸 옆·뒤)에서 줄 선 좀비도 문을 친다
+    if (!stW && DD.Indoor && DD.Indoor.gateNear) { stW = DD.Indoor.gateNear(z.x, z.y, fl, 1.05); }
     if (stW) {
       // 계단 철문(js/indoor.js): 서 있으면 부숴야 오른다
       if (DD.Indoor && DD.Indoor.gateBlocks(stW)) {
         z.state = 'attack';
-        z.dir = Math.atan2(stW.y + 0.5 - z.y, stW.x + 0.5 - z.x);
+        var gpz = DD.Indoor.gatePos ? DD.Indoor.gatePos(stW) : { x: stW.x + 0.5, y: stW.y + 0.5 };
+        // 문에 붙어 선다(문 폭 안, 바깥쪽 0.32칸): 뒤에서 허공을 치지 않게 — 앞자리가 차면 밀려 그 자리에서 침
+        if (gpz.g) {
+          var lat = (z.x - gpz.x) * -gpz.ny + (z.y - gpz.y) * gpz.nx;
+          lat = clamp(lat, -0.3, 0.3);
+          var gx = gpz.x + gpz.nx * 0.32 - gpz.ny * lat, gy = gpz.y + gpz.ny * 0.32 + gpz.nx * lat;
+          if (dist(z.x, z.y, gx, gy) > 0.08) { moveToward(z, gx, gy, speed * 0.7, dt, false, true); }
+        }
+        z.dir = Math.atan2(gpz.y - z.y, gpz.x - z.x);
         if (z.attackCd <= 0) {
           z.attackCd = z.atkRate;
           z.frame = 3;
@@ -625,30 +715,45 @@
     }
     if (ns.seg) {
       var sd = dist(z.x, z.y, ns.x, ns.y);
-      if (sd <= SEG_REACH) {
+      var hitC = sd <= SEG_REACH ? { id: ns.seg, x: ns.x, y: ns.y } : null;
+      // 앞 좀비에 막혀 목표 칸에 못 닿아도, 팔이 닿는 다른 바깥벽·문·창 칸이 있으면 그걸 친다
+      // (예전: 맨 앞 한 마리만 치고 나머지는 뒤에 서서 걷는 시늉만 함 → '좀비가 벽을 안 친다')
+      if (!hitC && !inside) { hitC = nearSegCell(z.x, z.y, SEG_REACH); }
+      if (hitC) {
+        z._spot = null;
         z.state = 'attack';
-        z.dir = Math.atan2(ns.y - z.y, ns.x - z.x);
+        z.dir = Math.atan2(hitC.y - z.y, hitC.x - z.x);
         if (d.ranged) {
           z.rangedCd -= dt;
-          if (z.rangedCd <= 0) { z.rangedCd = d.ranged.cd; spit(z, ns.x, ns.y, d); }
+          if (z.rangedCd <= 0) { z.rangedCd = d.ranged.cd; spit(z, hitC.x, hitC.y, d); }
           return;
         }
         if (z.attackCd <= 0) {
           z.attackCd = z.atkRate;
           z.frame = 3;
-          hitSegment(ns.seg, z.dmgHouse, ns.x, ns.y);
+          z.hitT = Z._time;
+          hitSegment(hitC.id, z.dmgHouse, hitC.x, hitC.y, z);
         }
+        if (!inside) { pressToWall(z, hitC, dt); }
         return;
       }
-      // 벽 앞까지 다가간다(벽 칸 안으로는 못 들어감)
+      // 벽 앞까지 다가간다(벽 칸 안으로는 못 들어감). 목표 칸 앞자리가 차 있으면 옆 칸 앞 빈자리로 퍼진다.
+      var spot = sd < 3.2 ? pickWallSpot(z, ns) : null;
       z.state = 'walk';
-      moveToward(z, ns.x, ns.y, speed, dt, true, true);
+      if (spot) { moveToward(z, spot.x, spot.y, speed, dt, false, false); }
+      else { moveToward(z, ns.x, ns.y, speed, dt, true, true); }
       animate(z, dt, speed);
       return;
     }
     z.state = 'walk';
     moveToward(z, ns.x, ns.y, speed, dt, true, true);
     animate(z, dt, speed);
+    // 앞이 막혀(계단 앞 줄 등) 0.5초 동안 거의 못 나아갔으면 '줄 서기'로 보임: 제자리걸음(문워크) 대신 서서 기다림.
+    // 매 틱 다시 걸으려 하므로 길이 트이면 곧 'walk' 로 돌아온다.
+    var wq = z._wq || (z._wq = { t: 0, x: z.x, y: z.y, still: false });
+    wq.t += dt;
+    if (wq.t >= 0.5) { wq.still = dist(z.x, z.y, wq.x, wq.y) < speed * 0.12 + 0.03; wq.t = 0; wq.x = z.x; wq.y = z.y; }
+    if (wq.still && Z._blk.length) { z.state = 'queue'; z.frame = 0; }
 
     // 끼임 방지
     z.stuckT += dt;

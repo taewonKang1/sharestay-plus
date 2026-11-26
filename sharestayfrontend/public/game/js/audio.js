@@ -683,6 +683,66 @@
     }
     function playTurretPlaced() { if (canPlay('tplaced', 0.3)) { noise({ dur: 0.08, peak: 0.25, type: 'bandpass', freq: 900, q: 2 }); chime([520, 780], 0.08, 0.1, 'square'); } }
     function playTurretUpgraded() { if (canPlay('tupgraded', 0.3)) chime([600, 800, 1000, 1200], 0.07, 0.1, 'triangle'); }
+    // 못 사요(코인 부족 등): 낮은 두 번 '삑'
+    function playDeny() {
+        if (!canPlay('deny', 0.25)) return;
+        var t = ctx.currentTime;
+        tone({ t: t, type: 'square', freq: 190, dur: 0.09, peak: 0.08 });
+        tone({ t: t + 0.12, type: 'square', freq: 150, dur: 0.12, peak: 0.08 });
+    }
+    // 계단 철문: 쇠 울림(맞음) / 철커덩 무너짐(부서짐)
+    function playGateHit(p) {
+        if (!canPlay('gatehit', 0.14)) return;
+        var sp = p ? spatial(p.x, p.y) : { gain: 0.7, pan: 0, lp: 5000 };
+        var g = clamp(sp.gain * 1.6, 0.15, 0.9), t = ctx.currentTime;
+        tone({ t: t, type: 'triangle', freq: rand(520, 600), freqEnd: 470, dur: 0.35, peak: 0.18 * g, pan: sp.pan, verb: 0.3 });
+        tone({ t: t, type: 'sine', freq: rand(1300, 1500), dur: 0.22, peak: 0.07 * g, pan: sp.pan });
+        noise({ t: t, dur: 0.06, peak: 0.25 * g, type: 'bandpass', freq: 2200, q: 1.5, pan: sp.pan });
+    }
+    function playGateBroken(p) {
+        if (!canPlay('gatebroken', 0.4)) return;
+        var sp = p ? spatial(p.x, p.y) : { gain: 0.8, pan: 0, lp: 5000 };
+        var g = clamp(sp.gain * 1.5, 0.35, 1), t = ctx.currentTime;
+        for (var i = 0; i < 4; i++) tone({ t: t + i * 0.07, type: 'triangle', freq: rand(300, 700), freqEnd: 200, dur: 0.3, peak: 0.16 * g, pan: sp.pan, verb: 0.4 });
+        noise({ t: t, dur: 0.5, peak: 0.45 * g, type: 'lowpass', freq: 2500, freqEnd: 400, pan: sp.pan, verb: 0.4 });
+        alarm(2, 0);
+    }
+    // 금고 방어 장치 방전 · 터렛 로켓 폭발 · 원거리 좀비 침 · 폭발 좀비 터짐 · 보스 기합/내려찍기
+    function playVaultZap(p) {
+        if (!canPlay('vzap', 0.15)) return;
+        var sp = p ? spatial(p.x, p.y) : { gain: 0.8, pan: 0 };
+        var g = clamp(sp.gain * 1.5, 0.2, 1), t = ctx.currentTime;
+        tone({ t: t, type: 'sawtooth', freq: 1800, freqEnd: 400, dur: 0.22, peak: 0.14 * g, pan: sp.pan });
+        noise({ t: t, dur: 0.18, peak: 0.16 * g, type: 'highpass', freq: 4000, pan: sp.pan });
+    }
+    function playSpit(p) {
+        if (!canPlay('spit', 0.2)) return;
+        var sp = p ? spatial(p.x, p.y, 22) : { gain: 0.6, pan: 0, lp: 3000 };
+        if (!(sp.gain > 0)) return;
+        var g = clamp(sp.gain * 1.4, 0.1, 0.8);
+        noise({ dur: 0.16, peak: 0.22 * g, type: 'bandpass', freq: 1400, freqEnd: 500, q: 2, pan: sp.pan });
+    }
+    function playSplat(p) {
+        if (!canPlay('splat', 0.12)) return;
+        var sp = p ? spatial(p.x, p.y) : { gain: 0.8, pan: 0, lp: 3000 };
+        var g = clamp(sp.gain * 1.5, 0.2, 1), t = ctx.currentTime;
+        noise({ t: t, dur: 0.35, peak: 0.45 * g, type: 'lowpass', freq: 1200, freqEnd: 200, pan: sp.pan, verb: 0.3 });
+        tone({ t: t, type: 'sine', freq: 90, freqEnd: 40, dur: 0.3, peak: 0.4 * g, pan: sp.pan });
+    }
+    function bossPos(p) { var z = p && findZombie(p.id); return z ? { x: z.x, y: z.y } : (p && typeof p.x === 'number' ? p : null); }
+    function playBossWindup(p) {
+        if (!canPlay('bwind', 0.5)) return;
+        var pos = bossPos(p), sp = pos ? spatial(pos.x, pos.y) : { gain: 0.8, pan: 0 };
+        var g = clamp(sp.gain * 1.6, 0.3, 1);
+        tone({ type: 'sawtooth', freq: 70, freqEnd: 140, dur: Math.min(1.2, (p && p.t) || 0.8), peak: 0.22 * g, pan: sp.pan, verb: 0.5 });
+    }
+    function playBossSlam(p) {
+        if (!canPlay('bslam', 0.3)) return;
+        var sp = p ? spatial(p.x, p.y) : { gain: 0.8, pan: 0, lp: 3000 };
+        var g = clamp(sp.gain * 1.6, 0.35, 1), t = ctx.currentTime;
+        tone({ t: t, type: 'sine', freq: 55, freqEnd: 22, dur: 0.7, peak: 0.9 * g, pan: sp.pan * 0.5 });
+        noise({ t: t, dur: 0.5, peak: 0.5 * g, type: 'lowpass', freq: 900, freqEnd: 150, pan: sp.pan, verb: 0.5 });
+    }
     function playZombieSpawn(p) {
         if (!running() || !p) return;
         if (!canPlay('spawn', 0.7)) return;
@@ -914,6 +974,18 @@
         bus.on('trap:triggered', safe(function (p) { playTrapTriggered(p && p.tid); }));
         bus.on('barricade:broken', safe(playSegmentBroken));
         bus.on('segment:repaired', safe(playSegmentRepaired));
+        // 벽을 치는 소리는 house:hit(모든 타격) 기준 — segment:hit 은 일부만 와서 대부분 조용했다(canPlay 로 0.12초에 한 번)
+        bus.on('house:hit', safe(function (p) { if (p && p.segId !== 'heart') playWallHit({ x: typeof p.x === 'number' ? p.x : p.zx, y: typeof p.y === 'number' ? p.y : p.zy }); }));
+        bus.on('gate:hit', safe(playGateHit));
+        bus.on('gate:broken', safe(playGateBroken));
+        bus.on('vault:zap', safe(playVaultZap));
+        // 터렛 로켓 폭발(플레이어 RPG 는 weapons.js 가 직접 울림)
+        bus.on('missile:explode', safe(function (p) { if (p && p.owner !== 'player') playExplosion({ x: p.x, y: p.y }); }));
+        bus.on('zombie:spit', safe(playSpit));
+        bus.on('zombie:splat', safe(playSplat));
+        bus.on('boss:windup', safe(playBossWindup));
+        bus.on('boss:slam', safe(playBossSlam));
+        bus.on('trap:placed', safe(playTurretPlaced));
     }
 
     var NAMED = {
@@ -938,6 +1010,8 @@
         freeze: playFreeze,
         coin: playCoin,
         purchase: playPurchase,
+        buy: playPurchase,
+        deny: playDeny,
         expansion: playExpansion,
         daystart: playDayStart,
         nightstart: playNightStart,

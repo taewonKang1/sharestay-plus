@@ -589,5 +589,24 @@
     return DayNight._waves;
   };
 
+  // 낮 동안 산 것·설치한 것·수리한 것도 바로 저장(예전엔 새벽에만 저장 → 낮에 새로고침·탭이 죽으면 그날 쇼핑이 사라졌다).
+  // 밤에는 저장하지 않음: 이어하기는 늘 그날 아침부터(밤 도중 저장·불러오기로 되감기 금지).
+  (function wireDaySave() {
+    if (!DD.Bus || !DD.Bus.on) return;
+    var pend = false;
+    function inDay() { var S = DD.State; return S && S.state === 'day' && S.phase === 'day'; }
+    function soon() {
+      if (!inDay() || pend) return;
+      pend = true;
+      setTimeout(function () { pend = false; if (inDay()) saveGame(); }, 0);
+    }
+    ['purchase', 'inventory:changed', 'turret:placed', 'turret:upgraded', 'turret:removed', 'trap:placed', 'segment:repaired'].forEach(function (n) { DD.Bus.on(n, soon); });
+    function now() { if (inDay()) saveGame(); }
+    try {
+      window.addEventListener('pagehide', now);
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') now(); });
+    } catch (e) {}
+  })();
+
   DD.DayNight = DayNight;
 })();

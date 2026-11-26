@@ -183,7 +183,9 @@
             if (z.state === 'dying' || z.state === 'spawn') continue;
             // 2층 발코니 터렛: 2층 좀비와 마당 좀비(발코니 밑 제외). 바깥 터렛: 1층 높이 좀비만
             if (DD.Map.zVisible && !DD.Map.zVisible(t.fl | 0, z)) continue;
-            if (innerFl >= 0 && (z.fl | 0) !== innerFl) continue;
+            // 실내 터렛: 같은 층 + 정말 집 안(마당 좀비는 1층과 같은 층 0 이라 창·문 너머로 보여도 쏘지 않음).
+            // 계단을 오르는 중인 좀비는 경사로 위(집 안)라 그 층에서 맞힐 수 있다.
+            if (innerFl >= 0 && ((z.fl | 0) !== innerFl || !(DD.Map.isInside && DD.Map.isInside(z.x, z.y, innerFl)))) continue;
 
             var dist = DD.Utils.dist(t.x, t.y, z.x, z.y);
             if (dist > stats.range) continue;
@@ -251,7 +253,7 @@
         var angle = DD.Utils.angleTo(t.x, t.y, target.x, target.y);
         var tid = t.tid;
 
-        DD.Bus.emit('turret:fired', { tid: tid, targetId: target.id });
+        DD.Bus.emit('turret:fired', { tid: tid, targetId: target.id, mountId: t.mountId || null, fl: t.fl | 0 });
 
         if (tid === 't_minigun') {
             var hits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl);
@@ -370,30 +372,36 @@
         }
     }
 
+    // 대기 중: 설치대에서 집 바깥쪽(실내 설치대는 방 안쪽)을 향해 좌우로 천천히 훑음.
+    // 예전엔 angle 이 +0.6 에서 멈춰 모든 터렛이 설치대 위치와 상관없이 동남동(34°)을 보고 서 있었다.
+    function isInnerTurret(t) { var md = getMountData(mountTypeOf(t.mountId)); return !!(md && md.inner); }
+    function idleSweep(t, dt) {
+        var h = DD.Map && DD.Map.getHeart ? DD.Map.getHeart() : null;
+        var home = 0;
+        if (h) {
+            var hx = (h.x != null ? h.x : h[0]) + 0.5, hy = (h.y != null ? h.y : h[1]) + 0.5;
+            home = Math.atan2(t.y - hy, t.x - hx);
+            if (isInnerTurret(t)) home += Math.PI;
+        }
+        t.sweepT = (t.sweepT || (t.x * 1.7 + t.y)) + dt;
+        var want = home + IDLE_SWEEP_RANGE * Math.sin(t.sweepT * 0.45);
+        t.angle = rotateTowards(t.angle || 0, want, IDLE_SWEEP_SPEED * 1.5 * dt);
+    }
+
     function updateTurret(t, dt) {
         if (t.cooldown > 0) {
             t.cooldown -= dt;
         }
 
         if (!isNight()) {
-            t.angle += IDLE_SWEEP_SPEED * dt;
-            if (t.angle > IDLE_SWEEP_RANGE) {
-                t.angle = IDLE_SWEEP_RANGE;
-            } else if (t.angle < -IDLE_SWEEP_RANGE) {
-                t.angle = -IDLE_SWEEP_RANGE;
-            }
+            idleSweep(t, dt);
             return;
         }
 
         var target = getTarget(t);
         if (!target) {
             t.targetId = -1;
-            t.angle += IDLE_SWEEP_SPEED * dt;
-            if (t.angle > IDLE_SWEEP_RANGE) {
-                t.angle = IDLE_SWEEP_RANGE;
-            } else if (t.angle < -IDLE_SWEEP_RANGE) {
-                t.angle = -IDLE_SWEEP_RANGE;
-            }
+            idleSweep(t, dt);
             return;
         }
 

@@ -251,6 +251,9 @@
   #pause-menu .panel2,#gameover-screen .panel2,#ending-screen .panel2{background:var(--bg);border:3px solid var(--line);border-radius:18px;
     box-shadow:0 0 0 3px var(--green),0 18px 40px rgba(0,0,0,.6);padding:16px 18px;width:min(420px,94vw);
     display:flex;flex-direction:column;gap:10px;align-items:stretch;}
+  /* 화면보다 키 큰 패널(가로 휴대폰): 가운데 정렬 대신 auto 여백 — 넘치면 위에서부터 스크롤(예전엔 제목이 위로 잘려 못 봤다) */
+  #pause-menu,#gameover-screen,#ending-screen{justify-content:flex-start;}
+  #pause-menu .panel2,#gameover-screen .panel2,#ending-screen .panel2{margin:auto;flex-shrink:0;}
   .panel2 h2{margin:0 0 2px;font-size:26px;}
   .set{display:flex;align-items:center;gap:10px;text-align:left;font-weight:800;font-size:14px;}
   .set label{flex:0 0 82px;}
@@ -357,6 +360,10 @@
     .panel2{padding:10px 14px !important;gap:6px !important;} .panel2 h2{font-size:20px;}
     .stats b{font-size:16px;}
     #pause-menu .panel2{width:min(560px,94vw);}
+    #gameover-screen .panel2,#ending-screen .panel2{width:min(720px,96vw);}
+    #gameover-screen .logo,#ending-screen .logo{font-size:28px !important;}
+    #gameover-screen .stats,#ending-screen .stats{grid-template-columns:repeat(auto-fit,minmax(110px,1fr));}
+    #gameover-screen .stats div,#ending-screen .stats div{padding:3px 6px;}
     #pause-help{display:none;}
     #help-box{max-height:46vh;overflow:auto;}
     #menu-screen.helpon .sub,#menu-screen.helpon #best-record{display:none;}
@@ -472,7 +479,7 @@
       <div class="set pw"><label for="set-power">절전 모드</label><input type="checkbox" id="set-power"><span class="pws" id="power-sub">30fps · 해상도 낮춤 · 발열↓</span></div>
       <div class="note" id="power-note" hidden></div>
       <div class="ctrl" id="pause-help"></div>
-      <div class="note">💾 매일 아침 자동 저장돼요. 메뉴로 나가면 오늘 아침부터 이어할 수 있어요.</div>
+      <div class="note">💾 아침마다, 낮에 사고 설치할 때마다 자동 저장돼요. 밤 도중에 나가면 오늘 아침(산 것 포함)부터 이어해요.</div>
       <button class="btn ghost" id="btn-quit">메뉴로</button>
     </div>
   </div>
@@ -549,27 +556,27 @@
 
   <div id="toast-container"></div>
 
-  <script src="js/core.js?v=1126z5"></script>
-  <script src="js/config.js?v=1126z5"></script>
-  <script src="js/data.js?v=1126z5"></script>
-  <script src="js/maps.js?v=1126z5"></script>
-  <script src="js/assets.js?v=1126z5"></script>
-  <script src="js/map.js?v=1126z5"></script>
-  <script src="js/input.js?v=1126z5"></script>
-  <script src="js/audio.js?v=1126z5"></script>
-  <script src="js/player.js?v=1126z5"></script>
-  <script src="js/weapons.js?v=1126z5"></script>
-  <script src="js/zombies.js?v=1126z5"></script>
-  <script src="js/missiles.js?v=1126z5"></script>
-  <script src="js/turrets.js?v=1126z5"></script>
-  <script src="js/indoor.js?v=1126z5"></script>
-  <script src="js/house.js?v=1126z5"></script>
-  <script src="js/economy.js?v=1126z5"></script>
-  <script src="js/daynight.js?v=1126z5"></script>
-  <script src="js/ai.js?v=1126z5"></script>
-  <script src="js/gfx.js?v=1126z5"></script>
-  <script src="js/ui.js?v=1126z5"></script>
-  <script src="js/main.js?v=1126z5"></script>
-  <script type="module" src="js/r3d_z5/main3d.js"></script>
+  <script src="js/core.js?v=1127z6"></script>
+  <script src="js/config.js?v=1127z6"></script>
+  <script src="js/data.js?v=1127z6"></script>
+  <script src="js/maps.js?v=1127z6"></script>
+  <script src="js/assets.js?v=1127z6"></script>
+  <script src="js/map.js?v=1127z6"></script>
+  <script src="js/input.js?v=1127z6"></script>
+  <script src="js/audio.js?v=1127z6"></script>
+  <script src="js/player.js?v=1127z6"></script>
+  <script src="js/weapons.js?v=1127z6"></script>
+  <script src="js/zombies.js?v=1127z6"></script>
+  <script src="js/missiles.js?v=1127z6"></script>
+  <script src="js/turrets.js?v=1127z6"></script>
+  <script src="js/indoor.js?v=1127z6"></script>
+  <script src="js/house.js?v=1127z6"></script>
+  <script src="js/economy.js?v=1127z6"></script>
+  <script src="js/daynight.js?v=1127z6"></script>
+  <script src="js/ai.js?v=1127z6"></script>
+  <script src="js/gfx.js?v=1127z6"></script>
+  <script src="js/ui.js?v=1127z6"></script>
+  <script src="js/main.js?v=1127z6"></script>
+  <script type="module" src="js/r3d_z6/main3d.js"></script>
 </body>
 </html>

@@ -233,22 +233,41 @@
     if (any.length) g.loadedSpecial[any[0]] = ammoId;
   }
 
+  // 바로 앞 칸: 플레이어가 선 칸에서 바라보는 방향으로 한 칸(px,py 는 칸 안의 실수 좌표 — 예전엔 +0.5 를 더해 늘 남동쪽으로 한 칸 밀렸다).
+  // 앞 칸이 벽·막힌 칸이거나 벽 너머(집 안↔밖이 바뀜)면 발밑 칸.
   function frontCell() {
-    var S = DD().State;
-    var x = S.px + 0.5;
-    var y = S.py + 0.5;
+    var S = DD().State, Mp = DD().Map, fl = S.floor | 0;
     var d = S.dir || 0;
-    var fx = x + Math.cos(d) * 1.5;
-    var fy = y + Math.sin(d) * 1.5;
-    return [Math.floor(fx), Math.floor(fy)];
+    var own = [Math.floor(S.px), Math.floor(S.py)];
+    var c = [Math.floor(S.px + Math.cos(d)), Math.floor(S.py + Math.sin(d))];
+    if (c[0] === own[0] && c[1] === own[1]) return own;
+    if (!Mp) return c;
+    if (Mp.isSolid && (Mp.isSolid(c[0], c[1], 'zombie', fl) || Mp.isSolid(c[0], c[1], 'player', fl))) return own;
+    // 대각선이면 사이 두 칸 중 하나라도 막혀 있으면 벽 모서리 너머
+    if (c[0] !== own[0] && c[1] !== own[1] && Mp.isSolid &&
+        (Mp.isSolid(c[0], own[1], 'player', fl) || Mp.isSolid(own[0], c[1], 'player', fl))) return own;
+    if (Mp.isInside && !!Mp.isInside(own[0] + 0.5, own[1] + 0.5, fl) !== !!Mp.isInside(c[0] + 0.5, c[1] + 0.5, fl)) return own;
+    return c;
+  }
+
+  // 함정을 놓을 칸: 앞 칸 → 막혔거나 이미 함정이 있으면 발밑 → 거기도 있으면 null(겹쳐 놓기 금지)
+  function trapCell() {
+    var S = DD().State, fl = S.floor | 0, Mp = DD().Map;
+    var list = S.traps || [];
+    function taken(c) { for (var i = 0; i < list.length; i++) if (list[i].x === c[0] && list[i].y === c[1] && (list[i].fl | 0) === fl) return true; return false; }
+    var c = frontCell();
+    if (Mp && Mp.isSolid && Mp.isSolid(c[0], c[1], 'zombie', fl)) c = [Math.floor(S.px), Math.floor(S.py)];
+    if (taken(c)) c = [Math.floor(S.px), Math.floor(S.py)];
+    if (taken(c)) return null;
+    return c;
   }
 
   // 함정: 지금 층(fl), 바로 앞 칸(걸을 수 있는 칸이 아니면 발밑)
-  function placeTrap(tid) {
+  function placeTrap(tid, c) {
     var S = DD().State;
     if (!S.traps) S.traps = [];
-    var c = frontCell(), fl = S.floor | 0, Mp = DD().Map;
-    if (Mp && Mp.isSolid && Mp.isSolid(c[0], c[1], 'zombie', fl)) c = [Math.floor(S.px), Math.floor(S.py)];
+    var fl = S.floor | 0;
+    c = c || trapCell() || [Math.floor(S.px), Math.floor(S.py)];
     S.traps.push({
       id: (S.traps.length + 1) * 1000 + Math.floor(Math.random() * 1000),
       tid: tid,
@@ -586,8 +605,10 @@
     var price = d ? d.price : 0;
     if ((DD().State.traps || []).length >= 6) return { ok: false, reason: '함정은 6개까지예요' };
     if (!canAfford(price)) return { ok: false, reason: '코인이 부족해요' };
+    var tc = trapCell();
+    if (!tc) return { ok: false, reason: '여기엔 이미 함정이 있어요. 옆으로 옮겨서 사세요' };
     spend(price);
-    placeTrap(id);
+    placeTrap(id, tc);
     emitInv();
     try { DD().Bus.emit('purchase', { id: id, type: 'trap', price: price }); } catch (e) {}
     toast(d ? d.name + ' 설치! ' + fmt(price) + '코인' : '설치!');

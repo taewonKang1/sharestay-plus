@@ -267,6 +267,7 @@
         loadedSpecial: Object.assign({}, s.inv.loadedSpecial),
         mags: Object.assign({}, s.inv.mags),
         parts: Object.assign({}, s.inv.parts),
+        magLeft: Object.assign({}, s.inv.magLeft || {}),   // 탄창 잔량(없으면 불러올 때 꽉 찬 탄창 = 공짜 재장전)
         magsOwned: s.inv.magsOwned.slice(0),
         partsOwned: s.inv.partsOwned.slice(0)
       },
@@ -322,12 +323,20 @@
     if (typeof p.houseHp === 'number') s.houseHp = p.houseHp;
     if (typeof p.houseMaxHp === 'number') s.houseMaxHp = p.houseMaxHp;
     if (p.inv) {
+      // 새 inv 객체: 무기 모듈이 '불러오기' 로 알아채고 탄창을 저장값으로 다시 읽음(같은 객체면 들고 있던 총의 탄을 엉뚱한 총에 옮겨 담았다)
+      s.inv = Object.assign({}, s.inv);
       if (Array.isArray(p.inv.guns) && p.inv.guns.length) s.inv.guns = p.inv.guns.slice(0);
       if (p.inv.ammo) s.inv.ammo = Object.assign({}, p.inv.ammo);
       if (p.inv.special) s.inv.special = Object.assign({}, p.inv.special);
       if (p.inv.loadedSpecial) s.inv.loadedSpecial = Object.assign({}, p.inv.loadedSpecial);
       if (p.inv.mags) s.inv.mags = Object.assign({}, p.inv.mags);
       if (p.inv.parts) s.inv.parts = Object.assign({}, p.inv.parts);
+      s.inv.magLeft = {};
+      if (p.inv.magLeft && typeof p.inv.magLeft === 'object') for (var mk in p.inv.magLeft) {
+        if (typeof p.inv.magLeft[mk] === 'number' && p.inv.magLeft[mk] >= 0) s.inv.magLeft[mk] = p.inv.magLeft[mk];
+      }
+      // 옛 저장(magLeft 없음): 들고 있던 총의 탄창만 ammo 로
+      if (typeof p.weapon === 'string' && typeof p.ammo === 'number' && typeof s.inv.magLeft[p.weapon] !== 'number') s.inv.magLeft[p.weapon] = p.ammo;
       if (Array.isArray(p.inv.magsOwned)) s.inv.magsOwned = p.inv.magsOwned.slice(0);
       if (Array.isArray(p.inv.partsOwned)) s.inv.partsOwned = p.inv.partsOwned.slice(0);
     }
