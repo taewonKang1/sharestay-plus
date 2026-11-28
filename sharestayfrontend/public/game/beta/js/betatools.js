@@ -23,7 +23,22 @@
       alert('2부(16일차)로 저장했어요. 새로고침 후 「이어하기」를 누르세요.');
       location.reload();
     }));
-    inner.appendChild(btn('낮/밤 넘기기', function () { T().skipPhase(); }));
+    // 2부 시험(3차): 2부 안에서 날 건너뛰기·샘플·공사 다 갖추기 — 저장 뒤 새로고침, 「이어하기」
+    function a2(fn, msg) {
+      return function () {
+        var S = DD.State; S.endless = true;
+        if (!S.act2 && DD.Act2 && DD.Act2._fresh) S.act2 = DD.Act2._fresh(16);
+        fn(S, S.act2); save();
+        alert(msg + ' 새로고침 후 「이어하기」를 누르세요.'); location.reload();
+      };
+    }
+    [[20, '최 부장'], [23, '헬기'], [25, '마지막 밤']].forEach(function (q) {
+      inner.appendChild(btn('2부 ' + q[0] + '일차(' + q[1] + ')', a2(function (S, a) { S.day = q[0]; a.start = Math.min(a.start, 16); a.radio = -1; }, '2부 ' + q[0] + '일차로 저장했어요.')));
+    });
+    inner.appendChild(btn('+🧪30 샘플', function () { var a = DD.State.act2; if (a) { a.samples += 30; save(); } }));
+    inner.appendChild(btn('2부 다 갖춤', a2(function (S, a) {
+      a.lab = 3; a.captive = true; a.tun = { n: 1, e: 1, s: 1, w: 1 }; a.items.card = 1; a.items.badge = 1; a.boss = Math.max(1, a.boss); a.samples += 40;
+    }, '연구소 3단계·통로 4개·출입카드·사원증을 갖췄어요.')));
     box.appendChild(inner);
     document.body.appendChild(box);
   });

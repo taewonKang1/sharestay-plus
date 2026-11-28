@@ -309,13 +309,34 @@
       }),
       mission: s.mission,
       totalKills: s.totalKills || 0,
-      act2: s.act2 ? JSON.parse(JSON.stringify(s.act2)) : null   // 2부(js/act2.js), 없으면 null
+      act2: s.act2 ? JSON.parse(JSON.stringify(s.act2)) : null,  // 2부(js/act2.js), 없으면 null
+      chapters: pickChapters(s)                                    // 3부부터: DD.Chapters.register('act3', …) 한 장들(없으면 {})
     };
   }
 
+  // 이야기 장(3부·4부…) 저장 틀: 모듈이 DD.Chapters.register(key, { sanitize: fn }) 하면 progress.chapters[key] 로 저장·불러오기.
+  // 상태는 DD.State[key](없으면 그 장이 아직 안 켜진 것). 2부는 예전 그대로 progress.act2(옛 저장 호환).
+  var chapterDefs = {};
+  DD.Chapters = {
+    register: function (key, def) { if (key && key !== 'act2' && def) chapterDefs[key] = def; },
+    keys: function () { return Object.keys(chapterDefs); }
+  };
+  function pickChapters(s) {
+    var out = {};
+    for (var k in chapterDefs) if (s[k]) { try { out[k] = JSON.parse(JSON.stringify(s[k])); } catch (e) { } }
+    return out;
+  }
+  function applyChapters(p, s) {
+    var ch = (p && p.chapters && typeof p.chapters === 'object') ? p.chapters : {};
+    for (var k in chapterDefs) {
+      var d = chapterDefs[k];
+      try { s[k] = ch[k] ? (d.sanitize ? d.sanitize(ch[k]) : ch[k]) : null; } catch (e) { s[k] = null; }
+    }
+  }
   function applyProgress(p) {
     if (!p) return;
     var s = DD.State;
+    applyChapters(p, s);
     s.act2 = (p.act2 && DD.Act2 && DD.Act2.sanitize) ? DD.Act2.sanitize(p.act2) : null;
     if (DD.Act2 && DD.Act2.syncMounts) DD.Act2.syncMounts();
     if (typeof p.day === 'number') s.day = p.day;

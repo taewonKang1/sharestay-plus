@@ -7,6 +7,7 @@ import * as SkeletonUtils from '../vendor/three/SkeletonUtils.js';
 import { mergeGeometries } from '../vendor/three/BufferGeometryUtils.js';
 import { FH, RAIL, zH, boxGeo, cylGeo, sphGeo, paint } from './geo3d.js';
 import * as T from './tex3d.js';
+import { SkyFx } from './act2_3d.js';   // 2부: 회수반 헬기(나는 보스)·백신탄 Zzz
 
 const DD = window.DD;
 const S = DD.State;
@@ -156,6 +157,7 @@ export class Actors {
 
     headFrac(z) { const t = this.tpl[z && z.type]; return t ? t.headFrac : 0.2; }
     halfWidth(z) {
+        if (z && z.fly) return 0.95;           // 2부 헬기 몸통
         const h = zH(z) * FH, t = this.tpl[z && z.type];
         const sx = t && t.def.sx ? t.def.sx : 1;
         // 몸통 반폭(어깨 너비의 0.75): 사람 키의 약 0.13 × 가로 배율
@@ -259,7 +261,9 @@ export class Actors {
         const zs = isMenu ? this.menuZombies(dt) : (S.zombies || []);
         const seen = new Set();
         const cam = C.camera.position;
+        if (!isMenu) { if (!this.a2sky) this.a2sky = new SkyFx(this.root); this.a2sky.update(dt, C); }
         for (const z of zs) {
+            if (z.fly) continue;               // 2부 헬기는 SkyFx 가 그림
             seen.add(z.id);
             let it = this.inst.get(z.id);
             if (it && it.placeholder && this.loaded) { this.dispose(it); it = null; }

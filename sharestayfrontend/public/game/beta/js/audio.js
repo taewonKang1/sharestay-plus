@@ -1135,6 +1135,9 @@
         isMuted: function () { return muted; },
         isRunning: running,
         getVolume: function () { return masterVol; },
+        // 2부(js/act2_audio.js) 같은 확장이 같은 합성기로 소리를 더함: register(name, fn) → play(name)
+        register: function (name, fn) { if (name && typeof fn === 'function' && !NAMED[name]) NAMED[name] = fn; },
+        synth: { tone: tone, noise: noise, chime: chime, spatial: spatial, canPlay: canPlay, running: running, now: function () { return ctx ? ctx.currentTime : 0; } },
         // main.js 루프가 부르지 않아도 자체 타이머(100ms)로 돈다. 불러도 중복 없음.
         update: function () {
             if (!running()) return;

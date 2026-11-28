@@ -555,6 +555,7 @@
   function updateZombie(z, dt) {
     var d = zdef(z.type) || {};
     if (z.hitFlash > 0) { z.hitFlash -= dt; }
+    if (z.fly && DD.Act2 && DD.Act2.flyStep) { DD.Act2.flyStep(z, dt); return; }   // 2부 회수반 헬기(하늘)
     if (z.slowT > 0) { z.slowT -= dt; if (z.slowT <= 0) { z.slowMul = 1.0; } }
     if (z.freezeT > 0) { z.freezeT -= dt; }
     if (z.attackCd > 0) { z.attackCd -= dt; }
@@ -935,10 +936,10 @@
     var n = zs.length;
     for (var i = 0; i < n; i++) {
       var a = zs[i];
-      if (a.state === 'dying' || a.climb) { continue; }
+      if (a.state === 'dying' || a.climb || a.fly) { continue; }
       for (var j = i + 1; j < n; j++) {
         var b = zs[j];
-        if (b.state === 'dying' || b.climb) { continue; }
+        if (b.state === 'dying' || b.climb || b.fly) { continue; }
         if ((a.fl | 0) !== (b.fl | 0)) { continue; }
         var r = SEP_R * Math.max(1, (a.size + b.size) * 0.5);
         var dx = b.x - a.x, dy = b.y - a.y;

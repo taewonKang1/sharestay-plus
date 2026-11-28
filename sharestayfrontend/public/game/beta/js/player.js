@@ -183,6 +183,7 @@
     var nf = grounded ? Math.round(curGround) : Math.floor(DD.State.pz + 0.3);   // 공중: 발 높이로(발코니에서 뛰어내리면 반쯤 떨어졌을 때 1층)
     var nfMin = map.minFloor ? map.minFloor() : 0;
     if (nf < nfMin) nf = nfMin; else if (nf > 2) nf = 2;
+    nf = nf | 0;   // Math.round(-0.3) = -0 → 0 (지하에서 올라온 뒤 -0 이 남지 않게)
     var from = DD.State.floor | 0;
     if (nf !== from) {
       DD.State.floor = nf;

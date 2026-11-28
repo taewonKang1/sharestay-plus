@@ -223,6 +223,10 @@
     }
     var q = DayNight._spawnQueue;
     var cap = getSpawnData().maxAlive || MAX_CONCURRENT;
+    // 2부(16일차~): 좀비가 꽉 차 대기열이 막혀도 때가 된 보스는 줄 맨 앞으로(1~15일차는 예전 그대로)
+    if (DD.Act2 && DD.Act2.active && DD.Act2.active() && q.length && !q[0].isBoss) {
+      for (var bi = 1; bi < q.length && q[bi].at <= el; bi++) if (q[bi].isBoss) { q.unshift(q.splice(bi, 1)[0]); break; }
+    }
     while (q.length && q[0].at <= el) {
       if (!q[0].isBoss && DD.Zombies.getAliveCount() >= cap) { break; }
       var it = q.shift();

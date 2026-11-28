@@ -25,6 +25,10 @@ function mats() {
         mW: T.photo('concrete', { color: 0x8a96a8, rough: 0.9 }),
         hF: T.photo('tiles', { color: 0xe8f0ec, rough: 0.3 }),
         hW: T.photo('plaster', { color: 0xd8e8e0, rough: 0.8 }),
+        rF: T.photo('tiles', { color: 0x8a7ea0, rough: 0.5 }),       // 방송국 지하: 보라 타일 + 방음벽
+        rW: T.photo('plaster', { color: 0x6a6280, rough: 0.95 }),
+        dF: T.photo('concrete', { color: 0x5a564e, rough: 1 }),       // 불 꺼진 구간
+        dW: T.photo('brick', { color: 0x5a4a40, rough: 1 }),
         ceil: T.photo('concrete', { color: 0x8a8e92, rough: 0.95 }),
         rubble: T.photo('dirt', { color: 0x8a7258, rough: 1 }),
         vcol: T.vcol(0.75, 0.05),
@@ -36,11 +40,21 @@ function mats() {
     return M;
 }
 
-const ZONE_MAT = { i: ['labF', 'labW'], t: ['tunF', 'tunW'], a: ['aF', 'aW'], m: ['mF', 'mW'], h: ['hF', 'hW'] };
+const ZONE_MAT = { i: ['labF', 'labW'], t: ['tunF', 'tunW'], a: ['aF', 'aW'], m: ['mF', 'mW'], h: ['hF', 'hW'], r: ['rF', 'rW'], d: ['dF', 'dW'] };
 function zoneOf(x, y) {
+    const X = DD.Act2, A = X && X.AREAS;
+    const site = X && X.TOWER_SITE;
+    if (A) for (const k in A) {
+        if (site && k === site.area && site.fl >= 0) continue;     // 방송탑이 지상으로 옮겨 가면 지하 D 는 보통 통로
+        const r = A[k].rect; if (x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]) return { L: 'i', A: 'a', B: 'm', C: 'h', D: 'r' }[k];
+    }
+    return X && X.isDark && X.isDark(x, y) ? 'd' : 't';
+}
+// 지역(통로 방향)별로 그물을 나눠 화면 밖 지역은 그리지 않게(frustum culling)
+function regOf(x, y) {
     const A = DD.Act2 && DD.Act2.AREAS;
-    if (A) for (const k in A) { const r = A[k].rect; if (x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]) return { L: 'i', A: 'a', B: 'm', C: 'h' }[k]; }
-    return 't';
+    if (A) for (const k in A) { const r = A[k].reg || A[k].rect; if (x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]) return k; }
+    return 'L';
 }
 const isOpen = (c) => c && c !== '#';
 
@@ -80,11 +94,11 @@ export class Basement {
         for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
             const c = cell(x, y);
             if (!isOpen(c)) continue;
-            const z = zoneOf(x, y), zm = ZONE_MAT[z];
-            set.get(zm[0]).quad([x, Y0 + 0.005, y + 1], [x + 1, Y0 + 0.005, y + 1], [x + 1, Y0 + 0.005, y], [x, Y0 + 0.005, y], 2);
-            if (!holeAt(x, y)) set.get('ceil').quad([x, YC, y], [x + 1, YC, y], [x + 1, YC, y + 1], [x, YC, y + 1], 2);
+            const z = zoneOf(x, y), zm = ZONE_MAT[z], rg = '@' + regOf(x, y);
+            set.get(zm[0] + rg).quad([x, Y0 + 0.005, y + 1], [x + 1, Y0 + 0.005, y + 1], [x + 1, Y0 + 0.005, y], [x, Y0 + 0.005, y], 2);
+            if (!holeAt(x, y)) set.get('ceil' + rg).quad([x, YC, y], [x + 1, YC, y], [x + 1, YC, y + 1], [x, YC, y + 1], 2);
             // 바위와 맞닿은 변에 벽(안쪽을 봄)
-            const W = set.get(zm[1]);
+            const W = set.get(zm[1] + rg);
             if (!isOpen(cell(x, y - 1))) W.quad([x, Y0, y], [x + 1, Y0, y], [x + 1, YC, y], [x, YC, y], 1.5);
             if (!isOpen(cell(x, y + 1))) W.quad([x + 1, Y0, y + 1], [x, Y0, y + 1], [x, YC, y + 1], [x + 1, YC, y + 1], 1.5);
             if (!isOpen(cell(x - 1, y))) W.quad([x, Y0, y + 1], [x, Y0, y], [x, YC, y], [x, YC, y + 1], 1.5);
@@ -119,9 +133,13 @@ export class Basement {
         // 표지판
         this.sign('제3연구실 · 도현우', '#2b3a40', '#d8f0e8', 17.4, Y0 + 1.15, 20.97, Math.PI);
         if (a && a.tun) {
-            if (a.tun.n) this.sign('박 할머니네 →', '#5a4632', '#ffe8c0', 14.97, Y0 + 1.05, 8.5, Math.PI / 2);
-            if (a.tun.e) this.sign('한빛마트 창고 →', '#20406a', '#ffffff', 21.97, Y0 + 1.1, 13.5, -Math.PI / 2);
-            if (a.tun.s) this.sign('↓ 한빛제약 B3', '#d8e0e0', '#1a6a3a', 13.6, Y0 + 1.15, 20.97, Math.PI);
+            if (a.tun.n) this.sign('↑ 박 할머니네', '#5a4632', '#ffe8c0', 13.8, Y0 + 1.1, 11.03, 0);
+            if (a.tun.e) this.sign('한빛마트 창고 →', '#20406a', '#ffffff', 21.97, Y0 + 1.1, 13.8, -Math.PI / 2);
+            if (a.tun.s) this.sign('↓ 한빛제약 B3', '#d8e0e0', '#1a6a3a', 17.9, Y0 + 1.15, 20.97, Math.PI);
+            if (a.tun.w) this.sign('← 한빛역 · 방송국', '#3a2a5a', '#ffe060', 10.03, Y0 + 1.1, 13.8, Math.PI / 2);
+            if (a.tun.w) this.sign('새벽 FM 송출실', '#2a1e44', '#ffd0ff', 2.5, Y0 + 1.25, 8.97, Math.PI);
+            if (a.tun.n) this.sign('펌프실', '#2a3a40', '#c0f0ff', 21.5, Y0 + 1.15, 6.97, Math.PI);
+            if (a.tun.e) this.sign('냉동 창고', '#204060', '#c8f0ff', 26.5, Y0 + 1.15, 28.97, Math.PI);
         }
         // 천장등: 구역마다 몇 칸 걸러
         const lampGeo = [];
@@ -129,13 +147,14 @@ export class Basement {
             const c = cell(x, y);
             if (!isOpen(c) || c === 'X' || holeAt(x, y)) continue;
             const z = zoneOf(x, y);
+            if (z === 'd') continue;                       // 불 꺼진 구간: 손전등만
             if ((z === 't' && (x + y) % 3 === 0) || (z !== 't' && x % 3 === 1 && y % 3 === 1)) {
-                if (z === 'i' || z === 'h') lampGeo.push(boxGeo(0.7, 0.04, 0.12, x + 0.5, YC - 0.04, y + 0.5, z === 'h' ? 0xd8fff0 : 0xe8f4ff));
+                if (z === 'i' || z === 'h' || z === 'r') lampGeo.push(boxGeo(0.7, 0.04, 0.12, x + 0.5, YC - 0.04, y + 0.5, z === 'h' ? 0xd8fff0 : 0xe8f4ff));
                 else lampGeo.push(sphGeo(0.07, x + 0.5, YC - 0.12, y + 0.5, 0xffd890, 8, 6), cylGeo(0.008, 0.008, 0.1, 4, x + 0.5, YC - 0.05, y + 0.5, 0x222222));
                 this.lamps.push({ x: x + 0.5, y: y + 0.5, z: YC - 0.2, zone: z });
             }
         }
-        const mm = set.meshes(k => mt[k] || null, { shadows: true, cast: false });
+        const mm = set.meshes(k => mt[k.split('@')[0]] || null, { shadows: true, cast: false });
         for (const m of mm) this.group.add(m);
         const addMerged = (list, mat, cast) => {
             if (!list.length) return;
@@ -174,7 +193,7 @@ export class Basement {
             }
         } else if (z === 'a') {
             // 옛 지하실: 나무 선반 + 병조림 / 낡은 보일러
-            if (y === 2) {
+            if (y <= 2) {
                 parts.push(boxGeo(0.9, 1.1, 0.35, cx, Y0 + 0.55, cz - 0.3, 0x6a4a30));
                 for (let k = 0; k < 6; k++) parts.push(cylGeo(0.06, 0.06, 0.14, 8, cx - 0.3 + (k % 3) * 0.3, Y0 + 0.45 + Math.floor(k / 3) * 0.4, cz - 0.3, [0xd08030, 0xc03020, 0x80a040][k % 3]));
             } else {
@@ -195,8 +214,29 @@ export class Basement {
             parts.push(boxGeo(0.98, 0.06, 0.7, cx, Y0 + 0.5, cz, 0xf0f4f4), boxGeo(0.94, 0.46, 0.64, cx, Y0 + 0.24, cz, 0x9aa4a8));
             metal.push(boxGeo(0.94, 0.04, 0.02, cx, Y0 + 0.1, cz + 0.33, 0xe0c020));
             for (let k = 0; k < 4; k++) glow.push(cylGeo(0.025, 0.025, 0.14, 6, cx - 0.3 + k * 0.2, Y0 + 0.6, cz + (r() - 0.5) * 0.3, [0x60ff80, 0x60c0ff, 0xffe060, 0xff70d0][k]));
+        } else if (z === 'r') {
+            // 방송국 지하: 송신 제어반(깜빡이는 계기판) · 송신기 랙 · DJ 부스 책상
+            const site = DD.Act2 && DD.Act2.TOWER_SITE, con = site && site.console;
+            if (con && con.x === x && con.y === y) {
+                metal.push(boxGeo(0.9, 1.1, 0.5, cx, Y0 + 0.55, cz - 0.2, 0x3a3a50), boxGeo(0.9, 0.08, 0.6, cx, Y0 + 0.75, cz + 0.05, 0x55556a));
+                for (let k = 0; k < 6; k++) glow.push(boxGeo(0.08, 0.05, 0.02, cx - 0.3 + (k % 3) * 0.3, Y0 + 0.85 + Math.floor(k / 3) * 0.16, cz + 0.06, [0xff4040, 0x40ff80, 0xffd040][k % 3]));
+                for (let k = 0; k < 3; k++) metal.push(boxGeo(0.12, 0.08, 0.06, cx - 0.25 + k * 0.25, Y0 + 0.4, cz + 0.08, 0x202028));   // 부품 꽂는 자리
+            } else if (y === 1) {
+                metal.push(boxGeo(0.8, 1.35, 0.6, cx, Y0 + 0.68, cz - 0.12, 0x2a2a38));
+                for (let k = 0; k < 5; k++) glow.push(boxGeo(0.5, 0.02, 0.01, cx, Y0 + 0.4 + k * 0.2, cz + 0.19, k % 2 ? 0xff60c0 : 0x60c0ff));
+            } else {
+                parts.push(boxGeo(1.0, 0.06, 0.6, cx, Y0 + 0.5, cz, 0x5a3a6a), boxGeo(0.9, 0.44, 0.5, cx, Y0 + 0.23, cz, 0x3a2a44));
+                metal.push(cylGeo(0.03, 0.03, 0.3, 6, cx - 0.2, Y0 + 0.68, cz, 0x202020), sphGeo(0.07, cx - 0.2, Y0 + 0.86, cz, 0x404040));   // 마이크
+                glow.push(boxGeo(0.3, 0.12, 0.01, cx + 0.2, Y0 + 0.6, cz - 0.25, 0xff3060));   // ON AIR
+            }
         } else {
-            parts.push(boxGeo(0.8, 0.8, 0.8, cx, Y0 + 0.4, cz, 0x6a5a4a));
+            // 통로 잔해: 무너진 천장 돌무더기 + 휜 배관(통로를 한 칸으로 좁힘)
+            for (let k = 0; k < 5; k++) {
+                const s = 0.18 + r() * 0.2, px = cx + (r() - 0.5) * 0.5, pz = cz + (r() - 0.5) * 0.5;
+                parts.push(boxGeo(s * 2, s * 1.4, s * 2, px, Y0 + s * 0.7 + (k > 2 ? s : 0), pz, [0x6a5a4a, 0x7a6a58, 0x5a4c40][k % 3]));
+            }
+            metal.push(cylGeo(0.05, 0.05, 1.1, 6, cx, Y0 + 0.9, cz, 0x6a6058, 0.6, 0.3));
+            parts.push(boxGeo(0.06, 1.3, 0.06, cx + 0.35, Y0 + 0.65, cz - 0.3, 0x5a4a30));   // 버팀목
         }
     }
     sign(text, bg, fg, x, y, z, rotY) {
@@ -217,11 +257,17 @@ export class Basement {
         this.beacons = [];
         if (!a) return;
         const crate = [], paper = [];
-        const open = (area) => area === 'L' || (a.tun && a.tun[A.AREAS[area].tun]);
+        const open = (area) => A.areaOpen ? A.areaOpen(area) : (area === 'L' || (a.tun && a.tun[A.AREAS[area].tun]));
         for (const id in A.CRATES) {
             const c = A.CRATES[id];
-            if (a.got[id] || !open(c.area)) continue;
+            if (a.got[id] || !open(c.area) || (c.fl != null && c.fl !== -1)) continue;
             const x = c.x + 0.5, y = c.y + 0.5;
+            if (c.part) {
+                // 송신기 부품: 작은 장치 + 안테나 + 빨간 불
+                crate.push(boxGeo(0.34, 0.22, 0.26, x, Y0 + 0.11, y, 0x4a4a5a), cylGeo(0.012, 0.012, 0.4, 4, x + 0.1, Y0 + 0.42, y, 0xc0c0c8), sphGeo(0.04, x + 0.1, Y0 + 0.63, y, 0xff3030, 6, 4));
+                this.beacons.push({ x, y, col: 0xff80ff });
+                continue;
+            }
             crate.push(boxGeo(0.5, 0.36, 0.4, x, Y0 + 0.18, y, 0x9a6a3a), boxGeo(0.52, 0.06, 0.42, x, Y0 + 0.3, y, 0xe0b020), boxGeo(0.06, 0.37, 0.42, x, Y0 + 0.185, y, 0x6a4420));
             this.beacons.push({ x, y, col: 0xffe060 });
         }
@@ -246,6 +292,21 @@ export class Basement {
             this.dyn.add(bm); b.mesh = bm;
         }
     }
+    // 지하 설치대 배치 유령(초록 = 됨, 빨강 = 안 됨)
+    syncGhost() {
+        const P = DD.Act2 && DD.Act2.placing ? DD.Act2.placing() : null;
+        if (!this.ghost) {
+            this.ghostMat = new THREE.MeshBasicMaterial({ color: 0x40ff60, transparent: true, opacity: 0.38, depthWrite: false });
+            this.ghost = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), this.ghostMat);
+            this.ghost.renderOrder = 4; this.group.add(this.ghost); this.owned.push(this.ghost.geometry, this.ghostMat);
+        }
+        const on = !!(P && P.x >= 0 && (S.floor | 0) === -1);
+        this.ghost.visible = on;
+        if (!on) return;
+        this.ghost.position.set(P.x + 0.5, Y0 + 0.45, P.y + 0.5);
+        this.ghostMat.color.setHex(P.ok ? 0x40ff60 : 0xff4040);
+        this.ghostMat.opacity = 0.3 + 0.12 * Math.sin(this.t * 6);
+    }
     update(dt, viewer) {
         this.t += dt;
         let vis = false;
@@ -256,6 +317,7 @@ export class Basement {
         this.group.visible = vis;
         if (!vis) return;
         this.syncPickups();
+        this.syncGhost();
         mats().beacon.opacity = 0.28 + 0.18 * Math.sin(this.t * 3);
     }
     dispose() {
@@ -271,12 +333,16 @@ export function underground(C, L) {
     const v = C.viewer, n = C.nightT;
     L.sun.intensity = 0;
     L.hemi.color.copy(UC.hs); L.hemi.groundColor.copy(UC.hg);
-    L.hemi.intensity = 0.55 - 0.2 * n;
+    // 불 꺼진 통로(DARK): 주변광을 확 낮추고 손전등을 세게 — 손전등 빛만 길을 비춤
+    const X = DD.Act2, dark = !!(X && X.isDark && X.isDark(Math.floor(v.x), Math.floor(v.y)));
+    C._a2dark = (C._a2dark || 0) + ((dark ? 1 : 0) - (C._a2dark || 0)) * 0.08;
+    const dk = C._a2dark;
+    L.hemi.intensity = (0.55 - 0.2 * n) * (1 - 0.75 * dk);
     L.amb.color.copy(UC.amb);
-    L.amb.intensity = 0.55 - 0.2 * n;
+    L.amb.intensity = (0.55 - 0.2 * n) * (1 - 0.8 * dk);
     C.scene.fog.color.copy(UC.fog);
-    C.scene.fog.near = 7; C.scene.fog.far = 30;
-    L.flash.intensity = 10 + 14 * n;
+    C.scene.fog.near = 7; C.scene.fog.far = 30 - 13 * (C._a2dark || 0);
+    L.flash.intensity = 10 + 14 * n + 16 * dk;
     C.renderer.toneMappingExposure = 1.1;
     C.scene.environmentIntensity = 0.18;
     // 가까운 천장등
@@ -293,3 +359,132 @@ export function underground(C, L) {
     return false;
 }
 export function restoreAmb(L) { L.amb.color.setHex(0xffd9a8); }
+
+// ---------------------------------------------------------------- 하늘: 회수반 헬기 · 백신탄 Zzz · 수면가스 통 · 줄
+// actors3d.js 가 만들고(new SkyFx(root)) 매 화면 update(dt, C) — 헬기(z.fly)는 뼈대 좀비 대신 여기서 그린다.
+function heliGeo() {
+    const p = [], m = [], g = [];
+    p.push(sphGeo(0.55, 0, 0, 0.1, 0xf0c418, 14, 10));                      // 몸통(노랑)
+    p.push(boxGeo(0.9, 0.5, 1.1, 0, -0.05, -0.15, 0xe8b810));
+    g.push(sphGeo(0.36, 0, 0.08, 0.5, 0x203048, 12, 8));                    // 조종석 유리
+    p.push(cylGeo(0.1, 0.16, 1.6, 8, 0, 0.12, -1.25, 0xe0b010, Math.PI / 2, 0));   // 꼬리
+    p.push(boxGeo(0.06, 0.5, 0.36, 0, 0.38, -1.95, 0x2a2a2a), boxGeo(0.5, 0.05, 0.2, 0, 0.18, -1.9, 0x2a2a2a));
+    p.push(boxGeo(0.06, 0.6, 0.06, 0, 0.6, 0, 0x2a2a2a));                   // 회전축
+    m.push(boxGeo(0.06, 0.05, 1.5, -0.38, -0.62, 0.05, 0x303030), boxGeo(0.06, 0.05, 1.5, 0.38, -0.62, 0.05, 0x303030));   // 썰매
+    m.push(boxGeo(0.05, 0.3, 0.05, -0.38, -0.47, 0.4, 0x303030), boxGeo(0.05, 0.3, 0.05, 0.38, -0.47, 0.4, 0x303030), boxGeo(0.05, 0.3, 0.05, -0.38, -0.47, -0.3, 0x303030), boxGeo(0.05, 0.3, 0.05, 0.38, -0.47, -0.3, 0x303030));
+    p.push(boxGeo(0.92, 0.12, 0.3, 0, 0.0, -0.1, 0x1a1a1a));                // 검은 띠(회수반)
+    const all = p.concat(m, g), geo = mergeGeometries(all); for (const q of all) q.dispose();
+    return geo;
+}
+function zzzTex() {
+    return T.canvasTex(128, 64, (c, w, h) => {
+        c.clearRect(0, 0, w, h); c.font = 'bold 40px sans-serif'; c.textBaseline = 'middle';
+        c.lineWidth = 6; c.strokeStyle = '#1a2a50'; c.fillStyle = '#bfe8ff';
+        c.strokeText('Zzz', 14, h / 2); c.fillText('Zzz', 14, h / 2);
+    }, true, false);
+}
+export class SkyFx {
+    constructor(root) {
+        this.root = new THREE.Group(); this.root.name = 'act2sky';
+        root.add(this.root);
+        this.helis = new Map(); this.fx = []; this.t = 0;
+        this.mat = T.vcol(0.6, 0.2); this.mat.emissive = new THREE.Color(0, 0, 0);
+        this.geo = null;
+        this.beamMat = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+        this.lineMat = new THREE.MeshBasicMaterial({ color: 0x222222 });
+        this.canMat = new THREE.MeshStandardMaterial({ color: 0xe8c020, roughness: 0.5, emissive: 0x302000 });
+        this.zMat = null;
+        const B = DD.Bus;
+        if (B) {
+            B.on('act2:zzz', (p) => this.addZzz(p));
+            B.on('act2:heliBomb', (p) => this.addCan(p));
+            B.on('act2:rappel', (p) => this.addRope(p));
+            B.on('zombie:killed', (p) => { if (p && p.type === 'z_heli') this.crash(p.id); });
+        }
+    }
+    make() {
+        if (!this.geo) this.geo = heliGeo();
+        const o = new THREE.Group();
+        const body = new THREE.Mesh(this.geo, this.mat); body.castShadow = true; o.add(body);
+        const rot = new THREE.Group(); rot.position.y = 0.9;
+        for (let i = 0; i < 2; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.03, 0.14), this.lineMat); b.rotation.y = i * Math.PI / 2; rot.add(b); }
+        o.add(rot);
+        const tr = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.55, 0.08), this.lineMat); tr.position.set(0.08, 0.38, -1.95); o.add(tr);
+        const beam = new THREE.Mesh(new THREE.ConeGeometry(1.4, 4.2, 16, 1, true), this.beamMat);
+        beam.position.set(0, -2.2, 1.2); beam.rotation.x = -0.35; beam.renderOrder = 5; o.add(beam);
+        o.scale.setScalar(0.85);
+        this.root.add(o);
+        return { o, rot, tr, beam, wobble: Math.random() * 10 };
+    }
+    crash(id) {
+        const h = this.helis.get(id); if (!h) return;
+        this.helis.delete(id);
+        h.crash = 0; h.vy = 0;
+        this.fx.push({ kind: 'wreck', h, t: 0 });
+    }
+    addZzz(p) {
+        if (!p || this.fx.length > 30) return;
+        if (!this.zMat) this.zMat = new THREE.SpriteMaterial({ map: zzzTex(), transparent: true, depthWrite: false });
+        const sp = new THREE.Sprite(this.zMat.clone()); sp.scale.set(0.7, 0.35, 1);
+        sp.position.set(p.x, ((p.fl | 0) * FH) + 0.8, p.y); this.root.add(sp);
+        this.fx.push({ kind: 'zzz', o: sp, t: 0 });
+    }
+    addCan(p) {
+        if (!p) return;
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.3, 8), this.canMat);
+        this.root.add(m);
+        this.fx.push({ kind: 'can', o: m, t: 0, p });
+    }
+    addRope(p) {
+        if (!p) return;
+        const hgt = Math.max(0.5, (p.z0 || 2) * FH);
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, hgt, 4), this.lineMat);
+        m.position.set(p.x, hgt / 2, p.y); this.root.add(m);
+        this.fx.push({ kind: 'rope', o: m, t: 0 });
+    }
+    update(dt, C) {
+        this.t += dt;
+        const zs = S.zombies || [], seen = new Set();
+        const under = C.viewer && C.viewer.fl < 0;
+        for (const z of zs) {
+            if (!z.fly || z.state === 'dying') continue;
+            seen.add(z.id);
+            let h = this.helis.get(z.id);
+            if (!h) { h = this.make(); this.helis.set(z.id, h); }
+            const y = ((z.fl | 0) + (z.climbZ || 0)) * FH + 0.55 + Math.sin(this.t * 1.7 + h.wobble) * 0.06;
+            h.o.position.set(z.x, y, z.y);
+            h.o.rotation.set(0.12, Math.PI / 2 - (z.dir || 0), Math.sin(this.t * 0.9 + h.wobble) * 0.06);
+            h.rot.rotation.y += dt * 38; h.tr.rotation.x += dt * 45;
+            h.o.visible = !under;
+            const f = z.hitFlash > 0 ? Math.min(1, z.hitFlash / 0.12) * 0.6 : 0;
+            this.mat.emissive.setRGB(f, f, f);
+            this.beamMat.opacity = 0.09 + 0.04 * Math.sin(this.t * 2.3);
+            if (!under && z.hp < z.maxHp && C.project && C.hud && C.hud.bars) {
+                const p = C.project(z.x, z.y, y / FH + 0.5);
+                if (p) C.hud.bars.push({ x: p.x, y: p.y - 4, w: Math.max(30, Math.min(80, 220 / Math.max(1.5, p.depth))), f: Math.max(0, Math.min(1, z.hp / z.maxHp)), boss: true });
+            }
+        }
+        for (const [id, h] of this.helis) if (!seen.has(id)) { this.root.remove(h.o); this.helis.delete(id); }
+        for (let i = this.fx.length - 1; i >= 0; i--) {
+            const e = this.fx[i]; e.t += dt;
+            let done = false;
+            if (e.kind === 'zzz') { e.o.position.y += dt * 0.6; e.o.material.opacity = Math.max(0, 1 - e.t / 1.6); done = e.t > 1.6; }
+            else if (e.kind === 'rope') done = e.t > 1.8;
+            else if (e.kind === 'can') {
+                const p = e.p, u = Math.min(1, e.t / (p.t || 0.7));
+                e.o.position.set(p.x0 + (p.x - p.x0) * u, ((p.z0 || 2) * FH + 0.3) * (1 - u * u) + 0.15, p.y0 + (p.y - p.y0) * u);
+                e.o.rotation.x += dt * 8; done = u >= 1;
+            } else if (e.kind === 'wreck') {
+                const o = e.h.o; e.h.vy += dt * 9;
+                o.position.y = Math.max(0.3, o.position.y - e.h.vy * dt); o.rotation.y += dt * 7; e.h.rot.rotation.y += dt * 10;
+                if (o.position.y <= 0.31 && !e.boomed) { e.boomed = true; if (DD.Bus) DD.Bus.emit('missile:explode', { id: -1, type: 'gas', owner: 'heli', x: o.position.x, y: o.position.z, z: 0.3, fl: 0, r: 2.2, hit: [] }); }
+                done = e.t > 3.2;
+                if (done) this.root.remove(o);
+            }
+            if (done) {
+                if (e.kind !== 'wreck') { this.root.remove(e.o); if (e.o.geometry) e.o.geometry.dispose(); if (e.kind === 'zzz') e.o.material.dispose(); }
+                this.fx.splice(i, 1);
+            }
+        }
+    }
+}

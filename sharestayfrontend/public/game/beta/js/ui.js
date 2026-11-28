@@ -347,6 +347,7 @@
 
     var night = State.phase === 'night';
     var dayLbl = State.day > 15 ? '무한 ' + State.day + '일' : State.day + '일차';
+    if (State.day > 15 && DD.Act2 && DD.Act2.dayLabel) dayLbl = DD.Act2.dayLabel(State.day) || dayLbl;   // 2부 진행 중: 「2부 16일차」
     var sc = $('status-chip');
     if (sc && sc.classList.contains('night') !== night) sc.classList.toggle('night', night);
     var wv = '';

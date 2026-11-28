@@ -341,6 +341,7 @@
   function buyAmmoBulk(id, packs) {
     var S = DD().State;
     if (S.phase === 'night') return { ok: false, reason: '밤에는 상점이 닫혀요' };
+    if (id === 'a_vaccine' && DD().Act2) return DD().Act2.act('vam', packs === 'max' ? 20 : packs);   // 2부 백신탄
     var d = DD().Data.ammo && DD().Data.ammo[id];
     if (!d) return { ok: false, reason: '없는 상품이에요' };
     if (id === 'a_pistol') return { ok: false, reason: '권총탄은 무제한이에요' };
@@ -694,6 +695,7 @@
     if (S.phase === 'night') return { ok: false, reason: '밤에는 상점이 닫혀요' };
     var dd = dataOf(id);
     if (dd && unlockOf(id, dd) > (S.day || 1)) return { ok: false, reason: unlockOf(id, dd) + '일차에 열려요' };
+    if (id === 'a_vaccine' && DD().Act2) return DD().Act2.act('vam', 1);   // 2부 백신탄
     if (id.indexOf('g_') === 0) return buyGun(id);
     if (id.indexOf('a_') === 0) return buyAmmo(id);
     if (id.indexOf('m_') === 0) return buyMag(id);
@@ -798,6 +800,9 @@
       if (d.legend) { it.op = true; it.badge = '⭐ 전설 탄'; }
       out.push(it);
     }
+    // 2부 백신탄(js/act2.js): 백신 연구를 마치면 전설 탄 옆에 나온다(모든 총에 덧씌우는 탄, 샘플 + 코인)
+    var vx = DD().Act2 && DD().Act2.shopItem ? DD().Act2.shopItem(makeItem, canAfford) : null;
+    if (vx) out.push(vx);
     return out;
   }
 
