@@ -161,6 +161,16 @@
     seg.props = [];
     var i = seg.index;
     if (i < 0) return;
+    if (seg.tun) return;                      // 터널 안: 길가 물체 없음
+    if (seg.br) {
+      // 다리: 가로등(난간 위)과 사장교 주탑만
+      if (i % 16 === 0) addProp(seg, 'prop_lamp', -1, 0.35);
+      if (i % 16 === 8) addProp(seg, 'prop_lamp', 1, 0.35);
+      if (seg.br !== 2 && seg.stN - seg.stK > 30 && (seg.stK === 30 || (seg.stK > 30 && (seg.stK - 30) % 90 === 0))) {
+        seg.props.push({ type: 'prop_tower', side: 0, off: 0, x_lane: 0, z: seg.z, active: true });
+      }
+      return;
+    }
     if (region === 'city') {
       // 건물은 양쪽에 줄지어, 가로등은 30m 마다 엇갈려, 표지판은 가끔
       if (i % 3 === 0 && h01(i, 1) < 0.85) addProp(seg, 'prop_building', -1, 2.0 + h01(i, 2) * 1.6);
@@ -233,13 +243,63 @@
     coast: { straightP: 0.3, cMin: 1.5, cMax: 3.8, enter: [40, 70], hold: [50, 120], leave: [40, 70], hill: 18, maxY: 25, flatP: 0.3, flip: 0.55 },
     mountain: { straightP: 0.15, cMin: 2.5, cMax: 6.0, enter: [25, 45], hold: [30, 80], leave: [25, 45], hill: 30, maxY: 45, flatP: 0.15, flip: 0.75 }
   };
-  var gen = { sec: 0, k: 0, n: 0, enter: 0, hold: 0, curve: 0, y0: 0, y1: 0, sign: 1, lastY: 0 };
+  var gen = { sec: 0, k: 0, n: 0, enter: 0, hold: 0, curve: 0, y0: 0, y1: 0, sign: 1, lastY: 0,
+    st: 0, stStyle: 0, stRegion: '', stK: 0, stN: 0, nextSt: 0, force: 0 };
+
+  // ===== 터널·다리 (2026-11 R10) =====
+  // 구간(section) 하나 전체가 터널이나 다리가 된다. 판 시드 + 구간 번호로 정해지므로 같은 판이면 언제나 같은 자리.
+  // 지역별: 산 = 바위 터널(가끔 계곡 위 트러스 다리), 해안 = 사장교(가끔 곶을 뚫는 터널), 도시 = 강 위 사장교·짧은 지하차도.
+  // st: 1 터널, 2 다리. style(터널): 1 바위(산) 2 콘크리트 지하차도(도시) 3 모래빛 바위(해안)
+  //                    style(다리): 1 사장교(물 위) 2 트러스(계곡 위) 3 강 위 사장교(도시)
+  var ST_FIRST = 420;              // 출발 후 840m 안에는 없다
+  var ST_GAP = [380, 760];         // 끝난 뒤 다음 구조물까지 760~1520m
+  var ST_RETRY = 90;               // 건너뛴 경우 180m 뒤 다시 고른다
+  var ST_TABLE = {
+    mountain: { p: 0.7, tunnel: 0.72, tStyle: 1, bStyle: 2 },
+    coast: { p: 0.65, tunnel: 0.35, tStyle: 3, bStyle: 1 },
+    city: { p: 0.5, tunnel: 0.45, tStyle: 2, bStyle: 3 }
+  };
 
   function easeInOut(t) { return -Math.cos(t * Math.PI) / 2 + 0.5; }
 
   function genReset() {
     gen.sec = 0; gen.k = 0; gen.n = 0; gen.enter = 0; gen.hold = 0;
     gen.curve = 0; gen.y0 = 0; gen.y1 = 0; gen.sign = 1; gen.lastY = 0;
+    gen.st = 0; gen.stStyle = 0; gen.stRegion = ''; gen.stK = 0; gen.stN = 0; gen.nextSt = ST_FIRST;
+  }
+
+  // 새 구간을 구조물로 만들지 정한다 (구간의 굽기·높이가 정해진 뒤 부른다)
+  function pickStructure(s, i) {
+    gen.st = 0; gen.stK = 0; gen.stN = 0;
+    var T = ST_TABLE[buildRegion] || ST_TABLE.city;
+    var kind = 0;
+    if (gen.force) {
+      kind = gen.force; gen.force = 0;
+    } else {
+      if (i < gen.nextSt) return;
+      if (h01(s, 50) >= T.p) { gen.nextSt = i + gen.n + ST_RETRY; return; }
+      kind = h01(s, 51) < T.tunnel ? 1 : 2;
+    }
+    gen.st = kind;
+    gen.stStyle = kind === 1 ? T.tStyle : T.bStyle;
+    gen.stRegion = buildRegion;
+    if (kind === 1) {
+      // 터널: 너무 급하게 굽으면 벽에 가려 앞이 안 보이므로 완만하게, 오르내림도 줄인다
+      if (gen.curve > 2.2) gen.curve = 2.2; else if (gen.curve < -2.2) gen.curve = -2.2;
+      gen.y1 = gen.y0 + (gen.y1 - gen.y0) * 0.4;
+      if (gen.stStyle === 2) {
+        // 도시 지하차도: 짧고 곧게
+        gen.curve = 0; gen.enter = 0; gen.hold = 45 + Math.round(h01(s, 52) * 35); gen.n = gen.hold; gen.y1 = gen.y0;
+      }
+    } else {
+      // 다리: 곧고 평평하게
+      gen.curve = 0; gen.y1 = gen.y0;
+      if (gen.n > 220) gen.n = 220;
+      if (gen.n < 90) gen.n = 90;
+      gen.enter = 0; gen.hold = gen.n;
+    }
+    gen.stN = gen.n;
+    gen.nextSt = i + gen.n + Math.round(ST_GAP[0] + h01(s, 53) * (ST_GAP[1] - ST_GAP[0]));
   }
 
   function newSection(i) {
@@ -249,6 +309,7 @@
     gen.y0 = gen.lastY;
     if (i < START_STRAIGHT) {
       gen.enter = 0; gen.hold = START_STRAIGHT - i; gen.n = gen.hold; gen.curve = 0; gen.y1 = gen.y0;
+      gen.st = 0;
       return;
     }
     var span = function (a, k) { return Math.round(a[0] + h01(s, k) * (a[1] - a[0])); };
@@ -272,6 +333,7 @@
       if (y1 > R.maxY || y1 < -R.maxY) y1 = gen.y0 - dy;   // 너무 높거나 낮으면 반대로
       gen.y1 = y1;
     }
+    pickStructure(s, i);
   }
 
   function genNext(seg) {
@@ -282,6 +344,10 @@
       else if (k >= gen.enter + gen.hold) c *= 1 - easeInOut((k - gen.enter - gen.hold) / (gen.n - gen.enter - gen.hold));
     }
     seg.curve = c;
+    // 지역이 바뀌면 구조물도 거기서 끝난다 (터널을 나오면 새 지역)
+    if (gen.st && seg.region !== gen.stRegion) gen.st = 0;
+    if (gen.st === 1) { seg.tun = gen.stStyle; seg.stK = gen.k; seg.stN = gen.stN; }
+    else if (gen.st === 2) { seg.br = gen.stStyle; seg.stK = gen.k; seg.stN = gen.stN; }
     seg.y = gen.y0 + (gen.y1 - gen.y0) * easeInOut((k + 1) / gen.n);   // 세그먼트 앞쪽 끝(z+SEG_LEN)의 높이
     seg.y0 = gen.lastY;                                                  // 뒤쪽 끝(z)의 높이
     gen.lastY = seg.y;
@@ -296,6 +362,10 @@
       y0: 0,
       y: 0,
       region: region,
+      tun: 0,
+      br: 0,
+      stK: 0,
+      stN: 0,
       props: [],
       items: [],
       color: '#333'
@@ -439,6 +509,17 @@
       if (DD.Bus) {
         DD.Bus.emit('region:change', { region: here.region, from: lastRegion });
       }
+    }
+
+    // 터널·다리 안인지 (소리·화면 효과·시험용)
+    var inT = here && here.tun ? 1 : 0, onB = here && here.br ? 1 : 0;
+    if (inT !== (DD.State.inTunnel | 0)) {
+      DD.State.inTunnel = inT;
+      if (DD.Bus) DD.Bus.emit(inT ? 'tunnel:enter' : 'tunnel:exit', { style: here ? here.tun : 0 });
+    }
+    if (onB !== (DD.State.onBridge | 0)) {
+      DD.State.onBridge = onB;
+      if (DD.Bus) DD.Bus.emit(onB ? 'bridge:enter' : 'bridge:exit', { style: here ? here.br : 0 });
     }
 
     moodTimer += dt;
@@ -660,14 +741,81 @@
     if (REGION_ORDER.indexOf(r) < 0) return;
     buildRegion = r;
     regionTimer = 0;
+    if (gen.st) { gen.stStyle = gen.st === 1 ? ST_TABLE[r].tStyle : ST_TABLE[r].bStyle; gen.stRegion = r; }
     for (var i = 0; i < segments.length; i++) {
       segments[i].region = r;
+      // 이미 만든 터널·다리도 새 지역의 모양으로 (바다 다리가 산에 남지 않게)
+      var T = ST_TABLE[r];
+      if (segments[i].tun) segments[i].tun = T.tStyle;
+      if (segments[i].br) segments[i].br = T.bStyle;
       placeProps(segments[i], r);
     }
     if (DD.State) DD.State.region = r;
+    if (DD.Bus) DD.Bus.emit('region:forced', { region: r });
+  }
+
+  // 시험용: 다음 터널(kind 'tunnel')이나 다리('bridge')의 입구 60m 앞으로 순간 이동한다.
+  // 이미 만들어 둔 길에 없으면 다음 구간을 그 구조물로 만든다. 교통·아이템도 같은 거리만큼 옮겨 상대 위치를 지킨다.
+  // 돌려주는 값: 옮긴 거리(m), 못 찾으면 -1
+  function jumpToStructure(kind) {
+    var S = DD.State;
+    if (!S || !segments.length) return -1;
+    var want = kind === 'bridge' ? 2 : 1;
+    var pz = S.playerZ || 0;
+    var found = null, guard = 0;
+    function scan() {
+      for (var i = 0; i < segments.length; i++) {
+        var sg = segments[i];
+        var on = want === 1 ? sg.tun : sg.br;
+        if (!on || sg.z < pz + 80) continue;
+        var prev = i > 0 ? segments[i - 1] : null;
+        if (prev && (want === 1 ? prev.tun : prev.br)) continue;   // 입구(첫 세그먼트)만
+        return sg;
+      }
+      return null;
+    }
+    found = scan();
+    if (!found) {
+      // 지금 만들고 있는 구간이 끝나면 바로 그 구조물이 나오게 하고, 나올 때까지 길을 더 만든다
+      gen.force = want;
+      while (!found && guard++ < 6000) {
+        segments.push(createSegment(segIndex, segIndex * SEG_LEN, buildRegion));
+        segIndex++;
+        var last = segments[segments.length - 1];
+        if ((want === 1 ? last.tun : last.br) && last.stK === 0) found = last;
+      }
+    }
+    if (!found) return -1;
+    var delta = found.z - 60 - pz;
+    if (delta <= 0) return 0;
+    S.playerZ = pz + delta;
+    // 카메라 뒤로 지나간 세그먼트를 한꺼번에 버린다 (update 의 shift 는 하나 버릴 때마다 하나를 새로 만든다)
+    var back = S.playerZ - getPhysics().CAM_BACK, drop = 0;
+    while (drop < segments.length - 1 && segments[drop].z + SEG_LEN < back) drop++;
+    if (drop) segments.splice(0, drop);
+    if (DD.Traffic) {
+      var cars = DD.Traffic.getCars ? DD.Traffic.getCars() : [];
+      for (var c = 0; c < cars.length; c++) cars[c].z += delta;
+      var its = DD.Traffic.getItems ? DD.Traffic.getItems() : [];
+      for (var t = 0; t < its.length; t++) its[t].z += delta;
+    }
+    update(0);
+    return delta;
+  }
+
+  // 시험용: 지금 시야 안의 구조물 요약 [{kind, z, len, style}]
+  function structuresAhead() {
+    var out = [];
+    for (var i = 0; i < segments.length; i++) {
+      var sg = segments[i];
+      if ((sg.tun || sg.br) && sg.stK === 0) out.push({ kind: sg.tun ? 'tunnel' : 'bridge', z: sg.z, len: sg.stN * SEG_LEN, style: sg.tun || sg.br, region: sg.region });
+    }
+    return out;
   }
 
   DD.Road = {
+    jumpToStructure: jumpToStructure,
+    structuresAhead: structuresAhead,
     forceRegion: forceRegion,
     buildView: buildView,
     viewIndex: viewIndex,

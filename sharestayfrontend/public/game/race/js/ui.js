@@ -847,7 +847,20 @@
     node.style.transformOrigin = onRight ? 'right center' : 'left center';
     node.style.top = POPUP_SLOTS[slotIndex].top;
     node.style.font = '900 22px sans-serif';
-    if (window.innerHeight < 450 || window.innerWidth < 500) { node.style.fontSize = '16px'; }
+    var small = window.innerHeight < 450 || window.innerWidth < 500;
+    if (small) { node.style.fontSize = '16px'; }
+    if (!onRight) {
+      // 왼쪽 줄은 니트로·내구도 막대(와 % 글자) 아래에서 시작한다. 글자가 30px 떠오르므로 그만큼 더 띄운다
+      var dw = el('hud-dur-wrap');
+      var db = dw ? dw.getBoundingClientRect().bottom : 0;
+      if (db > 0) {
+        var lineH = small ? 22 : 30;
+        var topPx = Math.round(db + 36 + slotIndex * lineH);
+        var maxPx = Math.round(window.innerHeight * 0.78);
+        if (topPx > maxPx) { topPx = maxPx; }
+        node.style.top = topPx + 'px';
+      }
+    }
     node.style.color = level === 'super' ? '#ffd84d' : '#fff';
     node.style.textShadow = '0 0 4px #000, 0 0 8px #000, 2px 2px 0 #000, -2px -2px 0 #000';
     node.style.pointerEvents = 'none';
@@ -1101,6 +1114,11 @@
   function bindTouchClass() {
     if (touchBound) { return; }
     touchBound = true;
+    // 터치 기기(휴대폰·태블릿)는 처음부터 조작 버튼을 보여 준다. 첫 터치를 기다리지 않음.
+    try {
+      var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      if (coarse && navigator.maxTouchPoints > 0) { document.body.classList.add('touch'); }
+    } catch (e) { }
     document.body.addEventListener('touchstart', function () {
       document.body.classList.add('touch');
     }, { once: true });

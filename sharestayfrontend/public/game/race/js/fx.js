@@ -315,7 +315,13 @@
     }
 
     var mood = getMood();
-    rainOn = mood === 'rain';
+    // 터널 안에는 비가 오지 않는다 (남은 빗방울도 지운다)
+    var covered = !!(window.DD.Render && window.DD.Render.tunnelK && window.DD.Render.tunnelK() > 0.3);
+    rainOn = mood === 'rain' && !covered;
+    if (covered && rainActive) {
+      for (i = 0; i < rainPool.length; i++) rainPool[i].active = false;
+      rainActive = 0;
+    }
     if (rainOn) {
       rainAcc += dt;
       while (rainAcc >= 0.02 && rainActive < RAIN_MAX) {

@@ -26,6 +26,8 @@
     'logo'
   ];
 
+  var NO_FILE = { bg_mountain: 1, bg_night: 1 };
+
   var CAR_COLORS = [
     '#e8443a', '#3a8ee8', '#e8c23a', '#3ae87a',
     '#9a3ae8', '#e83a9a', '#3ae8e0', '#e8e8e8'
@@ -388,6 +390,8 @@
         settle();
       };
 
+      // 그림 파일이 없는 키(산·밤 배경은 코드로 그린다)는 요청하지 않고 바로 대체 그림을 쓴다
+      if (NO_FILE[key]) { img.onerror = null; settle(); return; }
       img.src = 'assets/' + key + '.png';
     });
   }

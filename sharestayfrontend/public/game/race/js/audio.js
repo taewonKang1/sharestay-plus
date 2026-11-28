@@ -241,7 +241,7 @@
     engineOsc2.frequency.setTargetAtTime(f / 2, t, up ? 0.02 : 0.06);
     if (engineOsc3) engineOsc3.frequency.setTargetAtTime(f * 2, t, 0.06);
     var rn = (rpm - RPM_IDLE) / (RPM_RED - RPM_IDLE);
-    engineFilter.frequency.setTargetAtTime(250 + engineLoad * 1800 + rn * 1400, t, 0.08);
+    engineFilter.frequency.setTargetAtTime((250 + engineLoad * 1800 + rn * 1400) * (inTunnel ? 0.72 : 1), t, 0.08);
     var gainVal = speed < 1 ? 0.04 : 0.05 + rn * 0.05 + engineLoad * 0.04;
     if (t >= shiftDip) engineGain.gain.setTargetAtTime(gainVal, t, 0.06);
     else engineGain.gain.setTargetAtTime(gainVal, shiftDip, 0.05);
@@ -516,6 +516,29 @@
     });
   }
 
+  // 터널 울림: 엔진음을 짧은 되울림(지연 + 되먹임)으로 한 번 더 보낸다. 터널에 처음 들어갈 때 만들고(절전 모드면 안 만든다),
+  // 바깥에서는 젖은 소리 크기를 0 으로 둔다. 엔진음도 조금 먹먹하게(저역 통과 주파수를 낮춤).
+  var echoDelay = null, echoFb = null, echoWet = null, inTunnel = false;
+  function tunnelSound(on) {
+    inTunnel = on;
+    if (!ctx || !engineGain) { return; }
+    var lite = !!(DD.Main && DD.Main.isPowerSave && DD.Main.isPowerSave());
+    if (on && !echoDelay && !lite) {
+      echoDelay = ctx.createDelay(0.5);
+      echoDelay.delayTime.value = 0.085;
+      echoFb = ctx.createGain();
+      echoFb.gain.value = 0.38;
+      echoWet = ctx.createGain();
+      echoWet.gain.value = 0;
+      engineGain.connect(echoDelay);
+      echoDelay.connect(echoFb);
+      echoFb.connect(echoDelay);
+      echoDelay.connect(echoWet);
+      echoWet.connect(masterGain);
+    }
+    if (echoWet) { echoWet.gain.setTargetAtTime(on ? 0.55 : 0, ctx.currentTime, on ? 0.08 : 0.2); }
+  }
+
   function onBusEvent(name, payload) {
     safe(function () {
       if (name === 'race:start') {
@@ -553,6 +576,13 @@
         startNitro();
       } else if (name === 'nitro:end') {
         stopNitro();
+      } else if (name === 'tunnel:enter' || name === 'tunnel:exit') {
+        var on = name === 'tunnel:enter';
+        if (DD.State && DD.State.phase === 'playing') {
+          markSound();
+          playWhoosh(0);
+        }
+        tunnelSound(on);
       } else if (name === 'mood:change') {
         if (payload && payload.mood) {
           playBGM(payload.mood);
@@ -584,6 +614,8 @@
         DD.Bus.on('nitro:start', onBusEvent);
         DD.Bus.on('nitro:end', onBusEvent);
         DD.Bus.on('mood:change', onBusEvent);
+        DD.Bus.on('tunnel:enter', onBusEvent);
+        DD.Bus.on('tunnel:exit', onBusEvent);
       }
 
       var onKey = function () { onFirstInput(); };

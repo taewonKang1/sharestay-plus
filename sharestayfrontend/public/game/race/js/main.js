@@ -689,8 +689,26 @@
       },
       god: function (on) {
         S.invincible = on ? 9999 : 0;
-      }
+      },
+      // 터널·다리 시험: 다음 터널/다리 입구 60m 앞으로 순간 이동 (옮긴 거리 m, 실패 -1)
+      jumpTunnel: function () { return DD.Road && DD.Road.jumpToStructure ? DD.Road.jumpToStructure('tunnel') : -1; },
+      jumpBridge: function () { return DD.Road && DD.Road.jumpToStructure ? DD.Road.jumpToStructure('bridge') : -1; },
+      structures: function () { return DD.Road && DD.Road.structuresAhead ? DD.Road.structuresAhead() : []; },
+      get inTunnel() { return !!S.inTunnel; },
+      get onBridge() { return !!S.onBridge; }
     };
+  }
+
+  // ?test=1&jump=tunnel (또는 bridge): 판이 시작되고 0.8초 뒤 다음 터널/다리 앞으로 옮긴다
+  function autoJump() {
+    var m = /[?&]jump=(tunnel|bridge)/.exec(window.location.search);
+    if (!m) { return; }
+    var kind = m[1];
+    call('Bus', 'on', ['race:start', function () {
+      setTimeout(function () {
+        if (DD.State.phase === 'playing' && DD.Road && DD.Road.jumpToStructure) { DD.Road.jumpToStructure(kind); }
+      }, 800);
+    }]);
   }
 
   function buildHook() {
@@ -716,6 +734,7 @@
     };
     if (window.location.search.indexOf('test=1') !== -1) {
       hook.test = buildTest();
+      autoJump();
     }
     return hook;
   }
