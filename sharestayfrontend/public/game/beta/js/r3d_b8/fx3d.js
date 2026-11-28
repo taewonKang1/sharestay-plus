@@ -201,6 +201,9 @@ export class Effects {
         // ⭐ 전설 무기: 테슬라 연쇄 번개, AA-12 불붙은 좀비
         B.on('weapon:chain', (p) => { if (p && p.segs) for (const q of p.segs) { this.bolt(q[0], q[1], q[2], q[3], q[4], q[5]); this.burst(q[3], q[4], q[5] - Math.floor(q[5]), 4, [150, 200, 255], 1.4, 0.04, false, Math.floor(q[5])); } });
         B.on('zombie:burn', (p) => { if (p) this.flame(p.x, p.y, (p.fl | 0) + (p.z || 0), 3); });
+        // ⭐ 전설 파츠: 고폭탄 작은 폭발, 옮겨 붙는 불길
+        B.on('weapon:pop', (p) => { if (!p) return; if (p.r >= 1.5) this.boom(p.x, p.y, (p.fl | 0) + (p.z || 0) * 0.5, p.r * 0.7); else { this.burst(p.x, p.y, p.z || 0.4, 6, [255, 170, 60], 2.2, 0.06, false, p.fl | 0); this.parts.push({ x: p.x, y: p.y, z: ((p.fl | 0) + (p.z || 0.4)) * FH, vx: 0, vy: 0, vz: 0.2, floor: -99, life: 0.2, t: 0, r: 1, g: 0.7, b: 0.3, size: 0.7 * p.r, puff: true, add: true, grow: 2 }); } });
+        B.on('weapon:chain', (p) => { if (p && p.fire) { const f = p.fire; for (let i = 0; i <= 4; i++) this.flame(f[0] + (f[2] - f[0]) * i / 4, f[1] + (f[3] - f[1]) * i / 4, f[4], 1); } });
     }
     seg(p) { if (!p) return null; for (const s of (S.segments || [])) if (s.id === p.id) return s; return null; }
     segCell(p) {
@@ -504,7 +507,7 @@ export class Effects {
         for (const p of (S.projectiles || [])) {
             seen.add(p.id);
             let m = this.projMeshes.get(p.id);
-            const kind = p.kind === 'slime' ? 'slime' : (p.type === 'banana' ? 'banana' : p.type === 'm32' ? 'g40' : (p.kind === 'rocket' || p.homing) ? 'rocket' : 'grenade');
+            const kind = p.kind === 'slime' ? 'slime' : (p.type === 'banana' ? 'banana' : (p.type === 'm32' || p.type === 'm32h') ? 'g40' : (p.kind === 'rocket' || p.homing) ? 'rocket' : 'grenade');
             if (!m || m.userData.kind !== kind) {
                 if (m) scene.remove(m);
                 m = new THREE.Mesh(this.projGeo[kind], this.projMat);

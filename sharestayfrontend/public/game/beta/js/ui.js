@@ -908,7 +908,7 @@
   function renderShop() {
     var box = $('shop-items');
     if (!box) return;
-    var key = shopTab + '|' + State.day + '|' + State.coins + '|' + invVer + '|' + State.expansion + '|' + (State.turrets || []).length + '|' + (shopRec ? shopRec.id : '');
+    var key = shopTab + '|' + State.day + '|' + State.coins + '|' + invVer + '|' + State.expansion + '|' + (State.turrets || []).length + '|' + (shopRec ? shopRec.id : '') + '|' + opFilter;
     setText('shop-coins', fmt(State.coins));
     if (key === shopKey) return;
     shopKey = key;
@@ -916,6 +916,7 @@
     try { items = (DD.Economy && DD.Economy.getShopItems(shopTab)) || []; } catch (e) { items = []; }
     var st = box.scrollTop;
     box.innerHTML = '';
+    if (shopTab === 'op') items = opFilterBar(box, items);
     if (!items.length) { box.appendChild(mk('div', 'empty-msg', '아직 살 수 있는 상품이 없어요')); return; }
     // 살 수 있는 것 → 코인 부족 → 잠김 순
     var order = function (it) { return it.locked ? 2 : (it.owned && !it.consumable ? 3 : (it.canBuy ? 0 : 1)); };
@@ -925,8 +926,40 @@
     box.appendChild(grid);
     box.scrollTop = st;
   }
+  // 전설 파츠 탭(33장): 총마다 거르는 칩. 기본 = 가진 총 것만. 칩 줄은 옆으로 밀림(폰)
+  var opFilter = 'mine';
+  function opFilterBar(box, items) {
+    var guns = (State.inv && State.inv.guns) || [], G = D().guns || {};
+    var order = [], seen = {};
+    for (var i = 0; i < items.length; i++) if (items[i].gun && !seen[items[i].gun]) { seen[items[i].gun] = 1; order.push(items[i].gun); }
+    if (opFilter !== 'mine' && opFilter !== 'all' && !seen[opFilter]) opFilter = 'mine';
+    var bar = mk('div', 'opchips');
+    var chip = function (id, label, n) {
+      var b = mk('button', 'opchip' + (opFilter === id ? ' on' : ''), label + (n != null ? ' ' + n : ''));
+      b.setAttribute('data-opf', id);
+      tap(b, function () { opFilter = id; shopKey = ''; box.scrollTop = 0; renderShop(); });
+      bar.appendChild(b);
+    };
+    var cnt = function (f) { var n = 0; for (var k = 0; k < items.length; k++) if (f(items[k])) n++; return n; };
+    chip('mine', '🔫 내 총', cnt(function (it) { return guns.indexOf(it.gun) !== -1; }));
+    chip('all', '전체', items.length);
+    for (var j = 0; j < order.length; j++) {
+      var gd = G[order[j]] || {};
+      chip(order[j], (gd.legend ? '⭐' : '') + (gd.name || order[j]).replace(/ .*$/, ''), null);
+    }
+    box.appendChild(bar);
+    return items.filter(function (it) { return opFilter === 'all' ? true : opFilter === 'mine' ? guns.indexOf(it.gun) !== -1 : it.gun === opFilter; });
+  }
+  // 1,500,000 → '150만', 123,450,000 → '1억 2,345만', 124,000 → '12.4만'
+  function fmtMan(n) {
+    n = Math.round(n || 0);
+    if (n < 10000) return fmt(n);
+    var eok = Math.floor(n / 1e8), man = (n - eok * 1e8) / 1e4;
+    var ms = man >= 100 || eok ? fmt(Math.round(man)) : String(Math.round(man * 10) / 10);
+    return (eok ? fmt(eok) + '억' + (man >= 1 ? ' ' + ms + '만' : '') : ms + '만');
+  }
   function shopCard(it) {
-    var card = mk('div', 'card' + (it.locked ? ' locked' : '') + (it.op ? ' op' : '') + (shopRec && shopRec.id === it.id ? ' rec' : ''));
+    var card = mk('div', 'card' + (it.locked ? ' locked' : '') + (it.op ? ' op' : '') + (it.ultra ? ' ultra' : '') + (shopRec && shopRec.id === it.id ? ' rec' : ''));
     card.setAttribute('data-card', it.id);
     if (it.badge) card.setAttribute('data-badge', it.badge);
     card.appendChild(iconBox(it.icon, it.id));
@@ -938,7 +971,8 @@
     if (it.locked) lockTxt = '🔒 ' + (it.reason || '아직 잠겨 있어요');
     else if (it.owned && !it.consumable) lockTxt = '';
     else if (!it.canBuy && it.reason) lockTxt = it.reason === '코인이 부족해요' ? '🪙 ' + fmt((it.price || 0) - State.coins) + '코인 더 필요' : it.reason;
-    if (it.price > 0 || !it.owned) tx.appendChild(mk('div', 'pr', '🪙 ' + fmt(it.price || 0) + '코인'));
+    if (it.ultra) tx.appendChild(mk('div', 'pr ultra-pr', '💎 ' + fmtMan(it.price || 0) + ' 코인'));   // 전설 무기 파츠: 만/억 단위로 크게
+    else if (it.price > 0 || !it.owned) tx.appendChild(mk('div', 'pr', '🪙 ' + fmt(it.price || 0) + '코인'));
     if (it.tab === 'turrets' && !it.locked) {
       var have = 0, tl = State.turrets || [];
       for (var q = 0; q < tl.length; q++) if (tl[q].tid === it.id || tl[q].type === it.id || tl[q].id === it.id) have++;

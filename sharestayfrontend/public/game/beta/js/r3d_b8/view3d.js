@@ -140,7 +140,8 @@ export class ViewModel {
         let leg = null;
         if (GUNS[gid] && /minigun|aa12|barrett|m32|tesla/.test(def.proc || '')) {
             leg = { kind: def.proc, fireT: 0, cylA: 0, cylTo: 0 };
-            model.traverse(o => { if (/^(barrels|mag|cyl|bolt|coil)$/.test(o.name)) { leg[o.name] = o; o.userData.home = o.position.clone(); } });
+            leg.ops = [];
+            model.traverse(o => { if (/^(barrels|mag|cyl|bolt|coil)$/.test(o.name)) { leg[o.name] = o; o.userData.home = o.position.clone(); } if (o.name === 'op') leg.ops.push(o); });
         }
         // 전설 초대용량 탄창(산 뒤에만 보임)
         const drum = opDrum(gid);
@@ -220,6 +221,13 @@ function opDrum(gid) {
 // ⭐ 전설 무기 움직임: 총열 회전(미니건), 탄창이 내려갔다 올라옴(장전), 실린더 60° 회전(M32), 총열 후퇴(바렛), 코일 빛(테슬라)
 function legendAnim(L, dt, vm) {
     L.fireT = Math.max(0, L.fireT - dt * 8);
+    // 전설 파츠 모양: 산 것만 보이고, 기본 부품을 바꾸는 것(백팩 급탄기)은 그 부품을 숨김
+    const owned = S.inv && S.inv.opOwned;
+    L.magHidden = false;
+    for (const o of (L.ops || [])) {
+        o.visible = !!(owned && owned.indexOf(o.userData.opId) !== -1);
+        if (o.visible && o.userData.replace === 'mag') L.magHidden = true;
+    }
     const rl = vm && vm.reload >= 0 ? vm.reload : -1;
     if (L.barrels) L.barrels.rotation.z -= dt * ((vm && vm.spin) || 0) * 42;
     if (L.mag) {
@@ -227,7 +235,7 @@ function legendAnim(L, dt, vm) {
         let off = 0;
         if (rl >= 0 && L.kind !== 'm32') off = rl < 0.35 ? rl / 0.35 : (rl < 0.6 ? 1 : Math.max(0, 1 - (rl - 0.6) / 0.3));
         L.mag.position.set(h.x - off * 0.05, h.y - off * 0.32, h.z + off * 0.05);
-        L.mag.visible = off < 0.95;
+        L.mag.visible = off < 0.95 && !L.magHidden;
     }
     if (L.cyl) {
         const h = L.cyl.userData.home;
@@ -311,6 +319,41 @@ function legendGun(kind) {
         add('coil', [cylGeo(0.01, 0.01, 0.48, 8, 0, 0.0, -0.33, 0xffffff, RZ), sphGeo(0.018, 0, 0, -0.57, 0xffffff)], new THREE.MeshBasicMaterial({ color: 0x60c0ff }));
         add('mag', [boxGeo(0.05, 0.08, 0.1, 0, 0, 0, 0x24282c), boxGeo(0.052, 0.012, 0.102, 0, 0.02, 0, 0x40e0ff)], null);
     }
+    // ⭐ 전설 무기 전용 전설 파츠 모양(산 뒤에만 보임). parent: 그 부품에 붙음(좌표는 그 부품 기준), replace: 기본 부품을 숨김
+    const OPS = [];
+    const op = (id, parts, parent, mat, replace) => OPS.push({ id, parts, parent, mat, replace });
+    const red = 0xc82020, yel = 0xe0b020, wht = 0xeeeeee, cyan = 0x40e0ff;
+    if (kind === 'minigun') {
+        const ch = [];
+        for (let i = 0; i < 5; i++) { const u = i / 4; ch.push(boxGeo(0.05, 0.045, 0.07, -0.1 - u * 0.03, -0.03 - u * 0.15, 0.1 + u * 0.26, brass)); }
+        ch.push(cylGeo(0.035, 0.035, 0.2, 10, -0.12, -0.17, 0.32, 0x2a2a2a, 0.6));
+        op('o_mini_pack', ch, null, null, 'mag');
+        op('o_mini_he', [cylGeo(0.078, 0.078, 0.02, 16, 0, 0, -0.6, red, RZ), cylGeo(0.078, 0.078, 0.012, 16, 0, 0, -0.57, yel, RZ), cylGeo(0.078, 0.078, 0.02, 16, 0, 0, -0.12, red, RZ)]);
+        const mo = [cylGeo(0.085, 0.085, 0.09, 18, 0, 0.01, 0.33, 0xd87a1a, RZ)];
+        for (let i = 0; i < 4; i++) mo.push(cylGeo(0.092, 0.092, 0.008, 18, 0, 0.01, 0.295 + i * 0.022, 0x222222, RZ));
+        op('o_mini_ins', mo);
+    } else if (kind === 'aa12') {
+        op('o_aa_drum', [cylGeo(0.1, 0.1, 0.075, 20, -0.08, 0, 0, 0x1e1f1d, 0, RZ), cylGeo(0.07, 0.07, 0.078, 16, -0.08, 0, 0, 0xd05a1a, 0, RZ), boxGeo(0.09, 0.04, 0.05, -0.04, 0.07, 0, blk)], 'mag');
+        op('o_aa_wp', [cylGeo(0.102, 0.102, 0.02, 20, 0.0, 0, 0, wht, 0, RZ), cylGeo(0.085, 0.085, 0.08, 16, 0, 0, 0, 0x9aa0a0, 0, RZ)], 'mag');
+        op('o_aa_frag', [boxGeo(0.06, 0.06, 0.08, 0, 0.02, -0.47, 0x2a2a2a), cylGeo(0.035, 0.035, 0.012, 12, 0, 0.02, -0.44, yel, RZ), cylGeo(0.035, 0.035, 0.012, 12, 0, 0.02, -0.5, yel, RZ)]);
+    } else if (kind === 'barrett') {
+        op('o_bar_he', [boxGeo(0.047, 0.03, 0.112, 0, 0.04, 0, red), boxGeo(0.047, 0.012, 0.112, 0, 0.02, 0, yel)], 'mag');
+        op('o_bar_auto', [boxGeo(0.05, 0.22, 0.12, 0, -0.06, 0, 0x1c1d1f), boxGeo(0.052, 0.012, 0.122, 0, -0.16, 0, yel)], 'mag');
+        op('o_bar_du', [cylGeo(0.03, 0.03, 0.3, 14, 0, 0, -0.55, 0xd0d4d8, RZ), cylGeo(0.032, 0.032, 0.02, 14, 0, 0, -0.42, 0x30a040, RZ), cylGeo(0.032, 0.032, 0.02, 14, 0, 0, -0.68, 0x30a040, RZ)], 'bolt');
+    } else if (kind === 'm32') {
+        const dr = [cylGeo(0.1, 0.1, 0.18, 20, 0, 0, 0.02, 0x3a3d33, RZ)];
+        for (let i = 0; i < 3; i++) dr.push(cylGeo(0.103, 0.103, 0.012, 20, 0, 0, -0.06 + i * 0.07, yel, RZ));
+        op('o_m32_drum', dr, 'cyl');
+        const cl = [];
+        for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + Math.PI / 2; cl.push(cylGeo(0.022, 0.022, 0.008, 10, Math.cos(a) * 0.052, Math.sin(a) * 0.052, -0.118, red, RZ)); }
+        op('o_m32_cluster', cl, 'cyl');
+        op('o_m32_homing', [boxGeo(0.045, 0.04, 0.08, 0, 0.1, -0.12, 0x24282c), cylGeo(0.016, 0.016, 0.01, 10, 0, 0.1, -0.165, 0x3080ff, RZ), boxGeo(0.01, 0.04, 0.01, 0.02, 0.135, -0.1, blk)]);
+    } else if (kind === 'tesla') {
+        op('o_tes_cap', [cylGeo(0.028, 0.028, 0.24, 12, 0.065, -0.01, 0.06, wht, RZ), cylGeo(0.028, 0.028, 0.24, 12, -0.065, -0.01, 0.06, wht, RZ),
+            cylGeo(0.03, 0.03, 0.03, 12, 0.065, -0.01, 0.0, cyan, RZ), cylGeo(0.03, 0.03, 0.03, 12, -0.065, -0.01, 0.0, cyan, RZ), cylGeo(0.03, 0.03, 0.03, 12, 0.065, -0.01, 0.12, cyan, RZ), cylGeo(0.03, 0.03, 0.03, 12, -0.065, -0.01, 0.12, cyan, RZ)]);
+        op('o_tes_storm', [cylGeo(0.085, 0.085, 0.022, 20, 0, 0, -0.24, cu, RZ), cylGeo(0.085, 0.085, 0.022, 20, 0, 0, -0.36, cu, RZ), cylGeo(0.012, 0.012, 0.06, 8, 0, 0.07, -0.3, cu), sphGeo(0.03, 0, 0.11, -0.3, cu, 12, 10)]);
+        op('o_tes_inf', [cylGeo(0.075, 0.075, 0.03, 20, 0, 0.0, 0.3, 0xffffff, RZ)], null, new THREE.MeshBasicMaterial({ color: 0x9a60ff }));
+    }
     const rgba = (g) => {
         const c = g.getAttribute('color'), out = new Float32Array(c.count * 4);
         for (let i = 0; i < c.count; i++) { out[i * 4] = c.getX(i); out[i * 4 + 1] = c.getY(i); out[i * 4 + 2] = c.getZ(i); out[i * 4 + 3] = 0.9; }
@@ -334,6 +377,15 @@ function legendGun(kind) {
         const h = HOME[name] || [0, 0, 0];
         m.position.set(h[0], h[1], h[2]);
         root.add(m);
+    }
+    for (const o of OPS) {
+        const m = new THREE.Mesh(o.mat ? mergeGeometries(o.parts) : rgba(mergeGeometries(o.parts)), o.mat || new THREE.MeshStandardMaterial({ vertexColors: true }));
+        if (o.mat) m.userData.keepMat = true;
+        m.name = 'op';
+        m.userData.opId = o.id;
+        m.userData.replace = o.replace || null;
+        const par = o.parent && root.getObjectByName(o.parent);
+        (par || root).add(m);
     }
     return root;
 }

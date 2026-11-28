@@ -26,7 +26,9 @@
     banana:        { v0: 6, vmax: 11, accel: 22, turn: 4.2, nav: 4, life: 2.4, fuse: 0.5, seekCone: 75, seekRange: 8, arm: 0.12 },
     turret_rocket: { v0: 6, vmax: 10, accel: 18, turn: 3.6, nav: 4, life: 2.6, fuse: 0.5, seekCone: 70, seekRange: 9, arm: 0.15 },
     // ⭐ M32 40mm 유탄: 유도 없이 곡사(중력 grav 층/초²), 닿으면 터짐
-    m32:           { v0: 13, vmax: 99, accel: 0, turn: 0, nav: 0, life: 3.0, fuse: 0.5, seekCone: 0, seekRange: 0, arm: 99, ballistic: true, grav: 1.3 }
+    m32:           { v0: 13, vmax: 99, accel: 0, turn: 0, nav: 0, life: 3.0, fuse: 0.5, seekCone: 0, seekRange: 0, arm: 99, ballistic: true, grav: 1.3 },
+    // ⭐ 스마트 유도 유탄(M32 전설 파츠): 중력 없이 좀비를 쫓아감
+    m32h:          { v0: 11, vmax: 15, accel: 10, turn: 5, nav: 4, life: 3.0, fuse: 0.5, seekCone: 70, seekRange: 10, arm: 0.1 }
   };
   var STEP = 0.1;           // 한 걸음 최대 이동(칸) — 얇은 벽(0.2)도 못 뚫게
   var BODY_R = 0.3;         // 좀비 몸통 반지름(크기 배수)

@@ -324,8 +324,22 @@
     // 총소리 (총마다 다름)
     // ------------------------------------------------------------------
     // ⭐ 전설 무기 총소리(전부 합성 — 파일 없음)
+    // 이 총에 산 전설 파츠 id 가 있나(소리를 더 크고 무겁게)
+    function ownsOp(id) { var l = S().inv && S().inv.opOwned; return !!(l && l.indexOf(id) !== -1); }
+    function playPop(a) {   // 고폭탄 작은 폭발(전설 파츠)
+        if (!canPlay('pop', 0.06)) return;
+        var sp = a && typeof a.x === 'number' ? spatial(a.x, a.y) : { gain: 1, pan: 0, lp: 6000 };
+        var g = clamp(sp.gain * 1.4, 0.2, 0.9), big = a && a.r >= 1.5, t = ctx.currentTime;
+        noise({ t: t, dur: big ? 0.6 : 0.22, peak: (big ? 0.7 : 0.45) * g, type: 'lowpass', freq: Math.min(big ? 1800 : 2600, sp.lp), freqEnd: 200, pan: sp.pan, verb: 0.3 });
+        tone({ t: t, type: 'sine', freq: big ? 70 : 110, freqEnd: 30, dur: big ? 0.4 : 0.15, peak: (big ? 0.7 : 0.4) * g, pan: sp.pan * 0.5 });
+    }
     function playLegendShoot(gid) {
         var t;
+        t = ctx.currentTime;
+        // 전설 파츠 소리 층: 과충전 테슬라 = 낮은 굉음, 열화우라늄 바렛 = 더 깊은 쿵, 미니건 6,000RPM = 높은 모터 울음
+        if (gid === 'g_tesla' && ownsOp('o_tes_cap') && canPlay('legop', 0.2)) { tone({ t: t, type: 'sawtooth', freq: 45, freqEnd: 25, dur: 0.5, peak: 0.35, filter: { type: 'lowpass', freq: 300 } }); noise({ t: t, dur: 0.4, peak: 0.25, type: 'bandpass', freq: 6000, freqEnd: 1500, q: 0.6 }); }
+        if (gid === 'g_barrett' && ownsOp('o_bar_du') && canPlay('legop', 0.2)) tone({ t: t, type: 'sine', freq: 48, freqEnd: 18, dur: 0.9, peak: 0.6 });
+        if (gid === 'g_minigun' && ownsOp('o_mini_ins') && canPlay('legop', 0.25)) tone({ t: t, type: 'sawtooth', freq: 620, freqEnd: 580, dur: 0.25, peak: 0.05, filter: { type: 'bandpass', freq: 900 } });
         switch (gid) {
             case 'g_minigun':   // 초당 40발: 몇 발을 한 '부르르'로 묶음(소리 수 제한)
                 if (!canPlay('minigun', 0.05)) return true;
@@ -1058,6 +1072,7 @@
         whit: function () { playWallHit(null); },
         broken: function () { playSegmentBroken(null); },
         heart: playHeartHit,
+        pop: playPop,
         explosion: function (a) { playExplosion(a && typeof a.x === 'number' ? a : null); },
         electric: playElectric,
         freeze: playFreeze,

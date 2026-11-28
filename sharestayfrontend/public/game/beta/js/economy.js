@@ -859,6 +859,7 @@
       it.op = true;
       it.real = d.real;
       it.gun = d.gun;
+      if (d.ultra) { it.ultra = true; it.badge = '💎 초고가'; }
       out.push(it);
     }
     return out;

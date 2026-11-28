@@ -298,11 +298,55 @@
     o_rpg_cluster: { gun: 'g_rocket', tier: 'b', name: '집속 서모바릭 탄두', real: '열압력 탄두 + 자탄 6발', op: { cluster: 6, dmgMul: 1.5 },
       fx: '피해 ×1.5 · 터지면 주변에 자탄 6발이 연쇄 폭발' }
   };
+  // ⭐ 전설 무기 전용 전설 파츠(넘사급): 총마다 3개, 18·21·24일차. 💎 초고가 — 주인 요청: 보통 전설 파츠(20라운드 수입)의 약 3배 = 약 60라운드.
+  //   가격 = rounds × I(해금일), 만 단위 반올림. rounds = 총마다 54(미니건) · 57(AA-12) · 60(바렛) · 63(M32) · 66(테슬라) — 3배(60) 둘레에서 총 등급만큼 올라감
+  //   I(18)≈7,470 · I(21)≈8,790 · I(24)≈9,990 → 40만~66만 코인, 한 벌(15개) ≈ 787만 코인.
+  //   (I(21)·I(24): 무한 모드 봇 3회 평균 — 21일차 8,601/8,767/9,008 · 24일차 9,584/10,278/10,102)
+  // 새 op 키: noSpin(미니건 회전 없음), maxShots(한 스텝 최대 발수), he{r,k}(맞은 자리마다 폭발: 반경·피해 비율), burn{dps,t,spread}(불·옮겨 붙음),
+  //   bossMul(보스에게 배수), homing(유도 유탄), radiusMul(폭발 반경), beamR(빔 굵기), chain{n,r,keep}, stun, infinite(탄 안 씀)
+  //   (OP_TIER 의 la/lb/lc 가격은 rounds 가 없을 때만 쓰는 예비값)
+  var LEG_INCOME = { 18: 7470, 21: 8790, 24: 9990 };   // 1라운드 수입 I(d) — 봇 측정 평균
+  OP_TIER.la = { day: 18, price: 150000 };
+  OP_TIER.lb = { day: 21, price: 175000 };
+  OP_TIER.lc = { day: 24, price: 200000 };
+  var LEGEND_OP = {
+    o_mini_pack: { gun: 'g_minigun', tier: 'la', rounds: 54, name: '3,000발 백팩 급탄기', real: '등에 멘 탄약통 + 유연 급탄 슈트', op: { mag: 3000, reloadMul: 0.6 },
+      fx: '탄띠 500 → 3,000발 · 장전 ×0.6' },
+    o_mini_he: { gun: 'g_minigun', tier: 'lb', rounds: 54, name: '고폭 소이 예광탄', real: '7.62mm API-T · 맞으면 터짐', op: { dmgMul: 1.5, he: { r: 0.9, k: 0.6 } },
+      fx: '피해 ×1.5 · 맞은 자리마다 작은 폭발(반경 0.9칸)' },
+    o_mini_ins: { gun: 'g_minigun', tier: 'lc', rounds: 54, name: '즉시 회전 6,000RPM 모터', real: 'GAU 급 고속 구동기 · 예열 없음', op: { noSpin: true, rofMul: 2.5, maxShots: 8 },
+      fx: '총열 예열 없음 · 2,400 → 6,000발/분' },
+    o_aa_drum: { gun: 'g_aa12', tier: 'la', rounds: 57, name: '100발 쌍드럼', real: 'MPS 이중 드럼 개조', op: { mag: 100, reloadMul: 0.7 },
+      fx: '탄창 32 → 100 · 장전 ×0.7' },
+    o_aa_wp: { gun: 'g_aa12', tier: 'lb', rounds: 57, name: '백린 소이탄', real: '백린(WP) 충전 산탄 · 옮겨 붙는 불', op: { burn: { dps: 90, t: 6, spread: 1.8 } },
+      fx: '불 피해 30 → 90/초 · 6초 · 1.8칸 안 좀비에게 옮겨 붙음' },
+    o_aa_frag: { gun: 'g_aa12', tier: 'lc', rounds: 57, name: 'FRAG-12 고폭 슬러그', real: '12게이지 고폭 파편 슬러그', op: { dmgMul: 1.5, he: { r: 1.6, k: 0.8 } },
+      fx: '피해 ×1.5 · 맞은 좀비마다 폭발(반경 1.6칸)' },
+    o_bar_he: { gun: 'g_barrett', tier: 'la', rounds: 60, name: '.50 라우퍼스 HEIAP', real: 'Mk 211 고폭 소이 철갑탄', op: { he: { r: 1.8, k: 0.6 } },
+      fx: '관통한 좀비마다 폭발(반경 1.8칸)' },
+    o_bar_auto: { gun: 'g_barrett', tier: 'lb', rounds: 60, name: '자동 장전기 · 30발 탄창', real: '가스 보조 자동 + 대용량 탄창', op: { mag: 30, rofMul: 3.5, reloadMul: 0.6, steady: 0.3 },
+      fx: '연사 ×3.5 · 탄창 10 → 30 · 반동 거의 없음' },
+    o_bar_du: { gun: 'g_barrett', tier: 'lc', rounds: 60, name: '열화우라늄 관통자', real: 'DU 날개 안정 철갑탄', op: { dmgMul: 3, bossMul: 2 },
+      fx: '피해 300 → 900 · 보스에게 ×2' },
+    o_m32_drum: { gun: 'g_m32', tier: 'la', rounds: 63, name: '12연발 이중 실린더', real: '실린더 2개 연결 · 통째 장전', op: { mag: 12, rofMul: 2, boxReload: true },
+      fx: '탄창 6 → 12 · 연사 ×2 · 한 번에 장전' },
+    o_m32_cluster: { gun: 'g_m32', tier: 'lb', rounds: 63, name: '집속 네이팜 유탄', real: '자탄 6발 + 네이팜', op: { cluster: 6, dmgMul: 1.3, burn: { dps: 40, t: 4, spread: 0 } },
+      fx: '피해 ×1.3 · 터지면 자탄 6발 연쇄 폭발 · 맞은 좀비 불탐' },
+    o_m32_homing: { gun: 'g_m32', tier: 'lc', rounds: 63, name: '스마트 유도 유탄', real: '탐색 신관 · 좀비를 쫓아감', op: { homing: true, radiusMul: 1.4 },
+      fx: '유탄이 조준선 근처 좀비를 쫓아감 · 폭발 반경 ×1.4' },
+    o_tes_cap: { gun: 'g_tesla', tier: 'la', rounds: 66, name: '과충전 축전기', real: '초전도 축전기 뱅크', op: { dmgMul: 2.5, beamR: 0.45, wallPierce: true },
+      fx: '피해 ×2.5 · 굵은 빔이 벽까지 뚫음' },
+    o_tes_storm: { gun: 'g_tesla', tier: 'lb', rounds: 66, name: '연쇄 폭풍 코일', real: '3단 테슬라 코일', op: { chain: { n: 18, r: 6, keep: 0.9 }, stun: 1.5 },
+      fx: '번개 6 → 18마리 · 6칸까지 튐 · 1.5초 감전' },
+    o_tes_inf: { gun: 'g_tesla', tier: 'lc', rounds: 66, name: '영점 에너지 발전기', real: '연구소 금지 시제품 · 무한 충전', op: { infinite: true, rofMul: 2 },
+      fx: '셀을 안 씀(무한) · 연사 ×2' }
+  };
+  for (var lk in LEGEND_OP) if (LEGEND_OP.hasOwnProperty(lk)) opParts[lk] = LEGEND_OP[lk];
   (function () {
     for (var k in opParts) {
       if (!opParts.hasOwnProperty(k)) { continue; }
       var o = opParts[k], t = OP_TIER[o.tier];
-      o.price = t.price; o.unlockDay = t.day; o.icon = 'weapon_' + o.gun + (o.tier === 'mag' ? '_op' : '');   // 초대용량 탄창은 그 탄창을 끼운 총 그림
+      o.price = t.price; o.unlockDay = t.day; o.icon = 'weapon_' + o.gun + (o.tier === 'mag' ? '_op' : (/^l/.test(o.tier) ? '_' + k : ''));   // 전설 무기 파츠는 그 부품을 단 총 그림   // 초대용량 탄창은 그 탄창을 끼운 총 그림
       o.desc = (guns[o.gun] ? guns[o.gun].name + ' 전용 · ' : '') + o.fx;
     }
   })();
@@ -386,6 +430,11 @@
       guns[k] = g;
     }
     for (k in LEGEND_AMMO) if (LEGEND_AMMO.hasOwnProperty(k)) ammo[k] = LEGEND_AMMO[k];
+    for (k in LEGEND_OP) if (LEGEND_OP.hasOwnProperty(k)) {
+      var lo = LEGEND_OP[k];
+      lo.desc = guns[lo.gun].name + ' 전용 · ' + lo.fx;
+      if (lo.rounds && LEG_INCOME[lo.unlockDay]) { lo.price = Math.round(lo.rounds * LEG_INCOME[lo.unlockDay] / 10000) * 10000; lo.ultra = true; }
+    }
   })();
 
   var turrets = {
