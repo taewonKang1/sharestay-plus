@@ -86,7 +86,7 @@
     var k;
     for (k in D.turrets) if (D.turrets.hasOwnProperty(k)) basePrices.turrets[k] = D.turrets[k].price;
     for (k in D.turretUpgrades) if (D.turretUpgrades.hasOwnProperty(k)) basePrices.up[k] = { a: D.turretUpgrades[k].lv2Price, b: D.turretUpgrades[k].lv3Price };
-    ['guns', 'ammo', 'mags', 'parts'].forEach(function (t) {
+    ['guns', 'ammo', 'mags', 'parts', 'opParts'].forEach(function (t) {
       var tb = D[t] || {};
       for (var id in tb) if (tb.hasOwnProperty(id) && typeof tb[id].price === 'number') basePrices.shop.push([t, id, tb[id].price]);
     });

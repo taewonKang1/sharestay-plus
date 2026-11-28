@@ -846,6 +846,7 @@
     { id: 'turrets', label: '🛡️ 터렛' },
     { id: 'ammo', label: '🧃 탄약' },
     { id: 'gear', label: '🔧 탄창·파츠' },
+    { id: 'op', label: '⭐ 전설 파츠' },
     { id: 'house', label: '🏗️ 집·함정' },
     { id: 'decor', label: '🌼 꾸미기' }
   ];
@@ -905,11 +906,12 @@
     box.scrollTop = st;
   }
   function shopCard(it) {
-    var card = mk('div', 'card' + (it.locked ? ' locked' : '') + (shopRec && shopRec.id === it.id ? ' rec' : ''));
+    var card = mk('div', 'card' + (it.locked ? ' locked' : '') + (it.op ? ' op' : '') + (shopRec && shopRec.id === it.id ? ' rec' : ''));
     card.setAttribute('data-card', it.id);
     card.appendChild(iconBox(it.icon, it.id));
     var tx = mk('div', 'tx');
     tx.appendChild(mk('div', 'nm', it.name || '상품'));
+    if (it.real) tx.appendChild(mk('div', 'rl', it.real));
     if (it.desc) tx.appendChild(mk('div', 'ds', it.desc));
     var lockTxt = '';
     if (it.locked) lockTxt = '🔒 ' + (it.reason || '아직 잠겨 있어요');

@@ -254,6 +254,59 @@
     }
   };
 
+  // 전설(OP) 파츠: 일부러 밸런스를 깨는 후반 목표. 총마다 초대용량 탄창 + 2가지. 사면 그 총에 늘 적용(장착 불필요, 저장됨).
+  // 가격 = 20라운드(낮+밤 20번) 치 수입. 1라운드 수입 I(d) 는 봇 측정(터렛만·직접 사격 평균): I(11)≈3,500, I(13)≈4,200, I(16)≈6,500
+  //   → 탄창(11일차) 20×3,500 = 70,000 · 1단계(13일차) 20×4,200 ≈ 85,000 · 2단계(16일차, 무한 모드) 20×6,500 = 130,000
+  // op 효과 키: mag(탄창 수 고정), dmgMul, rofMul, reloadMul, pellets, pierce(+관통), pierceKeep(관통 뒤 피해 유지 비율),
+  //   wallPierce(벽 관통), noFalloff, steady(반동·퍼짐 제거, 남는 퍼짐 배수), twin(로켓 2발), cluster(자탄 n발)
+  var OP_TIER = { mag: { day: 11, price: 70000 }, a: { day: 13, price: 85000 }, b: { day: 16, price: 130000 } };
+  var opParts = {
+    o_pistol_drum: { gun: 'g_pistol', tier: 'mag', name: '100발 드럼 탄창', real: 'KCI 9mm 100연발 드럼', op: { mag: 100 },
+      fx: '탄창 17 → 100' },
+    o_pistol_ap: { gun: 'g_pistol', tier: 'a', name: '9mm +P+ 철갑탄', real: '텅스텐 심 고압탄', op: { dmgMul: 2.5, pierce: 3, pierceKeep: 0.9, noFalloff: true },
+      fx: '피해 ×2.5 · 4마리 관통 · 거리 감쇠 없음' },
+    o_pistol_g18: { gun: 'g_pistol', tier: 'b', name: '글록 18 연사 개조', real: '셀렉터 교체 · 1200RPM 기관권총', op: { rofMul: 5, reloadMul: 0.5, steady: 0.5 },
+      fx: '연사 240 → 1200발/분 · 반동 없음 · 장전 ×0.5' },
+    o_smg_drum: { gun: 'g_smg', tier: 'mag', name: '200발 쌍 C-MAG', real: '베타 C-MAG 이중 드럼 2개 연결', op: { mag: 200 },
+      fx: '탄창 30 → 200' },
+    o_smg_laser: { gun: 'g_smg', tier: 'a', name: '자이로 레이저 안정기', real: 'PEQ-15 레이저 + 자이로 개머리판', op: { steady: 0.15, rofMul: 1.25 },
+      fx: '반동·퍼짐 없음(레이저 직선) · 연사 +25%' },
+    o_smg_ap: { gun: 'g_smg', tier: 'b', name: '9mm 텅스텐 철갑탄', real: 'AP 고속탄 · 탄띠 급탄', op: { dmgMul: 2.2, pierce: 4, pierceKeep: 0.9, noFalloff: true, reloadMul: 0.5 },
+      fx: '피해 ×2.2 · 5마리 관통 · 감쇠 없음 · 장전 ×0.5' },
+    o_shotgun_drum: { gun: 'g_shotgun', tier: 'mag', name: '40발 드럼 탄창', real: '870 DM 개조 + 사이가 드럼', op: { mag: 40, boxReload: true },
+      fx: '탄창 6 → 40 · 한 번에 통째로 장전' },
+    o_shotgun_flechette: { gun: 'g_shotgun', tier: 'a', name: '플레셰트 다트탄', real: '12게이지 강철 다트 20알', op: { pellets: 20, pierce: 2, pierceKeep: 0.85, noFalloff: true },
+      fx: '알 8 → 20 · 3마리 관통 · 감쇠 없음' },
+    o_shotgun_aa12: { gun: 'g_shotgun', tier: 'b', name: 'AA-12 자동 개조', real: '오픈볼트 자동 산탄 · 300RPM', op: { rofMul: 4, dmgMul: 1.5, steady: 0.7 },
+      fx: '연사 75 → 300발/분 · 피해 ×1.5 · 반동 없음' },
+    o_ak_drum: { gun: 'g_assault', tier: 'mag', name: '150발 쌍드럼 탄창', real: 'RPK 75연발 드럼 ×2', op: { mag: 150 },
+      fx: '탄창 30 → 150' },
+    o_ak_zero: { gun: 'g_assault', tier: 'a', name: '반동 제로 격발 개조', real: 'AK-12 격발기 + 자이로 보정기 · 900RPM', op: { rofMul: 1.5, steady: 0.15 },
+      fx: '연사 600 → 900발/분 · 반동·퍼짐 없음' },
+    o_ak_bz: { gun: 'g_assault', tier: 'b', name: '7.62mm 철갑소이탄', real: 'BZ 철갑소이탄', op: { dmgMul: 2.2, pierce: 4, pierceKeep: 0.9, noFalloff: true, wallPierce: true },
+      fx: '피해 ×2.2 · 5마리 관통 · 벽 관통 · 감쇠 없음' },
+    o_awm_mag: { gun: 'g_sniper', tier: 'mag', name: '30발 확장 탄창', real: '.338 라푸아 대용량 박스 탄창', op: { mag: 30 },
+      fx: '탄창 5 → 30' },
+    o_awm_semi: { gun: 'g_sniper', tier: 'a', name: '반자동 가스 작동 개조', real: '볼트액션 → 가스 피스톤 반자동', op: { rofMul: 4, reloadMul: 0.5, steady: 0.4 },
+      fx: '연사 48 → 192발/분 · 반동 거의 없음 · 장전 ×0.5' },
+    o_awm_pen: { gun: 'g_sniper', tier: 'b', name: '.338 텅스텐 관통탄', real: '열화우라늄급 관통자 · 벽 관통', op: { dmgMul: 1.6, pierce: 98, pierceKeep: 1, wallPierce: true, noFalloff: true },
+      fx: '피해 ×1.6 · 줄에 선 좀비 전부 관통 · 벽 관통' },
+    o_rpg_mag: { gun: 'g_rocket', tier: 'mag', name: '12연발 회전 탄창', real: 'RG-6식 리볼버 탄창 개조', op: { mag: 12, rofMul: 2 },
+      fx: '탄창 4 → 12 · 연사 ×2' },
+    o_rpg_twin: { gun: 'g_rocket', tier: 'a', name: '쌍발 탄두', real: '한 번에 로켓 2발(서로 다른 좀비 추적)', op: { twin: true },
+      fx: '한 발 쏘면 로켓 2발 · 탄은 1발만 씀' },
+    o_rpg_cluster: { gun: 'g_rocket', tier: 'b', name: '집속 서모바릭 탄두', real: '열압력 탄두 + 자탄 6발', op: { cluster: 6, dmgMul: 1.5 },
+      fx: '피해 ×1.5 · 터지면 주변에 자탄 6발이 연쇄 폭발' }
+  };
+  (function () {
+    for (var k in opParts) {
+      if (!opParts.hasOwnProperty(k)) { continue; }
+      var o = opParts[k], t = OP_TIER[o.tier];
+      o.price = t.price; o.unlockDay = t.day; o.icon = 'weapon_' + o.gun;
+      o.desc = (guns[o.gun] ? guns[o.gun].name + ' 전용 · ' : '') + o.fx;
+    }
+  })();
+
   var turrets = {
     t_minigun: {
       name: '미니건', range: 7, rof: 7, dmg: 6, pellets: 1, rotSpeed: 180,
@@ -597,6 +650,8 @@
     ammo: ammo,
     mags: mags,
     parts: parts,
+    opParts: opParts,
+    opTier: OP_TIER,
     turrets: turrets,
     turretUpgrades: turretUpgrades,
     mounts: mounts,
@@ -635,6 +690,7 @@
           ammo.hasOwnProperty(uid) ||
           mags.hasOwnProperty(uid) ||
           parts.hasOwnProperty(uid) ||
+          opParts.hasOwnProperty(uid) ||
           turrets.hasOwnProperty(uid) ||
           mounts.hasOwnProperty(uid) ||
           expansions.hasOwnProperty(uid) ||

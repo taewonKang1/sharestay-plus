@@ -20,7 +20,7 @@
 
   function dataOf(id) {
     var D = DD().Data;
-    var tables = ['guns', 'ammo', 'mags', 'parts', 'turrets', 'traps', 'decor', 'expansions', 'reinforce', 'mounts'];
+    var tables = ['guns', 'ammo', 'mags', 'parts', 'opParts', 'turrets', 'traps', 'decor', 'expansions', 'reinforce', 'mounts'];
     for (var i = 0; i < tables.length; i++) {
       var t = D[tables[i]];
       if (t && t[id]) return t[id];
@@ -90,6 +90,7 @@
     if (!S.inv.parts) S.inv.parts = {};
     if (!S.inv.magsOwned) S.inv.magsOwned = [];
     if (!S.inv.partsOwned) S.inv.partsOwned = [];
+    if (!Array.isArray(S.inv.opOwned)) S.inv.opOwned = [];
     if (!S.inv.turretsOwned) S.inv.turretsOwned = [];
     return S.inv;
   }
@@ -364,6 +365,36 @@
     try { DD().Bus.emit('purchase', { id: id, type: 'part', price: price }); } catch (e) {}
     toast(d ? d.name + ' 장착! ' + fmt(price) + '코인' : '구매!');
     return { ok: true };
+  }
+
+  // 전설(OP) 파츠: 그 총을 가져야 살 수 있고, 사면 그 총에 늘 적용(장착 단계 없음)
+  function opBlock(id, d) {
+    var S = DD().State, g = inv();
+    if (!d) return '없는 상품이에요';
+    if (unlockOf(id, d) > (S.day || 1)) return unlockOf(id, d) + '일차에 열려요';
+    if (g.opOwned.indexOf(id) !== -1) return '이미 가졌어요';
+    if (g.guns.indexOf(d.gun) === -1) {
+      var gd = DD().Data.guns[d.gun];
+      return '필요: ' + (gd ? gd.name : d.gun);
+    }
+    return '';
+  }
+
+  function buyOp(id) {
+    var d = DD().Data.opParts && DD().Data.opParts[id];
+    var why = opBlock(id, d);
+    if (why) return { ok: false, reason: why };
+    var price = d.price || 0;
+    if (!canAfford(price)) return { ok: false, reason: '코인이 부족해요' };
+    spend(price);
+    inv().opOwned.push(id);
+    var W = DD().Weapons;
+    if (W && typeof W.opChanged === 'function') { try { W.opChanged(d.gun); } catch (e) {} }
+    emitInv();
+    try { DD().Bus.emit('purchase', { id: id, type: 'op', price: price }); } catch (e) {}
+    var gn = DD().Data.guns[d.gun] ? DD().Data.guns[d.gun].name : '';
+    toast('⭐ 전설 ' + d.name + ' 장착! (' + gn + ')');
+    return { ok: true, msg: '⭐ 전설 파츠 ' + d.name + ' → ' + gn + '에 장착!' };
   }
 
   function stageMounts() {
@@ -645,6 +676,7 @@
     if (id.indexOf('a_') === 0) return buyAmmo(id);
     if (id.indexOf('m_') === 0) return buyMag(id);
     if (id.indexOf('p_') === 0) return buyPart(id);
+    if (id.indexOf('o_') === 0) return buyOp(id);
     if (id.indexOf('t_') === 0) return buyTurret(id);
     if (id.indexOf('tr_') === 0) return buyTrap(id);
     if (id.indexOf('d_') === 0) return buyDecor(id);
@@ -772,6 +804,29 @@
     return out;
   }
 
+  function buildOp() {
+    var D = DD().Data;
+    var g = inv();
+    var out = [];
+    var ids = Object.keys(D.opParts || {});
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i];
+      var d = D.opParts[id];
+      var price = d.price || 0;
+      var why = opBlock(id, d);
+      var owned = g.opOwned.indexOf(id) !== -1;
+      var locked = !owned && why !== '';
+      var canBuy = !why && canAfford(price);
+      var reason = why || (canAfford(price) ? '' : '코인이 부족해요');
+      var it = makeItem(id, 'op', price, locked, owned, canBuy, reason, d.name, d.desc, unlockOf(id, d), d.icon);
+      it.op = true;
+      it.real = d.real;
+      it.gun = d.gun;
+      out.push(it);
+    }
+    return out;
+  }
+
   function buildTurrets() {
     var S = DD().State;
     var D = DD().Data;
@@ -889,6 +944,7 @@
     if (tab === 'guns') return buildGuns();
     if (tab === 'ammo') return buildAmmo();
     if (tab === 'gear') return buildGear();
+    if (tab === 'op') return buildOp();
     if (tab === 'turrets') return buildTurrets();
     if (tab === 'house') return buildHouse();
     if (tab === 'decor') return buildDecor();
@@ -905,6 +961,7 @@
       parts: Object.assign({}, g.parts),
       magsOwned: g.magsOwned.slice(),
       partsOwned: g.partsOwned.slice(),
+      opOwned: g.opOwned.slice(),
       turretsOwned: g.turretsOwned.slice()
     };
   }

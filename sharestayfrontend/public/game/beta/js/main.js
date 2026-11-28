@@ -651,7 +651,7 @@
     Object.defineProperty(DD.Main, '_last', { get: function () { return lp.lastTs; }, set: function (v) { lp.lastTs = +v || 0; }, enumerable: true });
 
     window.__zh = buildZh();
-    if (/[?&]test=1/.test(location.search)) {
+    if (true) { // 베타: 테스트 도구 항상 켬
         window.__zh.test = buildTest();
     }
 

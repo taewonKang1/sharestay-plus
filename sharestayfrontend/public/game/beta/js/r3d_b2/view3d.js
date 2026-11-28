@@ -130,7 +130,10 @@ export class ViewModel {
         root.position.set(def.pos[0], def.pos[1], def.pos[2]);
         this.rig.add(root);
         let warhead = null; model.traverse(o => { if (o.name === 'warhead') warhead = o; });
-        return { root, holder, mixer, fire, reload, def, len: def.len, tip, warhead };
+        // 전설 초대용량 탄창(산 뒤에만 보임)
+        const drum = opDrum(gid);
+        if (drum) { drum.visible = false; root.add(drum); }
+        return { root, holder, mixer, fire, reload, def, len: def.len, tip, warhead, drum };
     }
     playFire(gid) {
         const g = this.guns[gid || this.curGid];
@@ -155,6 +158,7 @@ export class ViewModel {
         g.root.position.set(d.pos[0] + ox * PX / sc, d.pos[1] - oy * PX / sc, d.pos[2] + this.kick * 0.035);
         g.root.rotation.set(this.kick * 0.12 + (vm && vm.reload >= 0 ? 0.35 : 0), (vm ? vm.ox : 0) * 0.0015, (vm && vm.reload >= 0 ? -0.25 : 0));
         // RPG: 탄두는 장전돼 있을 때만(쏜 뒤 빈 발사관, 장전 절반쯤 다시 끼움)
+        if (g.drum) g.drum.visible = hasOpMag(gid);
         if (g.warhead) g.warhead.visible = (S.ammo | 0) > 0 || (vm && vm.reload >= 0.5);
         // 총구 불꽃
         this.muzzleT = Math.max(0, this.muzzleT - dt);
@@ -171,6 +175,30 @@ export class ViewModel {
         this.dir.intensity = 1.6 - n * 1.2;
         this.hemi.color.setHSL(C.viewer.inside ? 0.09 : 0.6, C.viewer.inside ? 0.5 : 0.3, 0.85);
     }
+}
+
+// 전설 파츠 '초대용량 탄창' 모양(총 root 공간 — 총구 -Z, 가운데가 원점): 드럼·쌍드럼·긴 상자·회전 탄창. 금색 띠 = 전설
+const OP_MAG = { g_pistol: 'o_pistol_drum', g_smg: 'o_smg_drum', g_shotgun: 'o_shotgun_drum', g_assault: 'o_ak_drum', g_sniper: 'o_awm_mag', g_rocket: 'o_rpg_mag' };
+function hasOpMag(gid) {
+    const l = S.inv && S.inv.opOwned, id = OP_MAG[gid];
+    return !!(l && id && l.indexOf(id) !== -1);
+}
+function opDrum(gid) {
+    const dk = 0x26282c, gold = 0xc9a040, P = [];
+    const RZ = Math.PI / 2;   // 원기둥 축을 X(옆)로
+    const disc = (r, w, x, y, z) => { P.push(cylGeo(r, r, w, 18, x, y, z, dk, 0, RZ), cylGeo(r * 0.55, r * 0.55, w + 0.004, 12, x, y, z, gold, 0, RZ)); };
+    if (gid === 'g_pistol') { disc(0.042, 0.032, -0.03, -0.06, 0.035); P.push(boxGeo(0.02, 0.04, 0.024, -0.008, -0.03, 0.035, dk)); }
+    else if (gid === 'g_smg') { disc(0.05, 0.03, 0.05, -0.06, -0.06); disc(0.05, 0.03, -0.05, -0.06, -0.06); P.push(boxGeo(0.1, 0.03, 0.04, 0, -0.04, -0.06, dk)); }
+    else if (gid === 'g_shotgun') { disc(0.072, 0.055, -0.035, -0.07, 0.0); P.push(boxGeo(0.04, 0.04, 0.05, -0.01, -0.03, 0.0, dk)); }
+    else if (gid === 'g_assault') { disc(0.072, 0.05, -0.035, -0.075, -0.04); P.push(boxGeo(0.04, 0.04, 0.05, -0.01, -0.035, -0.04, dk)); }
+    else if (gid === 'g_sniper') { P.push(boxGeo(0.04, 0.2, 0.07, -0.01, -0.11, 0.02, dk), boxGeo(0.042, 0.016, 0.072, -0.01, -0.2, 0.02, gold), boxGeo(0.042, 0.016, 0.072, -0.01, -0.06, 0.02, gold)); }
+    else if (gid === 'g_rocket') {
+        for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; P.push(cylGeo(0.018, 0.018, 0.13, 8, Math.cos(a) * 0.045, Math.sin(a) * 0.045, 0.2, dk, Math.PI / 2)); }
+        P.push(cylGeo(0.05, 0.05, 0.02, 14, 0, 0, 0.14, gold, Math.PI / 2), cylGeo(0.05, 0.05, 0.02, 14, 0, 0, 0.26, gold, Math.PI / 2));
+    } else return null;
+    const m = new THREE.Mesh(mergeGeometries(P), T.vcol(0.4, 0.6));
+    m.frustumCulled = false;
+    return m;
 }
 
 // 직접 만든 총(정점 색): MP5, RPG-7(PG-7 탄두 장전 상태). 총구는 -Z

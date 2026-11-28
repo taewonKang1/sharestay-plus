@@ -1,12 +1,11 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-  <meta name="robots" content="noindex">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0c1020">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>[베타] 좀비 하우스 | ShareStay+</title>
+<title>좀비 하우스 | ShareStay+</title>
 <link rel="icon" href="assets/icon.png">
 <style>
   :root{
@@ -189,6 +188,10 @@
   .card.locked{opacity:.62;}
   .card.rec{box-shadow:0 0 0 3px var(--yellow);}
   .card.rec:after{content:"추천";position:absolute;top:-8px;left:8px;background:var(--yellow);color:#3a2a00;font-size:11px;font-weight:900;border-radius:6px;padding:1px 6px;}
+  .card.op{border-color:#b98a2e;background:linear-gradient(135deg,#2a2010 0%,var(--card) 55%);}
+  .card.op:after{content:"전설 OP";position:absolute;top:-8px;right:8px;background:linear-gradient(90deg,#ffcf4a,#ff7a2f);color:#3a1a00;font-size:11px;font-weight:900;border-radius:6px;padding:1px 6px;letter-spacing:.5px;}
+  .card.op .nm{color:#ffd770;}
+  .card .rl{font-size:11px;color:#c9a560;line-height:1.25;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .card.flash{animation:flash .6s ease;}
   @keyframes flash{0%{box-shadow:0 0 0 4px var(--green);background:#2f5a2a}100%{box-shadow:none}}
   .card .ic{width:50px;height:50px;flex:0 0 50px;border-radius:10px;background:#0c1020;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:26px;}
@@ -557,27 +560,28 @@
 
   <div id="toast-container"></div>
 
-  <script src="js/core.js?v=b1"></script>
-  <script src="js/config.js?v=b1"></script>
-  <script src="js/data.js?v=b1"></script>
-  <script src="js/maps.js?v=b1"></script>
-  <script src="js/assets.js?v=b1"></script>
-  <script src="js/map.js?v=b1"></script>
-  <script src="js/input.js?v=b1"></script>
-  <script src="js/audio.js?v=b1"></script>
-  <script src="js/player.js?v=b1"></script>
-  <script src="js/weapons.js?v=b1"></script>
-  <script src="js/zombies.js?v=b1"></script>
-  <script src="js/missiles.js?v=b1"></script>
-  <script src="js/turrets.js?v=b1"></script>
-  <script src="js/indoor.js?v=b1"></script>
-  <script src="js/house.js?v=b1"></script>
-  <script src="js/economy.js?v=b1"></script>
-  <script src="js/daynight.js?v=b1"></script>
-  <script src="js/ai.js?v=b1"></script>
-  <script src="js/gfx.js?v=b1"></script>
-  <script src="js/ui.js?v=b1"></script>
-  <script src="js/main.js?v=b1"></script>
-  <script type="module" src="js/r3d_b1/main3d.js"></script>
+  <script src="js/core.js?v=b2"></script>
+  <script src="js/config.js?v=b2"></script>
+  <script src="js/data.js?v=b2"></script>
+  <script src="js/maps.js?v=b2"></script>
+  <script src="js/assets.js?v=b2"></script>
+  <script src="js/map.js?v=b2"></script>
+  <script src="js/input.js?v=b2"></script>
+  <script src="js/audio.js?v=b2"></script>
+  <script src="js/player.js?v=b2"></script>
+  <script src="js/weapons.js?v=b2"></script>
+  <script src="js/zombies.js?v=b2"></script>
+  <script src="js/missiles.js?v=b2"></script>
+  <script src="js/turrets.js?v=b2"></script>
+  <script src="js/indoor.js?v=b2"></script>
+  <script src="js/house.js?v=b2"></script>
+  <script src="js/economy.js?v=b2"></script>
+  <script src="js/daynight.js?v=b2"></script>
+  <script src="js/ai.js?v=b2"></script>
+  <script src="js/gfx.js?v=b2"></script>
+  <script src="js/ui.js?v=b2"></script>
+  <script src="js/main.js?v=b2"></script>
+  <script src="js/betatools.js?v=b2"></script>
+  <script type="module" src="js/r3d_b2/main3d.js"></script>
 </body>
 </html>
