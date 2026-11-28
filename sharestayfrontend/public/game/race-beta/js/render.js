@@ -510,9 +510,9 @@
   // 색은 (지역, 분위기)마다 안개 16단계를 미리 문자열로 만들어 두고 고르기만 한다 (프레임마다 문자열을 만들지 않음).
   var FOG_STEPS = 16;
   var GROUND = {
-    city: { g1: [92, 96, 104], g2: [84, 88, 96], r1: [58, 58, 62], r2: [54, 54, 58], c1: [210, 210, 214], c2: [120, 120, 128], side: [150, 150, 156], face: [150, 150, 152] },
-    coast: { g1: [222, 200, 146], g2: [212, 189, 134], r1: [66, 66, 70], r2: [61, 61, 65], c1: [214, 40, 40], c2: [240, 240, 240], side: [235, 225, 190], face: [150, 128, 96] },
-    mountain: { g1: [52, 138, 52], g2: [44, 124, 44], r1: [60, 60, 60], r2: [55, 55, 55], c1: [214, 40, 40], c2: [240, 240, 240], side: [120, 110, 90], face: [86, 96, 78] }
+    city: { g1: [92, 96, 104], g2: [84, 88, 96], r1: [58, 58, 62], r2: [54, 54, 58], c1: [210, 210, 214], c2: [120, 120, 128], side: [150, 150, 156], face: [150, 150, 152], faceD: [120, 120, 124], faceL: [172, 172, 174], veg: [70, 96, 70] },
+    coast: { g1: [222, 200, 146], g2: [212, 189, 134], r1: [66, 66, 70], r2: [61, 61, 65], c1: [214, 40, 40], c2: [240, 240, 240], side: [235, 225, 190], face: [150, 126, 92], faceD: [110, 92, 70], faceL: [188, 166, 126], veg: [92, 122, 60] },
+    mountain: { g1: [52, 138, 52], g2: [44, 124, 44], r1: [60, 60, 60], r2: [55, 55, 55], c1: [214, 40, 40], c2: [240, 240, 240], side: [120, 110, 90], face: [70, 100, 62], faceD: [50, 76, 52], faceL: [128, 124, 110], veg: [30, 82, 40] }
   };
   // 다리 아래 물·계곡, 구조물 색 (지역과 상관없이 같고 분위기·안개만 탄다)
   var BRIDGE_COL = {
@@ -546,7 +546,7 @@
     pal = byR[mood] = {
       g: [ramp(G.g1), ramp(G.g2)], r: [ramp(G.r1), ramp(G.r2)], c: [ramp(G.c1), ramp(G.c2)],
       side: ramp(G.side), lane: ramp(lane), far: ramp(G.g2)[10],
-      face: ramp(G.face), frame: ramp(B.frame), steel: ramp(B.steel), rail: ramp(B.rail), post: ramp(B.post),
+      face: ramp(G.face), faceD: ramp(G.faceD), faceL: ramp(G.faceL), veg: ramp(G.veg), frame: ramp(B.frame), steel: ramp(B.steel), rail: ramp(B.rail), post: ramp(B.post),
       // 다리 스타일 1 바다, 2 계곡, 3 강
       wat: [null, [ramp(B.sea1), ramp(B.sea2)], [ramp(B.val1), ramp(B.val2)], [ramp(B.river1), ramp(B.river2)]]
     };
@@ -582,12 +582,21 @@
   var TUN_M = 0.55;            // 길 가장자리에서 벽까지(차선 폭 단위)
   var RAIL_M = 0.42;           // 길 가장자리에서 다리 난간까지(차선 폭 단위)
   var TUN_FOG = 16;
-  var tunRS = new Int16Array(264);       // 투영표 세그먼트별 그 터널의 입구 번호
+  var tunRS = new Int16Array(264);
+  // 굽은 터널에서 가까운 단면들이 함께 열어 둔 가로 범위(이 밖의 조명은 벽 뒤라 빛 번짐을 만들지 않는다)
+  var tunWinL = new Float32Array(264), tunWinR = new Float32Array(264);       // 투영표 세그먼트별 그 터널의 입구 번호
   var TB = { on: false, d: 0, enter: false, x0: 0, y0: 0, x1: 0, y1: 0 };   // 앞쪽 첫 경계(입구 또는 출구) 구멍
   var HOLE = { x0: 0, y0: 0, x1: 0, y1: 0 };
   var camTunPrev = 0, tunK = 0, tunEntry = 0, tunExitFlash = 0, skipSky = false, frameDt = 0;
   // 입구 위 산 모양 (m: 가로, 높이)
-  var MOUND = [-74, 0, -58, 7, -40, 13, -24, 17, -9, 19, 5, 18.5, 19, 16, 34, 12, 50, 8, 66, 3, 74, 0];
+  // 입구를 둘러싼 산(m: 가로, 높이). 뒤 능선은 넓고 높아 접근할 때 화면 양옆·위를 채우고, 앞 산자락에 입구가 박힌다
+  var MT_BACK = [-240, 0, -205, 16, -172, 28, -140, 38, -112, 49, -86, 55, -58, 62, -34, 57, -8, 66, 20, 60, 46, 64, 76, 53, 106, 46, 138, 37, 170, 25, 206, 13, 240, 0];
+  var MT_FRONT = [-125, 0, -104, 11, -82, 19, -62, 25, -42, 29, -24, 32, -6, 33, 12, 32, 30, 30, 48, 26, 68, 21, 90, 14, 110, 6, 125, 0];
+  function mtPath(ctx, A, x, y, sx, sy) {
+    ctx.moveTo(x + A[0] * sx, y - A[1] * sy);
+    for (var i = 2; i < A.length; i += 2) ctx.lineTo(x + A[i] * sx, y - A[i + 1] * sy);
+    ctx.closePath();
+  }
   var tunPalC = null;
   function tunPal() {
     if (tunPalC) return tunPalC;
@@ -695,11 +704,12 @@
       quad(ctx, x1 + lx1, ly1, lt1, x2 + lx2, ly2, lt2);
       // 빛 번짐·어둠 오려 내기용 (가까운 몇 개만)
       var lnMax = lvl >= 2 ? 40 : lvl >= 1 ? 20 : 10;
-      if ((tunK > 0.05 || getMood() === 'night') && tunLightN < lnMax && ly1 > -20 && ly1 < H) {
-        var lr = Math.max(1.5, ww1 * 0.12);
-        var La = lightRec(); La.k = 'tl'; La.x = x1 - lx1; La.y = ly1; La.r = lr;
-        var Lb = lightRec(); Lb.k = 'tl'; Lb.x = x1 + lx1; Lb.y = ly1; Lb.r = lr;
-        tunLightN += 2;
+      // 빛 번짐은 가까운 단면들을 통해 실제로 보이는 조명만 (굽은 곳 벽 뒤의 조명이 화면 가운데에 줄로 번지던 문제)
+      if ((tunK > 0.05 || getMood() === 'night') && tunLightN < lnMax && ly1 > -20 && ly1 < H && ly1 < V.clip[d]) {
+        var lr = Math.max(1.5, ww1 * 0.12), wl = tunWinL[d], wr = tunWinR[d];
+        var lxa = x1 - lx1, lxb = x1 + lx1;
+        if (lxa > wl && lxa < wr) { var La = lightRec(); La.k = 'tl'; La.x = lxa; La.y = ly1; La.r = lr; tunLightN++; }
+        if (lxb > wl && lxb < wr) { var Lb = lightRec(); Lb.k = 'tl'; Lb.x = lxb; Lb.y = ly1; Lb.r = lr; tunLightN++; }
       }
     }
   }
@@ -726,13 +736,41 @@
       return;
     }
     var flip = (seg.index & 1) ? -1 : 1;
+    var hs = seg.tun === 3 ? 0.72 : 1;          // 해안 곶은 조금 낮게
+    var sx = sc * flip, sy = sc * hs;
+    var hwm = ww / sc;                          // 구멍 반폭(m)
+    // 1) 뒤 능선 (그늘색) 2) 앞 산자락 3) 입구 둘레 깎은 비탈(밝은 바위) — 모두 구멍은 뺀다
+    ctx.fillStyle = pal.faceD[fs];
+    ctx.beginPath(); mtPath(ctx, MT_BACK, x, y, sx, sy); ctx.rect(x - ww, y - th, ww * 2, th); ctx.fill('evenodd');
     ctx.fillStyle = pal.face[fs];
+    ctx.beginPath(); mtPath(ctx, MT_FRONT, x, y, sx, sy); ctx.rect(x - ww, y - th, ww * 2, th); ctx.fill('evenodd');
+    ctx.fillStyle = pal.faceL[fs];
     ctx.beginPath();
-    ctx.moveTo(x + MOUND[0] * sc * flip, y - MOUND[1] * sc);
-    for (var i = 2; i < MOUND.length; i += 2) ctx.lineTo(x + MOUND[i] * sc * flip, y - MOUND[i + 1] * sc);
+    ctx.moveTo(x - (hwm + 11) * sc, y);
+    ctx.lineTo(x - (hwm + 3) * sc, y - (TUN_H + 6) * sc);
+    ctx.lineTo(x + (hwm + 3) * sc, y - (TUN_H + 6) * sc);
+    ctx.lineTo(x + (hwm + 11) * sc, y);
     ctx.closePath();
     ctx.rect(x - ww, y - th, ww * 2, th);
     ctx.fill('evenodd');
+    if (fxLevel >= 1 && sc > 0.25) {
+      // 나무(산: 침엽수 톱니, 해안: 낮은 덤불)를 앞 산자락 능선을 따라
+      ctx.fillStyle = pal.veg[fs];
+      ctx.beginPath();
+      var tall = seg.tun === 3 ? 2.2 : 5, step = seg.tun === 3 ? 5 : 4;
+      for (var i = 0; i < MT_FRONT.length - 2; i += 2) {
+        var ax = MT_FRONT[i], ay = MT_FRONT[i + 1], bx = MT_FRONT[i + 2], by = MT_FRONT[i + 3];
+        var len = Math.abs(bx - ax);
+        for (var t = 0; t < len; t += step) {
+          var px = ax + (bx - ax) * t / len, py = ay + (by - ay) * t / len - 0.5;
+          var hh = tall * (0.7 + ((i * 7 + t * 3) % 5) * 0.12);
+          ctx.moveTo(x + (px - step * 0.55) * sx, y - py * sy);
+          ctx.lineTo(x + px * sx, y - (py + hh) * sy);
+          ctx.lineTo(x + (px + step * 0.55) * sx, y - py * sy);
+        }
+      }
+      ctx.fill();
+    }
     // 콘크리트 갱문(테두리)
     var fw = sc * 0.9, fh = sc * 1.1;
     ctx.fillStyle = pal.frame[fs];
@@ -743,21 +781,59 @@
   }
 
   // 다리 세그먼트의 물·계곡(노면보다 drop m 낮게), 반대편 둑
+  // 다리 끝에서 가운데로 갈수록 땅이 내려간다 (계곡은 60m 에 걸쳐 22m, 물은 10m 에 걸쳐 6m): 양쪽 비탈이 보인다
+  function bridgeDrop(seg, k) {
+    var deep = seg.br === 2;
+    var D = deep ? 22 : 6, R = deep ? 30 : 5;
+    var e = k < seg.stN - k ? k : seg.stN - k;
+    if (e >= R) return D;
+    if (e <= 0) return 0;
+    var t = e / R;
+    return D * t * t * (3 - 2 * t);
+  }
+  function hash01(i) {
+    var h = Math.imul(i | 0, 2654435761) ^ 0x5bd1e995;
+    h = Math.imul(h ^ (h >>> 15), 2246822519);
+    return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+  }
+
+  // 다리 세그먼트의 물·계곡(노면보다 낮게), 반대편 둑
   function drawBridgeUnder(ctx, d, seg, pal, fs, mood) {
-    var drop = seg.br === 2 ? 22 : 6;
     var SC = V.sc, Y = V.y;
-    var wy1 = Math.floor(Y[d] + SC[d] * drop), wy2 = Math.floor(Y[d + 1] + SC[d + 1] * drop);
+    var dr1 = bridgeDrop(seg, seg.stK), dr2 = bridgeDrop(seg, seg.stK + 1);
+    var wy1 = Math.floor(Y[d] + SC[d] * dr1), wy2 = Math.floor(Y[d + 1] + SC[d + 1] * dr2);
     var nxt = V.seg[d + 1];
     if (!nxt || !nxt.br) {
-      // 다리 끝 너머 둑 (땅과 낮춘 물 사이)
+      // 다리 끝 너머 둑 (지역이 바뀌어 다리가 일찍 끝났을 때 땅과 낮춘 바닥 사이)
       ctx.fillStyle = pal.side[fs];
       var yt = Math.floor(Y[d + 1]);
       if (wy2 > yt) ctx.fillRect(0, yt, W, wy2 - yt);
     }
     if (wy2 >= H || wy1 <= wy2) return;
-    // 물은 낮은 각도로 멀리 보이므로 안개를 절반만 (뿌옇게 바래 물로 안 보이던 문제)
     var wb = (seg.index >> 1) & 1;
-    ctx.fillStyle = pal.wat[seg.br][wb][fs >> 1];
+    var f2 = fs >> 1;                   // 물·계곡은 낮은 각도로 멀리 보이므로 안개를 절반만 (계곡은 1/4)
+    if (seg.br === 2) f2 = fs >> 2;
+    if (seg.br === 2) {
+      // 계곡: 비탈(초록 바위) → 바닥(더 깊은 아지랑이) 가운데 강, 드문드문 바위
+      var e = seg.stK < seg.stN - seg.stK ? seg.stK : seg.stN - seg.stK;
+      var mid = Math.abs(seg.stK - (seg.stN >> 1));
+      if (e < 30) ctx.fillStyle = pal.faceD[f2];
+      else if (mid < 7) ctx.fillStyle = pal.wat[3][wb][f2 + 2];
+      else ctx.fillStyle = pal.wat[2][wb][f2 + 2];
+      ctx.fillRect(0, wy2, W, (wy1 > H ? H : wy1) - wy2);
+      if (fxLevel >= 1 && e >= 30 && mid >= 7 && wy1 - wy2 >= 1) {
+        var r = hash01(seg.index);
+        if (r < 0.5) {
+          ctx.fillStyle = pal.faceD[f2 + 2];
+          var rw = Math.max(1, SC[d] * 3), rh = Math.max(1, SC[d] * 1.2);
+          var rx = V.x[d] + (r * 2 - 0.5) * SC[d] * 60;
+          ctx.fillRect(rx, wy1 - rh, rw, rh);
+          ctx.fillRect(V.x[d] - (hash01(seg.index + 7) - 0.2) * SC[d] * 70, wy1 - rh * 0.8, rw * 0.7, rh * 0.8);
+        }
+      }
+      return;
+    }
+    ctx.fillStyle = pal.wat[seg.br][wb][f2];
     ctx.fillRect(0, wy2, W, (wy1 > H ? H : wy1) - wy2);
   }
 
@@ -880,7 +956,15 @@
     var bnd = -1;
     for (var q = 0; q < n; q++) {
       var sq = segs[q];
-      if (sq.tun) tunRS[q] = (q > 0 && segs[q - 1].tun) ? tunRS[q - 1] : q;
+      if (sq.tun) {
+        tunRS[q] = (q > 0 && segs[q - 1].tun) ? tunRS[q - 1] : q;
+        var wwq = SC[q] > 0 ? SC[q] * (V.half + TUN_M) * LWd : 1e9;
+        if (tunRS[q] === q) { tunWinL[q] = X[q] - wwq; tunWinR[q] = X[q] + wwq; }
+        else {
+          tunWinL[q] = Math.max(tunWinL[q - 1], X[q] - wwq);
+          tunWinR[q] = Math.min(tunWinR[q - 1], X[q] + wwq);
+        }
+      }
       if (bnd < 0 && q > 0 && (sq.tun ? 1 : 0) !== camTun && SC[q] > 0) bnd = q;
     }
     // 시야 끝까지 터널이면, 안개로 완전히 어두워지는 곳(약 216m)에서 관을 막고 그 너머는 그리지 않는다
@@ -907,7 +991,9 @@
     // 지평선 아래 바탕 (내리막 너머로 길이 내려가 보일 때 드러나는 먼 땅)
     var farPal = palette(getRegion(), mood);
     if (!skipSky) {
-      ctx.fillStyle = farPal.far;
+      // 다리 위면 먼 바탕도 그 다리 아래 풍경(바다·강·계곡) 색으로
+      var s0 = segs[1] || segs[0];
+      ctx.fillStyle = s0.br ? palette(s0.region || 'city', mood).wat[s0.br][0][9] : farPal.far;
       ctx.fillRect(0, HORIZON - 2, W, H - HORIZON + 2);
     }
     var drawnCount = 0;
@@ -1490,7 +1576,7 @@
   function drawWeather(ctx) {
     var mood = getMood();
 
-    if (mood === 'rain' && tunK < 0.5) {
+    if (mood === 'rain' && tunK < 0.3) {
       ctx.fillStyle = 'rgba(100,120,140,0.15)';
       ctx.fillRect(0, 0, W, H);
       if (!rainInit) initRain();
@@ -1627,6 +1713,8 @@
     }
     if (DD.Bus && DD.Bus.on) {
       DD.Bus.on('nitro:start', function () { addShake(2.2, 0.35); fovVel -= 0.9; });
+      // 시험용 지역 강제 전환: 배경을 겹쳐 바꾸지 않고 바로 새 지역으로 (이전 지역 배경이 남아 보이던 문제)
+      DD.Bus.on('region:forced', function () { bgFade = 0; bgPrevR = null; bgCurR = null; });
       DD.Bus.on('crash', function (p) {
         var major = p && (p.type === 'major' || p.kind === 'major');
         addShake(major ? 4 : 2, major ? 0.45 : 0.25);
@@ -2106,6 +2194,7 @@
     draw: draw,
     setFxLevel: setFxLevel,
     getFxLevel: getFxLevel,
-    getQuality: getFxLevel
+    getQuality: getFxLevel,
+    tunnelK: function () { return tunK; }
   };
 })();

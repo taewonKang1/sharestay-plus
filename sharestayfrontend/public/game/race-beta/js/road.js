@@ -741,11 +741,17 @@
     if (REGION_ORDER.indexOf(r) < 0) return;
     buildRegion = r;
     regionTimer = 0;
+    if (gen.st) { gen.stStyle = gen.st === 1 ? ST_TABLE[r].tStyle : ST_TABLE[r].bStyle; gen.stRegion = r; }
     for (var i = 0; i < segments.length; i++) {
       segments[i].region = r;
+      // 이미 만든 터널·다리도 새 지역의 모양으로 (바다 다리가 산에 남지 않게)
+      var T = ST_TABLE[r];
+      if (segments[i].tun) segments[i].tun = T.tStyle;
+      if (segments[i].br) segments[i].br = T.bStyle;
       placeProps(segments[i], r);
     }
     if (DD.State) DD.State.region = r;
+    if (DD.Bus) DD.Bus.emit('region:forced', { region: r });
   }
 
   // 시험용: 다음 터널(kind 'tunnel')이나 다리('bridge')의 입구 60m 앞으로 순간 이동한다.
