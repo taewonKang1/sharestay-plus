@@ -102,10 +102,13 @@
     var g = map && map.stairGeomAt ? map.stairGeomAt(x, y) : null;
     if (g) return { z: map.rampZ(g, x, y), fl: g.fl, ramp: g };
     var f = Math.round(refZ);
-    if (f < 0) f = 0; else if (f > 2) f = 2;
+    var fmin = map && map.minFloor ? map.minFloor() : 0;   // 2부 지하층이 있으면 -1
+    if (f < fmin) f = fmin; else if (f > 2) f = 2;
     if (map && map.cell) {
       var cx = Math.floor(x), cy = Math.floor(y);
       while (f > 0) { var c = map.cell(cx, cy, f); if (c !== ' ' && c !== 'V') break; f--; }
+      // 1층의 지하 계단 구멍(V) 위: 지하 바닥으로
+      if (f === 0 && fmin < 0 && map.cell(cx, cy, 0) === 'V') f = -1;
     }
     return { z: f, fl: f, ramp: null };
   }
@@ -114,6 +117,7 @@
     var g = map && map.stairGeomAt ? map.stairGeomAt(x, y) : null;
     if (g) return g.to + 1 - 0.04;
     var f = Math.floor(gz + 0.001);
+    if (f < 0) return f + 1 - 0.04;   // 지하: 어디나 천장(1층 바닥 판)
     if (map && map.inFoot && map.inFoot(x, y) && !(map.isBooth && map.isBooth(Math.floor(x), Math.floor(y)))) return f + 1 - 0.04;
     return 99;
   }
@@ -139,7 +143,7 @@
   var stairCellKey = '';
   var stairCd = 0;
   var FLOOR_NAMES = ['1층', '2층', '3층'];
-  function floorName(f) { return FLOOR_NAMES[f] || ((f + 1) + '층'); }
+  function floorName(f) { return f < 0 ? '지하' : (FLOOR_NAMES[f] || ((f + 1) + '층')); }
   // st: Map 계단 {fl,x,y,to,land}
   function useStair(st, how) {
     if (!st || stairCd > 0) return false;
@@ -165,7 +169,7 @@
     unstick();
     DD.Bus.emit('floor:change', { floor: st.to, from: from, how: how || 'walk' });
     var hf = DD.Map && DD.Map.getHeartFloor ? DD.Map.getHeartFloor() : 2;
-    var tip = st.to === hf ? ' — 💰 금고가 있는 층' : (st.to > 0 ? ' — 발코니로 나가 아래 마당 좀비를 쏠 수 있어요' : '');
+    var tip = st.to === hf ? ' — 💰 금고가 있는 층' : (st.to > 0 ? ' — 발코니로 나가 아래 마당 좀비를 쏠 수 있어요' : st.to < 0 ? ' — 🧪 지하 연구소' : '');
     DD.Bus.emit('toast', { text: (st.to > from ? '⬆ ' : '⬇ ') + floorName(st.to) + tip, duration: 1800 });
     if (DD.Audio && DD.Audio.play) { try { DD.Audio.play('ui'); } catch (e) { } }
     return true;
@@ -177,13 +181,14 @@
     if (!map || !map.stairAt) return;
     // 경사로 계단: 디딘 높이가 층을 정한다(경사로 아래 절반 = 아래층, 위 절반 = 위층)
     var nf = grounded ? Math.round(curGround) : Math.floor(DD.State.pz + 0.3);   // 공중: 발 높이로(발코니에서 뛰어내리면 반쯤 떨어졌을 때 1층)
-    if (nf < 0) nf = 0; else if (nf > 2) nf = 2;
+    var nfMin = map.minFloor ? map.minFloor() : 0;
+    if (nf < nfMin) nf = nfMin; else if (nf > 2) nf = 2;
     var from = DD.State.floor | 0;
     if (nf !== from) {
       DD.State.floor = nf;
       DD.Bus.emit('floor:change', { floor: nf, from: from, how: 'walk' });
       var hf = DD.Map && DD.Map.getHeartFloor ? DD.Map.getHeartFloor() : 2;
-      var tip = nf === hf ? ' — 💰 금고가 있는 층' : (nf > 0 && nf > from ? ' — 발코니로 나가 아래 마당 좀비를 쏠 수 있어요' : '');
+      var tip = nf === hf ? ' — 💰 금고가 있는 층' : (nf > 0 && nf > from ? ' — 발코니로 나가 아래 마당 좀비를 쏠 수 있어요' : nf < 0 ? ' — 🧪 지하 연구소' : '');
       DD.Bus.emit('toast', { text: (nf > from ? '⬆ ' : '⬇ ') + floorName(nf) + tip, duration: 1800 });
       return;
     }
@@ -264,6 +269,7 @@
       for (var cy = minY; cy <= maxY; cy++) {
         if (solidAt(cx, cy, fl)) {
           if (airFl > 0 && DD.Map.cell) { var ac = DD.Map.cell(cx, cy, airFl); if ((ac === ' ' || ac === 'V') && !solidAt(cx, cy, 0)) continue; }
+          if (fl < 0) return true;   // 지하: 칸 전체가 바위·벽
           // 집 바깥벽: 얇은 판만 막는다(판까지 다가갈 수 있음)
           var tb = DD.Map.thinBoxes ? DD.Map.thinBoxes(cx, cy) : null;
           if (!tb) return true;

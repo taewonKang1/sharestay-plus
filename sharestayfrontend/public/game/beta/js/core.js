@@ -8,6 +8,7 @@
   // ---------------------------------------------------------------------------
   function freshState() {
     return {
+      act2: null,
       state: 'menu',
       day: 1,
       phase: 'day',
@@ -307,13 +308,16 @@
         return { id: d.id, did: d.did, x: d.x, y: d.y };
       }),
       mission: s.mission,
-      totalKills: s.totalKills || 0
+      totalKills: s.totalKills || 0,
+      act2: s.act2 ? JSON.parse(JSON.stringify(s.act2)) : null   // 2부(js/act2.js), 없으면 null
     };
   }
 
   function applyProgress(p) {
     if (!p) return;
     var s = DD.State;
+    s.act2 = (p.act2 && DD.Act2 && DD.Act2.sanitize) ? DD.Act2.sanitize(p.act2) : null;
+    if (DD.Act2 && DD.Act2.syncMounts) DD.Act2.syncMounts();
     if (typeof p.day === 'number') s.day = p.day;
     if (typeof p.coins === 'number') s.coins = p.coins;
     if (typeof p.weapon === 'string') s.weapon = p.weapon;

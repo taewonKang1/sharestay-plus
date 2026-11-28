@@ -9,8 +9,8 @@
     ];
     var UPD = {
         menu:     ['Input', 'Render', 'UI'],
-        day:      ['Input', 'Player', 'Weapons', 'DayNight', 'Turrets', 'House', 'FX', 'Render', 'UI'],
-        night:    ['Input', 'Player', 'Weapons', 'DayNight', 'Zombies', 'Turrets', 'House', 'AI', 'FX', 'Render', 'UI'],
+        day:      ['Input', 'Player', 'Weapons', 'Act2', 'DayNight', 'Turrets', 'House', 'FX', 'Render', 'UI'],
+        night:    ['Input', 'Player', 'Weapons', 'DayNight', 'Zombies', 'Act2', 'Turrets', 'House', 'AI', 'FX', 'Render', 'UI'],
         shop:     ['Input', 'DayNight', 'FX', 'Render', 'UI'],
         house:    ['Input', 'DayNight', 'FX', 'Render', 'UI'],
         paused:   ['Input', 'Render', 'UI'],

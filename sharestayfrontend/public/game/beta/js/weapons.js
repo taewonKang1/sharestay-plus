@@ -310,6 +310,7 @@
   function bulletPassable(cx, cy, fl) {
     var Map = DD.Map;
     if (!Map || typeof Map.cell !== 'function') return true;
+    if (fl < 0) return !Map.isSolid(cx, cy, 'ray', fl);   // 2부 지하층
     if (fl > 0) {
       // 위층: 바닥·창문·바깥 허공(창밖 마당으로)은 통과, 벽·계단·금고는 막힘
       var u = Map.cell(cx, cy, fl);
@@ -353,7 +354,7 @@
     var dirY = Math.sin(angle);
     var mapX = Math.floor(x);
     var mapY = Math.floor(y);
-    var TB = DD.Map && DD.Map.thinBoxes;
+    var TB = fl < 0 ? null : (DD.Map && DD.Map.thinBoxes);
     // 바깥벽 칸 안쪽 절반에 서 있으면: 그 칸의 판부터 검사
     if (TB && !bulletPassable(mapX, mapY, fl)) {
       var sb = TB(mapX, mapY);

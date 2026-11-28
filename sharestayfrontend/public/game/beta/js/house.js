@@ -214,7 +214,7 @@
       items.push({ kind: 'heart', id: 'heart', cost: heartCost });
     }
     var I = window.DD.Indoor;
-    if (I) for (var g = 0; g < 2; g++) {
+    if (I) for (var g = -1; g < 2; g++) {   // -1: 2부 지하 방폭문
       var gc = I.gateRepairCost(g);
       if (gc > 0) items.push({ kind: 'gate', id: g, cost: gc });
     }
@@ -431,7 +431,7 @@
   }
 
   function damageHeart(n) {
-    var actual = n * getHeartDmgMul() * earlyHeartMul();
+    var actual = n * getHeartDmgMul() * earlyHeartMul() * (window.DD.Act2 && window.DD.Act2.heartMul ? window.DD.Act2.heartMul() : 1);
     S.heartHp -= actual;
     Bus.emit('heart:hit', { damage: actual, remaining: Math.max(0, S.heartHp) });
     var ratio = S.heartMaxHp > 0 ? S.heartHp / S.heartMaxHp : 1;

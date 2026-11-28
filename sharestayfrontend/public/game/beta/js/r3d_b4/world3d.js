@@ -5,6 +5,7 @@ import * as THREE from '../vendor/three/three.module.min.js';
 import { mergeGeometries } from '../vendor/three/BufferGeometryUtils.js';
 import { FH, THIN, RAIL, GB, GBSet, rng, boxGeo, cylGeo, sphGeo, paint } from './geo3d.js';
 import * as T from './tex3d.js';
+import { Basement } from './act2_3d.js';
 
 const DD = window.DD;
 const S = DD.State;
@@ -107,6 +108,7 @@ export class World {
         this.doors = [];
         this.lamps = [];
         this.ceilLamps = [[], [], []];
+        if (this.basement) { this.basement.dispose(); this.basement = null; }
         // 이 판에서 만든 텍스처·재료(아틀라스·러그) 해제
         for (const m of (this.owned || [])) { if (m.map) m.map.dispose(); m.dispose(); }
         this.owned = [];
@@ -134,6 +136,8 @@ export class World {
         this.buildStairs();
         this.buildRoof();
         this.buildScenery();
+        // 2부 지하층(js/r3d/act2_3d.js)
+        if (M.hasBasement && M.hasBasement()) { this.basement = new Basement(this); this.basement.build(); }
         this.syncSegments(true);
     }
 
@@ -142,7 +146,19 @@ export class World {
         const M = DD.Map, mats = this.mats, set = new GBSet();
         const g = set.get('grass');
         const R = 70;
-        g.quad([16 - R, 0, 16 + R], [16 + R, 0, 16 + R], [16 + R, 0, 16 - R], [16 - R, 0, 16 - R], 5);
+        // 2부 지하 계단 구멍(1층 V·L 칸): 잔디에 네모 구멍
+        let hb = null;
+        if (M.hasBasement && M.hasBasement()) for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+            const c = M.cell(x, y, 0);
+            if (c !== 'V' && c !== 'L') continue;
+            hb = hb ? [Math.min(hb[0], x), Math.min(hb[1], y), Math.max(hb[2], x + 1), Math.max(hb[3], y + 1)] : [x, y, x + 1, y + 1];
+        }
+        const gq = (x0, z0, x1, z1) => { if (x1 > x0 && z1 > z0) g.quad([x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0], 5); };
+        if (!hb) gq(16 - R, 16 - R, 16 + R, 16 + R);
+        else {
+            gq(16 - R, 16 - R, 16 + R, hb[1]); gq(16 - R, hb[3], 16 + R, 16 + R);
+            gq(16 - R, hb[1], hb[0], hb[3]); gq(hb[2], hb[1], 16 + R, hb[3]);
+        }
         const road = set.get('asphalt'), dirt = set.get('dirt'), sp = set.get('spawn');
         const isRoad = (x, y) => { const c = M.cell(x, y); return c === ',' || c === 'S'; };
         for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
@@ -331,7 +347,7 @@ export class World {
             for (let y = fp[1]; y <= fp[3]; y++) for (let x = fp[0]; x <= fp[2]; x++) {
                 const qx0 = Math.max(x, rx0), qx1 = Math.min(x + 1, rx1), qz0 = Math.max(y, rz0), qz1 = Math.min(y + 1, rz1);
                 if (qx1 <= qx0 || qz1 <= qz0) continue;
-                const hole = fl >= 1 && fl <= 2 && (M.cell(x, y, fl) === 'V' || M.cell(x, y, fl) === 'L');
+                const hole = fl <= 2 && (M.cell(x, y, fl) === 'V' || M.cell(x, y, fl) === 'L');   // fl 0: 2부 지하 계단 구멍
                 if (fl <= 2 && !hole) {
                     const key = fl === 0 ? (x >= kx0 ? 'tile' : 'floor0') : 'floor' + fl;
                     set.get(key).quad([qx0, ytop, qz1], [qx1, ytop, qz1], [qx1, ytop, qz0], [qx0, ytop, qz0], key === 'floor2' ? 1 : 1.5);
@@ -676,7 +692,7 @@ export class World {
         }
         const mats = this.mats;
         this.add(set.meshes(k => k === 'tread' ? mats.tread : k === 'riser' ? mats.trim : k === 'rail' ? mats.vcol :
-            k === 'floorTop1' ? mats.floor1 : k === 'floorTop2' ? mats.floor2 : null, { shadows: true }));
+            k === 'floorTop0' ? mats.floor0 : k === 'floorTop1' ? mats.floor1 : k === 'floorTop2' ? mats.floor2 : null, { shadows: true }));
     }
     // 두 점 사이 기울어진 가는 막대(정점 색 GB 에 직접 사각기둥으로)
     slantRail(gb, a, b, t, col) {
@@ -889,6 +905,7 @@ export class World {
         this.mats.glass.emissiveIntensity = 0.55 * e * inn;
         this.mats.glassUp.emissiveIntensity = 0.8 * e * inn;
         this.mats.lamp.emissiveIntensity = 0.3 + 2.2 * e;
+        if (this.basement) this.basement.update(dt, viewer);
     }
 }
 

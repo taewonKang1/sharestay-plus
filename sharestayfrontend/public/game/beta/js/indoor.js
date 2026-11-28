@@ -110,11 +110,12 @@
   function mountAvailable(m) { return !isInnerMount(m) || isUnlocked(m.id); }
 
   // 계단 철문
-  function gateMax() {
+  // g = -1: 2부 지하 방폭문(지하 계단 발치) — 철문보다 1.5배 튼튼
+  function gateMax(g) {
     var r = (Data().reinforce || {})[S().reinforce] || { doorHp: 180 };
-    return Math.round(r.doorHp * (D().gate ? D().gate.hpMul : 2) * cfg('houseHp'));
+    return Math.round(r.doorHp * (D().gate ? D().gate.hpMul : 2) * cfg('houseHp') * (g === -1 ? 1.5 : 1));
   }
-  function gate(g) { var o = st().gates[g]; if (o && o.hp > gateMax()) o.hp = gateMax(); return o || null; }
+  function gate(g) { var o = st().gates[g]; if (o && o.hp > gateMax(g)) o.hp = gateMax(g); return o || null; }
   function gateStair(g) {
     var sts = DD.Map && DD.Map.getStairs ? DD.Map.getStairs() : [];
     for (var i = 0; i < sts.length; i++) if (sts[i].fl === g && sts[i].to > g) return sts[i];
@@ -141,7 +142,7 @@
     emit('gate:hit', { gate: stair.fl, hp: o.hp, x: gp.x, y: gp.y, fl: stair.fl });
     if (o.hp <= 0) {
       emit('gate:broken', { gate: stair.fl, x: gp.x, y: gp.y, fl: stair.fl });
-      if (DD.UI && DD.UI.showBanner) DD.UI.showBanner('⚠️ ' + (stair.fl + 1) + '층 계단 철문이 부서졌어요!', 'danger', 2500);
+      if (DD.UI && DD.UI.showBanner) DD.UI.showBanner('⚠️ ' + (stair.fl < 0 ? '지하 방폭문' : (stair.fl + 1) + '층 계단 철문') + '이 부서졌어요!', 'danger', 2500);
       if (DD.FX) for (var i = 0; i < 6; i++) DD.FX.effect('spark', gp.x + (i - 3) * 0.08, gp.y, { fl: stair.fl, z: 0.2 + i * 0.08, life: 0.4, color: '#c8c8c8' });
     }
   }
@@ -162,7 +163,7 @@
   function gateRepairCost(g) {
     var o = gate(g);
     if (!o) return 0;
-    var lost = gateMax() - o.hp;
+    var lost = gateMax(g) - o.hp;
     if (lost <= 0) return 0;
     return Math.max(5, Math.ceil(lost * ((Data().economy || {}).repairCostPerHp || 0.15)));
   }
@@ -194,10 +195,10 @@
     if (!dayOk(d.unlockDay)) return { ok: false, reason: d.unlockDay + '일차에 열려요' };
     if (!canSpend(d.price)) return { ok: false, reason: '코인이 부족해요' };
     spend(d.price);
-    st().gates[g] = { hp: gateMax() };
+    st().gates[g] = { hp: gateMax(g) };
     emit('indoor:bought', { kind: 'gate', id: g });
     emit('purchase', { id: 'gate' + g, type: 'indoor', price: d.price });
-    return { ok: true, msg: gateName(g) + ' 설치! (체력 ' + fmt(gateMax()) + ')' };
+    return { ok: true, msg: gateName(g) + ' 설치! (체력 ' + fmt(gateMax(g)) + ')' };
   }
   function repairGate(g) {
     var n = nightNo(); if (n) return n;
@@ -205,7 +206,7 @@
     if (!o || c <= 0) return { ok: false, reason: '멀쩡해요' };
     if (!canSpend(c)) return { ok: false, reason: '코인이 부족해요' };
     spend(c);
-    o.hp = gateMax();
+    o.hp = gateMax(g);
     emit('segment:repaired', { id: 'gate' + g, hp: o.hp });
     return { ok: true, msg: gateName(g) + ' 수리 완료' };
   }
@@ -232,7 +233,7 @@
     if (id === 'in_vault') return buyVault();
     return { ok: false, reason: '없는 상품이에요' };
   }
-  function gateName(g) { return (g + 1) + '층→' + (g + 2) + '층 계단 철문'; }
+  function gateName(g) { return g < 0 ? '지하 방폭문' : (g + 1) + '층→' + (g + 2) + '층 계단 철문'; }
 
   // 상점 '집' 탭 카드(economy.js makeItem 형식)
   function shopItems() {
@@ -300,7 +301,7 @@
   function morningPatch(frac) {
     var gs = st().gates, n = 0;
     for (var k in gs) if (gs.hasOwnProperty(k) && gs[k]) {
-      var floor = Math.round(gateMax() * frac);
+      var floor = Math.round(gateMax(+k) * frac);
       if (gs[k].hp < floor) { gs[k].hp = floor; n++; }
     }
     return n;
@@ -309,12 +310,12 @@
   // 렌더러용: 철문·금고 장치
   function getDefenses() {
     var out = [], gs = st().gates;
-    for (var g = 0; g < 2; g++) {
+    for (var g = -1; g < 2; g++) {
       var o = gs[g], sr = gateStair(g);
       if (!o || !sr) continue;
       // 경사로 발치 가장자리(좀비가 오르기 시작하는 곳)를 가로질러 선다
       var gp = gatePos(sr);
-      out.push({ kind: 'gate', gate: g, fl: g, x: gp.x, y: gp.y, nx: gp.nx, ny: gp.ny, stairX: sr.x, stairY: sr.y, hp: o.hp, maxHp: gateMax(), broken: o.hp <= 0 });
+      out.push({ kind: 'gate', gate: g, fl: g, x: gp.x, y: gp.y, nx: gp.nx, ny: gp.ny, stairX: sr.x, stairY: sr.y, hp: o.hp, maxHp: gateMax(g), broken: o.hp <= 0 });
     }
     if (st().vault > 0) { var h = heart(); out.push({ kind: 'vault', fl: h.fl, x: h.x, y: h.y, level: st().vault, zapT: zapT }); }
     return out;

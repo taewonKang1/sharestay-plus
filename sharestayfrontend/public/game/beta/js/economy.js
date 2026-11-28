@@ -337,6 +337,28 @@
     return { ok: true, msg: d.name + ' +' + n + '발' };
   }
 
+  // 탄약 대량 구매: packs 묶음(또는 'max' = 살 수 있는 만큼, 최대 999묶음)을 한 번에
+  function buyAmmoBulk(id, packs) {
+    var S = DD().State;
+    if (S.phase === 'night') return { ok: false, reason: '밤에는 상점이 닫혀요' };
+    var d = DD().Data.ammo && DD().Data.ammo[id];
+    if (!d) return { ok: false, reason: '없는 상품이에요' };
+    if (id === 'a_pistol') return { ok: false, reason: '권총탄은 무제한이에요' };
+    if (unlockOf(id, d) > (S.day || 1)) return { ok: false, reason: unlockOf(id, d) + '일차에 열려요' };
+    var price = d.price || 0;
+    var n = packs === 'max' ? (price > 0 ? Math.floor((S.coins || 0) / price) : 999) : Math.max(1, packs | 0);
+    n = Math.min(999, n);
+    if (n < 1 || !canAfford(price * n)) return { ok: false, reason: '코인이 부족해요' };
+    spend(price * n);
+    var rounds = (d.packSize || 10) * n;
+    if (isSpecialAmmo(id)) { addSpecial(id, rounds); autoLoadSpecial(id); }
+    else giveAmmo(id, rounds);
+    emitInv();
+    try { DD().Bus.emit('purchase', { id: id, type: 'ammo', price: price * n }); } catch (e) {}
+    toast(d.name + ' +' + rounds + '발');
+    return { ok: true, msg: d.name + ' +' + rounds + '발 (' + n + '묶음, ' + fmt(price * n) + '코인)' };
+  }
+
   function buyMag(id) {
     var g = inv();
     if (g.magsOwned.indexOf(id) !== -1) return { ok: false, reason: '이미 가졌어요' };
@@ -1093,6 +1115,7 @@
     mountName: mountName,
     dataOf: dataOf,
     buy: buy,
+    buyAmmoBulk: buyAmmoBulk,
     getInventory: getInventory,
     equipWeapon: equipWeapon,
     equipPart: equipPart,

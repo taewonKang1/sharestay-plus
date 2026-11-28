@@ -16,6 +16,13 @@
     box.appendChild(btn('🧪 베타 도구', function () { open = !open; inner.style.display = open ? 'block' : 'none'; }));
     inner.appendChild(btn('+10만 코인', function () { T().giveCoins(100000); save(); }));
     [5, 11, 13, 16].forEach(function (d) { inner.appendChild(btn(d + '일차로', function () { T().setDay(d); save(); })); });
+    inner.appendChild(btn('2부로 (16일차)', function () {
+      var S = DD.State; S.endless = true; S.day = 16;
+      if (DD.Act2 && DD.Act2._fresh) S.act2 = DD.Act2._fresh(16);
+      save();
+      alert('2부(16일차)로 저장했어요. 새로고침 후 「이어하기」를 누르세요.');
+      location.reload();
+    }));
     inner.appendChild(btn('낮/밤 넘기기', function () { T().skipPhase(); }));
     box.appendChild(inner);
     document.body.appendChild(box);

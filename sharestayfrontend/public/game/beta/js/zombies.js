@@ -582,6 +582,7 @@
     if (updateAbilities(z, dt, d)) { return; }
 
     var speed = z.speed * z.slowMul;
+    if (z.buffT > 0) { z.buffT -= dt; speed *= z.buffMul || 1; }   // 2부 보스 '야근 명령'
     if (z.blinkT > 0 && d.blink) { speed *= d.blink.speedMul; }
     if (z.dashT > 0 && d.dash) { speed *= d.dash.speedMul; }
 
@@ -653,6 +654,8 @@
       return;
     }
 
+    // 2부 탐사 구역의 잠든 좀비(낮): 플레이어를 보기 전엔 제자리
+    if (z.guard) { z.state = 'queue'; z.frame = 0; return; }
     // 3) 집으로: 흐름장을 따라가다 막힌 구간을 부수고, 계단을 오르고, 금고로
     setMode(z, 'house');
     // 리모컨 리: 금고 층에서 금고가 가까우면 멈춰 서서 금고에 침을 뱉는다
@@ -956,7 +959,7 @@
 
   // ---------------------------------------------------------------- 메인 루프
   function update(dt) {
-    if (S().state !== 'night') { return; }
+    if (S().state !== 'night' && !(Z.dayRun && S().state === 'day')) { return; }   // dayRun: 2부 낮 탐사(js/act2.js)
     Z._time += dt;
     // 1층 흐름장: 벽 비용이 바뀌었을 때만 다시 계산(위층은 불러올 때 한 번)
     if (DD.Map && DD.Map.tick) { DD.Map.tick(dt); }
@@ -1043,6 +1046,8 @@
     if (z.state === 'dying' || z.state === 'spawn') { return; }
     var d = zdef(z.type) || {};
     if (z.blinkT > 0 && d.blink) { n *= d.blink.dmgTaken; }
+    // 2부(js/act2.js): 연구 피해 보너스·방호복 등
+    if (DD.Act2 && DD.Act2.dmgMul) { n *= DD.Act2.dmgMul(z, source); z._hitT = Z._time; }
     if (!(n > 0)) { return; }
     z.hp -= n;
     z.hitFlash = 0.12;
@@ -1070,6 +1075,8 @@
     var d = zdef(z.type) || {};
     var resist = d.slowResist || 0;
     if (z.boss) { resist = Math.max(resist, 0.5); }
+    if (DD.Act2 && DD.Act2.resist) { resist = Math.max(resist, DD.Act2.resist(z)); }
+    if (resist >= 1) { return; }
     if (effect === 'slow') {
       z.slowT = duration;
       z.slowMul = 0.5 + 0.5 * resist;
@@ -1103,6 +1110,7 @@
     stairBusyUntil: function (i) { return Z._stairBusy[i] || 0; },
     time: function () { return Z._time; },
     UPPER_CAP: UPPER_CAP,
-    getRemoteReloadBonus: function () { return 0; }
+    getRemoteReloadBonus: function () { return 0; },
+    setDayRun: function (on) { Z.dayRun = !!on; }
   };
 })();

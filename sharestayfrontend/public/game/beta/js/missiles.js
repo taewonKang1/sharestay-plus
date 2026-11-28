@@ -44,7 +44,7 @@
   function zFeet(z) { return (z.fl | 0) + (z.climbZ || 0); }
   function zRad(z) { return BODY_R * Math.min(1.4, z.size || 1); }
   function valid(z) { return z && z.state !== 'dying' && z.state !== 'spawn' && z.hp > 0; }
-  function floorOf(zz) { return clamp(Math.floor(zz), 0, 2); }
+  function floorOf(zz) { return clamp(Math.floor(zz), DD.Map && DD.Map.minFloor ? DD.Map.minFloor() : 0, 2); }
 
   function findZ(id) {
     var zs = S().zombies || [];
@@ -61,6 +61,7 @@
     var cx = Math.floor(x), cy = Math.floor(y), fl = floorOf(zz);
     var Wp = DD.Weapons;
     var ok;
+    if (fl < 0) return !Mp.isSolid(cx, cy, 'projectile', fl);   // 2부 지하층
     if (fl > 0) {
       var u = Mp.cell(cx, cy, fl);
       ok = u === 'i' || u === 'O' || u === ' ' || u === 'B' || u === 'G' || u === 'V';
@@ -282,7 +283,11 @@
     for (var s = 0; s < n; s++) {
       var ox0 = p.x, oy0 = p.y, oz0 = p.z;
       var nx = ox0 + sx, ny = oy0 + sy, nz = oz0 + sz;
-      if (nz <= 0.02) { p.x = nx; p.y = ny; p.z = 0.02; return explode(p, null); }       // 땅
+      // 땅(1층 바닥 높이). 2부 지하: 지하에서는 지하 바닥·천장(높이 0 판), 지하 계단 구멍 위는 아래로 지나감
+      var under = oz0 < -0.01, hole = DD.Map && DD.Map.slabZeroAt ? !DD.Map.slabZeroAt(nx, ny) : false;
+      var gz = (under || hole) ? -0.98 : 0.02;
+      if (nz <= gz) { p.x = nx; p.y = ny; p.z = gz; return explode(p, null); }
+      if (under && !hole && nz >= -0.03) { p.x = nx; p.y = ny; p.z = -0.03; return explode(p, null); }
       // 바닥·천장 판(정수 높이)을 넘는가
       var k0 = Math.floor(oz0), k1 = Math.floor(nz);
       if (k0 !== k1) {

@@ -755,7 +755,7 @@
             if (stairCell(fl, x, y)) return true;
             for (var i = 0; i < stairs.length; i++) if (stairs[i].fl === fl && stairs[i].land[0] === x && stairs[i].land[1] === y) return true;
             if (heart && fl === heartFl && Math.abs(heart[0] - x) <= 0 && Math.abs(heart[1] - y) <= 0) return true;
-            var c = cellAt(x, y, fl); return c === 'U' || c === 'L' || c === 'H';
+            var c = cellAt(x, y, fl); return c === 'U' || c === 'L' || c === 'H' || (fl === 0 && c === 'V');   // V: 2부 지하 계단 구멍
         }
         // 부엌: 1층 동쪽 두 줄
         var kx0 = ix1 - 1;
@@ -815,6 +815,15 @@
                 for (var yy3 = iy0; yy3 <= iy1; yy3++) if (walls[0]['w' + (yy3 * GW + fp[0])] === 'fireplace' && yy3 !== mid) walls[0]['w' + (yy3 * GW + fp[0])] = 'bookcase';
                 walls[0]['w' + (mid * GW + fp[0])] = 'fireplace';
             }
+        }
+        // 2부 지하 계단 구멍(1층 V·L) 옆 벽에는 소품을 두지 않음(구멍 위에 떠 보임)
+        for (var hy = fp[1]; hy <= fp[3]; hy++) for (var hx = fp[0]; hx <= fp[2]; hx++) {
+            var hc = cellAt(hx, hy, 0);
+            if (hc !== 'V' && hc !== 'L') continue;
+            if (hx === fp[0] + 1) delete walls[0]['w' + (hy * GW + fp[0])];
+            if (hx === fp[2] - 1) delete walls[0]['e' + (hy * GW + fp[2])];
+            if (hy === fp[1] + 1) delete walls[0]['n' + (fp[1] * GW + hx)];
+            if (hy === fp[3] - 1) delete walls[0]['s' + (fp[3] * GW + hx)];
         }
         // 세움 소품(구석 — 플레이어가 닿지 않는 벽 가까이): 화분·스탠드·촛대
         var corners = [[ix0, iy0, 1, 1], [ix1, iy0, -1, 1], [ix0, iy1, 1, -1], [ix1, iy1, -1, -1]];
