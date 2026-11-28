@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta name="robots" content="noindex">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>칼치기 러시 (Kalkchi Rush)</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #0a0e1a;
+    overflow: hidden;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    color: #fff;
+    -webkit-user-select: none; user-select: none;
+    touch-action: none;
+  }
+  #app {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 30%, #1a2238 0%, #0a0e1a 70%);
+  }
+  #stage {
+    position: relative;
+    width: 100%; height: 100%;
+    max-width: 100vw; max-height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #game-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    object-fit: cover;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    display: block;
+    background: #000;
+    z-index: 0;
+  }
+  /* 공통 화면 */
+  .screen {
+    position: fixed;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 14px;
+    text-align: center;
+    z-index: 10;
+    pointer-events: auto;
+  }
+  .screen.show { display: flex; }
+  .overlay {
+    position: fixed; inset: 0;
+    display: none;
+    align-items: center; justify-content: center;
+    background: rgba(6,10,20,0.72);
+    z-index: 20;
+  }
+  .overlay.show { display: flex; }
+  .panel {
+    background: linear-gradient(160deg, rgba(20,28,48,0.96), rgba(10,14,26,0.96));
+    border: 2px solid #2a3a5c;
+    border-radius: 14px;
+    padding: 22px 26px;
+    width: min(92vw, 560px);
+    max-width: 560px;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+  }
+  .panel h1 { font-size: 34px; letter-spacing: 2px; color: #ffd23f; text-shadow: 0 2px 0 #b8860b; }
+  .panel h2 { font-size: 24px; color: #7fd4ff; }
+  .panel p { font-size: 15px; color: #cdd6ea; line-height: 1.5; }
+  /* 버튼 */
+  .btn {
+    cursor: pointer;
+    border: none;
+    border-radius: 10px;
+    padding: 12px 26px;
+    font-size: 16px; font-weight: 700;
+    letter-spacing: 1px;
+    color: #0a0e1a;
+    background: #ffd23f;
+    box-shadow: 0 4px 0 #b8860b, 0 6px 14px rgba(0,0,0,0.4);
+    transition: transform .08s, box-shadow .08s, filter .15s;
+    min-width: 180px;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #b8860b; }
+  .btn.green { background: #4ade80; box-shadow: 0 4px 0 #166534, 0 6px 14px rgba(0,0,0,0.4); }
+  .btn.green:active { box-shadow: 0 1px 0 #166534; }
+  .btn.yellow { background: #ffd23f; box-shadow: 0 4px 0 #b8860b, 0 6px 14px rgba(0,0,0,0.4); }
+  .btn.yellow:active { box-shadow: 0 1px 0 #b8860b; }
+  .btn.ghost {
+    background: rgba(255,255,255,0.08);
+    color: #cdd6ea;
+    box-shadow: 0 4px 0 rgba(0,0,0,0.3);
+    border: 1px solid rgba(255,255,255,0.15);
+  }
+  .btn.ghost:active { box-shadow: 0 1px 0 rgba(0,0,0,0.3); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; filter: grayscale(0.6); }
+  /* 차 카드 (ui.js 가 만듦) */
+  .card {
+    background: rgba(255,255,255,0.05);
+    border: 2px solid rgba(255,255,255,0.12);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex; align-items: center; gap: 12px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    min-width: 260px;
+  }
+  .card:hover { background: rgba(255,255,255,0.1); }
+  .card.sel { border-color: #ffd23f; background: rgba(255,210,63,0.12); }
+  .card .ic { width: 56px; height: 56px; image-rendering: pixelated; flex: 0 0 auto; }
+  .card .tx { text-align: left; flex: 1; }
+  .card .nm { font-size: 16px; font-weight: 700; color: #fff; }
+  .card .ds { font-size: 12px; color: #9fb0cc; margin-top: 2px; }
+  .card .pr { font-size: 14px; font-weight: 700; color: #ffd23f; white-space: nowrap; }
+  /* 바 */
+  .bar {
+    width: 100%; height: 14px;
+    background: rgba(0,0,0,0.5);
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 8px;
+    overflow: hidden;
+    position: relative;
+  }
+  .bar > i {
+    display: block; height: 100%;
+    background: linear-gradient(90deg, #4ade80, #22c55e);
+    width: 100%;
+    transition: width .12s linear;
+  }
+  .bar.nitro > i { background: linear-gradient(90deg, #38bdf8, #0ea5e9); }
+  .bar.dur > i { background: linear-gradient(90deg, #f87171, #ef4444); }
+  /* 탭 */
+  .tabs { display: flex; gap: 8px; margin-bottom: 8px; }
+  .tab {
+    cursor: pointer;
+    padding: 8px 16px;
+    border-radius: 8px 8px 0 0;
+    background: rgba(255,255,255,0.06);
+    color: #9fb0cc;
+    font-size: 14px; font-weight: 600;
+    border: 1px solid transparent;
+  }
+  .tab.on { background: rgba(255,210,63,0.18); color: #ffd23f; border-color: #ffd23f; }
+  /* 행 */
+  .row { display: flex; align-items: center; gap: 10px; width: 100%; }
+  .row > * { flex: 1; }
+  /* 필 */
+  .pill {
+    display: inline-block;
+    background: rgba(255,210,63,0.15);
+    color: #ffd23f;
+    border: 1px solid rgba(255,210,63,0.4);
+    border-radius: 20px;
+    padding: 4px 14px;
+    font-size: 13px; font-weight: 700;
+  }
+  /* 토스트 */
+  .toast {
+    position: fixed;
+    top: 18%; left: 50%;
+    transform: translateX(-50%);
+    background: rgba(10,14,26,0.9);
+    border: 2px solid #ffd23f;
+    border-radius: 10px;
+    padding: 10px 22px;
+    font-size: 18px; font-weight: 700;
+    color: #ffd23f;
+    z-index: 40;
+    opacity: 0;
+    transition: opacity .3s, top .3s;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; top: 24%; }
+  /* HUD */
+  #hud {
+    position: fixed; inset: 0;
+    display: none;
+    pointer-events: none;
+    z-index: 15;
+    font-family: 'Segoe UI', monospace;
+  }
+  #hud.show { display: block; }
+  .hud-box {
+    position: absolute;
+    background: rgba(6,10,20,0.55);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 15px; font-weight: 700;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+  }
+  /* 왼쪽 위: 속도 + 니트로 + 내구도 (세로) */
+  #hud-speed {
+    top: 10px; left: 10px;
+    font-size: 26px; color: #7fd4ff;
+    min-width: 110px;
+  }
+  #hud-nitro-wrap {
+    position: absolute;
+    top: 56px; left: 10px;
+    width: 150px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  #hud-nitro-wrap .lbl {
+    font-size: 12px; font-weight: 700;
+    color: #38bdf8;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+  }
+  #hud-nitro-bar { width: 100%; height: 10px; }
+  #hud-dur-wrap {
+    position: absolute;
+    top: 96px; left: 10px;
+    width: 150px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  #hud-dur-wrap .lbl {
+    font-size: 12px; font-weight: 700;
+    color: #4ade80;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+  }
+  #hud-durability-bar { width: 100%; height: 10px; }
+  /* 막대 안에 % 숫자 */
+  .bar .pct {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.9);
+    pointer-events: none;
+    z-index: 2;
+  }
+  /* 가운데 위: 점수 + 거리 */
+  #hud-score {
+    position: absolute;
+    top: 10px; left: 50%;
+    transform: translateX(-50%);
+    font-size: 30px; font-weight: 900;
+    color: #fff;
+    background: rgba(6,10,20,0.55);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 8px;
+    padding: 4px 18px;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+    min-width: 120px;
+    text-align: center;
+  }
+  #hud-distance {
+    position: absolute;
+    top: 52px; left: 50%;
+    transform: translateX(-50%);
+    font-size: 15px;
+    color: #cdd6ea;
+    background: rgba(6,10,20,0.55);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 8px;
+    padding: 3px 14px;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+    white-space: nowrap;
+  }
+  /* 콤보: 점수 아래, 큰 노란 글씨 + 게이지 */
+  #hud-combo {
+    position: absolute;
+    top: 84px; left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    pointer-events: none;
+  }
+  #hud-combo.show { display: flex; }
+  #hud-combo .combo-txt {
+    font-size: 26px; font-weight: 900;
+    color: #ffd23f;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.9), 0 0 12px rgba(255,210,63,0.5);
+    letter-spacing: 1px;
+    line-height: 1;
+  }
+  #hud-combo .combo-gauge {
+    width: 100px; height: 4px;
+    background: rgba(0,0,0,0.5);
+    border: 1px solid rgba(255,210,63,0.4);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  #hud-combo .combo-gauge > i {
+    display: block; height: 100%;
+    background: linear-gradient(90deg, #ffd23f, #ff8c00);
+    width: 100%;
+    transition: width .1s linear;
+  }
+  /* 오른쪽 위: 코인 + 일시정지 */
+  #hud-coins {
+    position: absolute;
+    top: 10px; right: 60px;
+    font-size: 18px; color: #ffd23f;
+    min-width: 70px;
+    text-align: center;
+  }
+  #btn-pause {
+    position: absolute;
+    top: 10px; right: 10px;
+    width: 40px; height: 40px;
+    border-radius: 8px;
+    background: rgba(6,10,20,0.55);
+    border: 1px solid rgba(255,255,255,0.18);
+    color: #fff; font-size: 18px; font-weight: 700;
+    cursor: pointer;
+    pointer-events: auto;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+  }
+  #btn-pause:active { background: rgba(255,255,255,0.15); }
+  /* 충돌: 오른쪽 아래 작게 */
+  #hud-crashes {
+    position: absolute;
+    bottom: 10px; right: 10px;
+    font-size: 12px;
+    color: #f87171;
+    padding: 3px 8px;
+  }
+  /* 모바일 터치 영역 */
+  #touch-left, #touch-right {
+    position: fixed; bottom: 0;
+    width: 38%; height: 45%;
+    z-index: 12;
+    display: none;
+  }
+  #touch-left { left: 0; }
+  #touch-right { right: 0; }
+  #btn-nitro-touch {
+    position: fixed;
+    bottom: 18px; right: 18px;
+    width: 70px; height: 70px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #38bdf8, #0ea5e9);
+    border: 3px solid #fff;
+    color: #fff; font-weight: 800; font-size: 13px;
+    z-index: 13;
+    display: none;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+  }
+  #btn-brake-touch {
+    position: fixed;
+    bottom: 18px; left: 18px;
+    width: 60px; height: 60px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #f87171, #ef4444);
+    border: 3px solid #fff;
+    color: #fff; font-weight: 800; font-size: 12px;
+    z-index: 13;
+    display: none;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+  }
+  /* 모바일: body.touch + playing 일 때만 보이게 */
+  body.touch #btn-nitro-touch,
+  body.touch #btn-brake-touch {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  body.touch #touch-left,
+  body.touch #touch-right {
+    display: block;
+  }
+  body:not([data-phase="playing"]) #btn-nitro-touch,
+  body:not([data-phase="playing"]) #btn-brake-touch,
+  body:not([data-phase="playing"]) #touch-left,
+  body:not([data-phase="playing"]) #touch-right {
+    display: none !important;
+  }
+  /* 세로 모드 경고 */
+  #portrait-warn {
+    position: fixed; inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center; justify-content: center;
+    background: #0a0e1a;
+    z-index: 100;
+    text-align: center;
+    padding: 20px;
+  }
+  #portrait-warn.show { display: flex; }
+  #portrait-warn .icon { font-size: 60px; margin-bottom: 16px; }
+  #portrait-warn p { font-size: 18px; color: #ffd23f; font-weight: 700; }
+  /* 메뉴 배경 그림 (메뉴에서 숨김 — 캔버스 데모가 대신 그림) */
+  #menu-bg {
+    position: fixed; inset: 0;
+    z-index: 1;
+    overflow: hidden;
+    pointer-events: none;
+    display: none;
+  }
+  /* 로고 텍스트: 기본 숨김, no-logo 일 때만 보임 */
+  #logo-text {
+    display: none;
+    font-size: 44px;
+    letter-spacing: 3px;
+    font-weight: 900;
+    color: #ffd23f;
+    -webkit-text-stroke: 3px #d92b2b;
+    text-shadow: 0 3px 0 #b8860b, 0 6px 18px rgba(0,0,0,0.6);
+    transform: skewX(-8deg);
+    z-index: 2;
+    line-height: 1.1;
+  }
+  body.no-logo #logo-text { display: block; }
+  body.no-logo #menu-logo { display: none; }
+  /* 로고 그림 */
+  #menu-logo {
+    max-height: 34vh;
+    max-width: 80vw;
+    object-fit: contain;
+    z-index: 2;
+  }
+  .menu-btns { display: flex; flex-direction: column; gap: 12px; z-index: 2; }
+  #menu-stats {
+    z-index: 2;
+    font-size: 13px;
+    color: #9fb0cc;
+    letter-spacing: 0.5px;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+  }
+  /* 미션·오늘의 목표·내 기록 (R8) */
+  .prog-box { width: 100%; display: flex; flex-direction: column; gap: 3px; font-size: 13px; margin: 4px 0; }
+  .prog-box:empty { display: none; }
+  .prog-box .ph { color: #9fb0cc; font-size: 12px; margin-top: 2px; }
+  .prog-box .pm { display: flex; justify-content: space-between; gap: 8px; color: #dfe6f3; }
+  .prog-box .pm.done { color: #7dff9a; }
+  .prog-box .pm .pr { color: #ffd23f; white-space: nowrap; }
+  .prog-rank { color: #ffd23f; font-weight: 700; font-size: 14px; margin: 2px 0; min-height: 0; }
+  .prog-rank:empty { display: none; }
+  .result-stats { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+  .result-stats .row { justify-content: space-between; }
+  .result-stats .lbl { color: #9fb0cc; }
+  .result-stats .val { color: #fff; font-weight: 700; }
+  .result-stats .val.gold { color: #ffd23f; }
+  /* 차고: ui.js 가 만드는 .garage-car-item 카드 */
+  #garage-car-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    overflow-x: hidden;
+    overflow-y: auto;
+    max-height: 56vh;
+    width: 100%;
+    gap: 8px;
+  }
+  #screen-garage .panel {
+    width: min(92vw, 900px);
+    max-width: 900px;
+  }
+  .garage-car-item {
+    min-width: 0;
+    height: auto;
+    overflow: visible;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 10px;
+    border-radius: 12px;
+    background: rgba(255,255,255,.06);
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .garage-car-item:hover { background: rgba(255,255,255,.1); }
+  .garage-car-selected { border-color: #ffd23f; background: rgba(255,210,63,.12); }
+  .garage-car-img {
+    width: 100%;
+    height: 84px;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+  .garage-car-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: #fff;
+    text-align: center;
+  }
+  .garage-car-stats {
+    display: block;
+    width: 100%;
+    font-size: 11px;
+  }
+  .garage-car-stats div {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 14px;
+  }
+  .garage-car-stats div span,
+  .garage-car-stats div label {
+    font-size: 11px;
+    color: #9fb0cc;
+    width: 42px;
+    flex: 0 0 auto;
+    text-align: left;
+  }
+  .garage-car-stats div .bar,
+  .garage-car-stats div .stat-bar {
+    flex: 1;
+    height: 6px;
+    background: #333;
+    border-radius: 3px;
+    overflow: hidden;
+    position: relative;
+  }
+  .garage-car-stats div .bar > i,
+  .garage-car-stats div .stat-bar > i,
+  .garage-car-stats i {
+    display: block;
+    height: 100%;
+    background: #4ade80;
+    border-radius: 3px;
+  }
+  /* 모바일(높이 ≤ 450px): 로고·버튼·차고 축소 */
+  @media (max-height: 450px) {
+    #result-missions { display: none; }
+    #screen-result .panel { gap: 6px; padding: 12px 20px; }
+    #screen-result .result-stats { gap: 2px; }
+    #garage-missions { font-size: 11px; }
+    #menu-logo { max-height: 30vh; }
+    .menu-btns { gap: 8px; }
+    .menu-btns .btn { height: 40px; padding: 8px 20px; font-size: 14px; min-width: 150px; }
+    #logo-text { font-size: 32px; }
+    #menu-stats { font-size: 11px; }
+    #garage-car-list {
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    }
+    .garage-car-img { height: 56px; }
+    .garage-car-name { font-size: 12px; }
+    .garage-car-stats div span,
+    .garage-car-stats div label { font-size: 10px; width: 36px; }
+  }
+  /* 메뉴 우측 상단 링크 — body[data-phase="menu"]에서만 보임 */
+  #menu-link {
+    position: fixed;
+    top: 12px; right: 14px;
+    z-index: 25;
+    font-size: 13px;
+    color: #7fd4ff;
+    text-decoration: none;
+    background: rgba(6,10,20,0.5);
+    border: 1px solid rgba(127,212,255,0.4);
+    border-radius: 8px;
+    padding: 5px 12px;
+    pointer-events: auto;
+    display: none;
+  }
+  body[data-phase="menu"] #menu-link { display: block; }
+  #menu-link:hover { color: #fff; border-color: #7fd4ff; }
+  /* 칼치기 팝업 레이어 */
+  #popup-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 30;
+    overflow: hidden;
+  }
+  .pass-popup {
+    position: absolute;
+    left: 50%;
+    top: 30%;
+    transform: translateX(-50%);
+    font-size: 32px;
+    font-weight: 900;
+    letter-spacing: 2px;
+    text-shadow: 0 2px 0 rgba(0,0,0,0.6), 0 0 16px currentColor;
+    animation: popUp 0.9s ease-out forwards;
+    white-space: nowrap;
+  }
+  .pass-popup.close { color: #ffd23f; }
+  .pass-popup.super { color: #ff4444; font-size: 38px; }
+  @keyframes popUp {
+    0% { opacity: 0; transform: translateX(-50%) translateY(20px) scale(0.5); }
+    15% { opacity: 1; transform: translateX(-50%) translateY(-10px) scale(1.2); }
+    30% { transform: translateX(-50%) translateY(-20px) scale(1.0); }
+    100% { opacity: 0; transform: translateX(-50%) translateY(-60px) scale(0.8); }
+  }
+  /* 모바일 폰트 축소 */
+  @media (max-width: 844px) {
+    #hud-speed { font-size: 20px; min-width: 90px; }
+    #hud-nitro-wrap { top: 44px; width: 100px; }
+    #hud-dur-wrap { top: 78px; width: 100px; }
+    #hud-score { font-size: 22px; min-width: 90px; padding: 3px 12px; }
+    #hud-distance { top: 40px; font-size: 12px; padding: 2px 10px; }
+    #hud-combo { top: 64px; }
+    #hud-combo .combo-txt { font-size: 20px; }
+    #hud-combo .combo-gauge { width: 70px; height: 3px; }
+    #hud-coins { font-size: 14px; right: 50px; min-width: 50px; }
+    #btn-pause { width: 34px; height: 34px; font-size: 14px; }
+    #hud-crashes { font-size: 10px; }
+    .hud-box { padding: 3px 7px; }
+    .pass-popup { font-size: 24px; }
+    .pass-popup.super { font-size: 28px; }
+  }
+  @media (orientation: portrait) and (max-width: 600px) {
+    #portrait-warn { display: flex; }
+  }
+  .hidden { display: none !important; }
+
+  /* ===== 수정 1: 설정 화면 ===== */
+  #screen-settings .panel {
+    width: min(92vw, 420px);
+    max-width: 420px;
+    max-height: 92vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .set-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    font-size: 15px;
+    color: #cdd6ea;
+  }
+  .set-row label { flex: 0 0 auto; text-align: left; }
+  .set-note { display: block; font-size: 11px; color: #8f9bb5; font-weight: normal; }
+  #set-power-note { width: 100%; text-align: left; color: #ffd23f; }
+  .set-row input[type="range"] {
+    flex: 1;
+    accent-color: #ffd23f;
+    cursor: pointer;
+  }
+  .set-row input[type="checkbox"] {
+    width: 22px; height: 22px;
+    accent-color: #4ade80;
+    cursor: pointer;
+  }
+  .set-row select {
+    flex: 1;
+    max-width: 180px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(0,0,0,0.4);
+    color: #fff;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  @media (max-height: 450px) {
+    #screen-settings .panel {
+      padding: 14px 18px;
+      gap: 8px;
+      max-height: 95vh;
+    }
+    #screen-settings .panel h2 { font-size: 20px; }
+    .set-row { font-size: 13px; }
+    .set-row select { font-size: 12px; padding: 4px 8px; }
+  }
+
+  /* ===== 수정 2: 메뉴 도움말 ===== */
+  #menu-help {
+    z-index: 2;
+    font-size: 13px;
+    color: rgba(255,255,255,0.6);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+    line-height: 1.5;
+    max-width: 80vw;
+  }
+
+  /* ===== 수정 3: HUD % 텍스트 (막대 오른쪽 옆, 13px 굵게) ===== */
+  #hud-nitro-pct,
+  #hud-durability-pct {
+    position: absolute;
+    right: -44px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 13px;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.9);
+    pointer-events: none;
+    z-index: 3;
+    white-space: nowrap;
+  }
+  #hud-nitro-pct { color: #38bdf8; }
+  #hud-durability-pct { color: #4ade80; }
+  /* 막대 폭 150px */
+  #hud-nitro-wrap,
+  #hud-dur-wrap { width: 150px; }
+  /* 모바일 축소 시에도 막대 150px 유지 */
+  @media (max-width: 844px) {
+    #hud-nitro-wrap,
+    #hud-dur-wrap { width: 150px; }
+    #hud-nitro-pct,
+    #hud-durability-pct { font-size: 13px; right: -40px; }
+  }
+
+  /* ===== 수정 4: body.touch 에서 충돌 박스 위치 ===== */
+  body.touch #hud-crashes {
+    top: 52px;
+    right: 12px;
+    bottom: auto;
+  }
+
+  /* ===== 수정 5: 차고 강화 줄 ===== */
+  #garage-upgrade {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 560px;
+    margin: 10px auto 0;
+  }
+  .upgrade-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+  }
+  .upgrade-name {
+    flex: none;
+    width: 110px;
+    text-align: left;
+    font-weight: 700;
+  }
+  .upgrade-dots {
+    flex: 1;
+    display: flex;
+    gap: 5px;
+  }
+  .upgrade-dots .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #3a4252;
+    display: inline-block;
+  }
+  .upgrade-dots .dot-on {
+    background: #ffd23f;
+  }
+  .upgrade-btn {
+    flex: none;
+    width: auto;
+    min-width: 130px;
+    margin: 0;
+  }
+
+  /* ===== 차고: 패널이 화면보다 크면 위에서 시작 ===== */
+  #screen-garage {
+    overflow-y: auto;
+    align-items: flex-start;
+    padding-top: 2vh;
+  }
+  #screen-garage .panel {
+    margin: auto;
+    max-height: none;
+  }
+
+  /* ===== 차고 제목 잘림 수정 (우선순위 확실히) ===== */
+  #screen-garage.show,
+  #screen-garage {
+    justify-content: flex-start !important;
+    align-items: center !important;
+    overflow-y: auto !important;
+    padding: 12px 0 !important;
+  }
+  #screen-garage .panel {
+    margin: 0 auto !important;
+    max-height: none !important;
+  }
+  #garage-car-list {
+    max-height: 46vh !important;
+  }
+
+  /* ===== 2차 수정 1: 폰(가로 844x390) 차고 — 높이 ≤ 450px ===== */
+  @media (max-height: 450px) {
+    #screen-garage {
+      overflow-y: auto !important;
+      -webkit-overflow-scrolling: touch;
+      padding: 0 !important;
+    }
+    #screen-garage .panel {
+      max-height: none !important;
+      overflow: visible !important;
+      padding: 10px 12px !important;
+      gap: 8px !important;
+    }
+    #screen-garage .panel h2 { font-size: 18px !important; }
+    #garage-car-list {
+      max-height: none !important;
+      overflow: visible !important;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important;
+      gap: 6px !important;
+    }
+    .garage-car-item {
+      padding: 6px !important;
+      gap: 4px !important;
+    }
+    .garage-car-img { height: 46px !important; }
+    .garage-car-name { font-size: 11px !important; }
+    .garage-car-stats div { height: 12px !important; }
+    .garage-car-stats div span,
+    .garage-car-stats div label { font-size: 9px !important; width: 32px !important; }
+    #screen-garage .btn {
+      height: 32px !important;
+      padding: 4px 14px !important;
+      font-size: 13px !important;
+      min-width: 120px !important;
+    }
+    #garage-upgrade {
+      position: static !important;
+      margin: 6px auto 0 !important;
+      gap: 5px !important;
+    }
+    .upgrade-row { gap: 8px !important; }
+    .upgrade-name { width: 80px !important; font-size: 12px !important; }
+    .upgrade-dots .dot { width: 9px !important; height: 9px !important; }
+    .upgrade-btn { min-width: 100px !important; height: 32px !important; font-size: 12px !important; }
+  }
+</style>
+</head>
+<body data-phase="menu">
+<div id="app">
+  <div id="stage">
+    <canvas id="game-canvas" width="480" height="270"></canvas>
+
+    <!-- 메뉴 -->
+    <div id="menu-bg">
+      <img class="logo-img" src="assets/logo.png" alt="" onerror="this.style.display='none'">
+      <img class="car-img" src="assets/car_p1.png" alt="" onerror="this.style.display='none'">
+    </div>
+    <a id="menu-link" class="only-menu" href="https://sharestay.dpdns.org/" target="_blank" rel="noopener">ShareStay+ →</a>
+    <div id="screen-menu" class="screen">
+      <img id="menu-logo" src="assets/logo.png" alt="칼치기 러시" onerror="document.body.classList.add('no-logo')">
+      <h1 id="logo-text">칼치기 러시</h1>
+      <div class="menu-btns">
+        <button id="btn-start" class="btn green">🏁 출발</button>
+        <button id="btn-garage" class="btn yellow">🚗 차고</button>
+        <button id="btn-settings" class="btn ghost">⚙️ 설정</button>
+      </div>
+      <div id="menu-help"></div>
+      <div id="menu-stats">최고 기록 0점 · 보유 코인 0</div>
+    </div>
+
+    <!-- 차고 -->
+    <div id="screen-garage" class="screen">
+      <div class="panel">
+        <h2>🚗 차고</h2>
+        <div id="garage-coins">보유 코인 0</div>
+        <div id="garage-car-list"></div>
+        <div id="garage-upgrade"></div>
+        <div id="garage-missions" class="prog-box"></div>
+        <button id="btn-back-menu" class="btn ghost">← 뒤로</button>
+      </div>
+    </div>
+
+    <!-- 설정 -->
+    <div id="screen-settings" class="screen">
+      <div class="panel">
+        <h2>⚙️ 설정</h2>
+        <div class="set-row">
+          <label for="set-volume">볼륨</label>
+          <input type="range" id="set-volume" min="0" max="100" value="80">
+        </div>
+        <div class="set-row">
+          <label for="set-sfx">효과음</label>
+          <input type="checkbox" id="set-sfx" checked>
+        </div>
+        <div class="set-row">
+          <label for="set-control">조작</label>
+          <select id="set-control">
+            <option value="auto">자동</option>
+            <option value="keyboard">키보드</option>
+            <option value="touch">터치</option>
+          </select>
+        </div>
+        <div class="set-row">
+          <label for="set-graphics">그래픽</label>
+          <select id="set-graphics">
+            <option value="low">낮음</option>
+            <option value="mid" selected>자동 (권장)</option>
+            <option value="high">높음 (고정)</option>
+          </select>
+        </div>
+        <div class="set-row">
+          <label for="set-powersave">절전 모드 <small class="set-note">30fps · 효과 줄임 · 발열↓</small></label>
+          <input type="checkbox" id="set-powersave">
+        </div>
+        <div id="set-power-note" class="set-note" hidden></div>
+        <button id="btn-settings-back" class="btn ghost">← 뒤로</button>
+      </div>
+    </div>
+
+    <!-- 결과 -->
+    <div id="screen-result" class="screen">
+      <div class="panel">
+        <h2 id="result-title">게임 오버</h2>
+        <div class="result-stats">
+          <div class="row"><span class="lbl">점수</span><span class="val gold" id="result-score">0</span></div>
+          <div class="row"><span class="lbl">거리</span><span class="val" id="result-distance">0 m</span></div>
+          <div class="row"><span class="lbl">칼치기</span><span class="val" id="result-passes">0</span></div>
+          <div class="row"><span class="lbl">최고 콤보</span><span class="val" id="result-combo">x0</span></div>
+          <div class="row"><span class="lbl">코인</span><span class="val gold" id="result-coins">0</span></div>
+        </div>
+        <div id="result-rank" class="prog-rank"></div>
+        <div id="result-missions" class="prog-box"></div>
+        <button id="btn-retry" class="btn green">다시 달리기</button>
+        <button id="btn-menu" class="btn ghost">메뉴</button>
+      </div>
+    </div>
+
+    <!-- 일시정지 -->
+    <div id="screen-pause" class="screen">
+      <div class="panel">
+        <h2>일시정지</h2>
+        <button id="btn-resume" class="btn green">계속</button>
+        <button id="btn-quit" class="btn ghost">그만하기</button>
+      </div>
+    </div>
+
+    <!-- HUD -->
+    <div id="hud">
+      <!-- 왼쪽 위: 속도 → 니트로 → 내구도 -->
+      <div id="hud-speed" class="hud-box">0 km/h</div>
+      <div id="hud-nitro-wrap">
+        <span class="lbl">니트로</span>
+        <div id="hud-nitro-bar" class="bar nitro"><i id="hud-nitro-fill"></i><span class="pct" id="hud-nitro-pct">0%</span></div>
+      </div>
+      <div id="hud-dur-wrap">
+        <span class="lbl">내구도</span>
+        <div id="hud-durability-bar" class="bar dur"><i id="hud-durability-fill"></i><span class="pct" id="hud-durability-pct">100%</span></div>
+      </div>
+      <!-- 가운데 위: 점수 → 거리 → 콤보 -->
+      <div id="hud-score">0</div>
+      <div id="hud-distance">0.0 km</div>
+      <div id="hud-combo">
+        <span class="combo-txt" id="hud-combo-txt">x0 콤보</span>
+        <div class="combo-gauge"><i id="hud-combo-gauge-fill"></i></div>
+      </div>
+      <!-- 오른쪽 위: 코인 + 일시정지 -->
+      <div id="hud-coins" class="hud-box">0</div>
+      <button id="btn-pause">⏸</button>
+      <!-- 오른쪽 아래: 충돌 -->
+      <div id="hud-crashes" class="hud-box">충돌: 0</div>
+    </div>
+
+    <!-- 모바일 터치 -->
+    <div id="touch-left"></div>
+    <div id="touch-right"></div>
+    <button id="btn-nitro-touch">니트로</button>
+    <button id="btn-brake-touch">브레이크</button>
+    <div id="steer-hint"></div>
+
+    <!-- 칼치기 팝업 레이어 -->
+    <div id="popup-layer"></div>
+
+    <!-- 토스트 -->
+    <div id="toast" class="toast"></div>
+  </div>
+</div>
+
+<!-- 세로 모드 경고 -->
+<div id="portrait-warn">
+  <div class="icon">📱</div>
+  <p>가로로 돌려 주세요</p>
+</div>
+
+<script src="js/core.js?v=rb1"></script>
+<script src="js/config.js?v=rb1"></script>
+<script src="js/data.js?v=rb1"></script>
+<script src="js/assets.js?v=rb1"></script>
+<script src="js/save.js?v=rb1"></script>
+<script src="js/input.js?v=rb1"></script>
+<script src="js/audio.js?v=rb1"></script>
+<script src="js/fx.js?v=rb1"></script>
+<script src="js/road.js?v=rb1"></script>
+<script src="js/traffic.js?v=rb1"></script>
+<script src="js/player.js?v=rb1"></script>
+<script src="js/render.js?v=rb1"></script>
+<script src="js/ui.js?v=rb1"></script>
+<script src="js/ai.js?v=rb1"></script>
+<script src="js/main.js?v=rb1"></script>
+</body>
+</html>
