@@ -24,7 +24,9 @@
   // 종류별 성능
   var TYPES = {
     banana:        { v0: 6, vmax: 11, accel: 22, turn: 4.2, nav: 4, life: 2.4, fuse: 0.5, seekCone: 75, seekRange: 8, arm: 0.12 },
-    turret_rocket: { v0: 6, vmax: 10, accel: 18, turn: 3.6, nav: 4, life: 2.6, fuse: 0.5, seekCone: 70, seekRange: 9, arm: 0.15 }
+    turret_rocket: { v0: 6, vmax: 10, accel: 18, turn: 3.6, nav: 4, life: 2.6, fuse: 0.5, seekCone: 70, seekRange: 9, arm: 0.15 },
+    // ⭐ M32 40mm 유탄: 유도 없이 곡사(중력 grav 층/초²), 닿으면 터짐
+    m32:           { v0: 13, vmax: 99, accel: 0, turn: 0, nav: 0, life: 3.0, fuse: 0.5, seekCone: 0, seekRange: 0, arm: 99, ballistic: true, grav: 1.3 }
   };
   var STEP = 0.1;           // 한 걸음 최대 이동(칸) — 얇은 벽(0.2)도 못 뚫게
   var BODY_R = 0.3;         // 좀비 몸통 반지름(크기 배수)
@@ -214,8 +216,9 @@
     p.age = (p.age || 0) + dt;
     p.life -= dt;
     if (p.life <= 0) return explode(p, null);           // 수명 끝: 공중 폭발
+    if (T.ballistic) p.vz -= T.grav * dt;               // 곡사(유탄): 중력만, 아래 유도·탐색은 건너뜀
 
-    var sp = p.speed || Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz) || T.v0;
+    var sp = (T.ballistic ? 0 : p.speed) || Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz) || T.v0;
     var ux = p.vx / sp, uy = p.vy / sp, uz = p.vz / sp;
 
     // 목표 유지·다시 찾기
@@ -224,7 +227,7 @@
       tz = null;
       if (p.targetId !== -1) { p.targetId = -1; p.tpx = NaN; }
       p.seekT -= dt;
-      if (p.seekT <= 0) {
+      if (p.seekT <= 0 && !T.ballistic) {
         p.seekT = 0.12;
         tz = acquire(p, T.seekCone, T.seekRange, ux, uy, uz);
         if (tz) { p.targetId = tz.id; p.tpx = NaN; p.lastD = 1e9; }

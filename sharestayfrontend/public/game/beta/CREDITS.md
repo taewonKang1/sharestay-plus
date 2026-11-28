@@ -25,6 +25,12 @@ Blender 5.3 으로 재질 색을 정점 색으로 굽고(알파 = 재질 역할)
 | `gun_pistol.glb`, `gun_rifle.glb`, `gun_shotgun.glb`, `gun_sniperrifle.glb` | Animated FPS Guns (Jun 2018) — gun_Pistol/Rifle/Shotgun/SniperRifle (Fire/Reload 동작) | 글록 17, AK-47, 레밍턴 870, AWM 1인칭 모델 |
 
 MP5·RPG-7(PG-7 탄두)·터렛 7종·금고·철문·함정·장식·가구는 `js/r3d/*.js` 에서 코드로 만든 기하(외부 자원 없음).
+⭐ 전설 무기 5정(M134 미니건·AA-12·바렛 M82A1·M32 MGL·TR-7 테슬라 레일건)과 40mm 유탄도 `js/r3d/view3d.js`·`js/r3d/fx3d.js` 에서 코드로 만든 기하(외부 자원 없음, 실제 총 생김새를 참고해 상자·원기둥으로 만듦).
+
+## 총·탄약 그림 (`assets/weapon_g_*.png`, `assets/icon_a_*.png`)
+
+예전 2D 만화 그림을 지우고, 게임 안 3D 1인칭 모델(위 Quaternius CC0 GLB 와 코드로 만든 총)을 three.js 로 같은 각도·조명에서 투명 PNG(160px)로 렌더했다.
+`weapon_g_*_op.png` 는 전설 초대용량 탄창을 끼운 모습. 탄약 아이콘은 코드로 만든 탄(탄피·탄두·산탄·PG-7·40mm·에너지 셀)을 같은 방법으로 렌더. 새 외부 자원 없음.
 
 ## 텍스처 (`assets/tex/*.jpg`)
 

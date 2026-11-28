@@ -29,8 +29,15 @@
     shotgun: { spreadMul: 0.1, pelletR: 0.07, bloomAdd: 0.0, bloomMax: 0.0, kickY: 26, kickX: 4, yaw: 0.0,    shake: 0.45, pierce: 1, falloff: 1.6, auto: true },
     assault: { spreadMul: 0.22, bloomAdd: 0.25, bloomMax: 2.5, kickY: 8,  kickX: 2, yaw: 0.003, shake: 0.08, pierce: 1, falloff: 2.0, auto: true },
     sniper:  { spreadMul: 0.22, bloomAdd: 0.0, bloomMax: 0.0, kickY: 30, kickX: 3, yaw: 0.0,    shake: 0.25, pierce: 2, falloff: 1.4, auto: true },
-    rocket:  { spreadMul: 0.0,  bloomAdd: 0.0, bloomMax: 0.0, kickY: 34, kickX: 5, yaw: 0.0,    shake: 0.6, pierce: 1, falloff: 1.0, auto: true }
+    rocket:  { spreadMul: 0.0,  bloomAdd: 0.0, bloomMax: 0.0, kickY: 34, kickX: 5, yaw: 0.0,    shake: 0.6, pierce: 1, falloff: 1.0, auto: true },
+    // ⭐ 전설 무기
+    minigun: { spreadMul: 0.22, bloomAdd: 0.0, bloomMax: 0.0, kickY: 3,  kickX: 1.5, yaw: 0.0025, shake: 0.14, pierce: 1, falloff: 2.0, auto: true },
+    aa12:    { spreadMul: 0.1, pelletR: 0.08, bloomAdd: 0.0, bloomMax: 0.0, kickY: 16, kickX: 3, yaw: 0.0, shake: 0.3, pierce: 1, falloff: 1.6, auto: true },
+    barrett: { spreadMul: 0.22, bloomAdd: 0.0, bloomMax: 0.0, kickY: 42, kickX: 4, yaw: 0.0,    shake: 0.75, pierce: 1, falloff: 1.0, auto: true },
+    m32:     { spreadMul: 0.0,  bloomAdd: 0.0, bloomMax: 0.0, kickY: 24, kickX: 3, yaw: 0.0,    shake: 0.35, pierce: 1, falloff: 1.0, auto: true },
+    tesla:   { spreadMul: 0.22, bloomAdd: 0.0, bloomMax: 0.0, kickY: 16, kickX: 2, yaw: 0.0,    shake: 0.3, pierce: 1, falloff: 1.0, auto: true }
   };
+  var LEG_MAX_SHOTS = 4;   // 전설 연사 총(미니건): 한 스텝에 최대 몇 발(낮은 프레임에서도 초당 40발)
 
   var W = {
     ready: false,
@@ -66,7 +73,11 @@
     dmgNums: [],
     hurts: [],
     time: 0,
-    lastFireAt: -9
+    lastFireAt: -9,
+    spin: 0,              // 미니건 총열 회전(0~1, 1 이어야 발사)
+    spinOn: false,
+    burns: {},            // 불붙은 좀비 id → {t, dps, tick}
+    lastLen: 0            // 이번 발이 날아간 거리(번개·궤적 그림용)
   };
 
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -124,6 +135,21 @@
       falloff: base.falloff || null,  // 거리별 피해
       recoil: base.recoil || null     // 발마다 시점 반동 패턴
     };
+    if (base.legend) {
+      // ⭐ 전설 무기 고유 성질(data.js LEGEND_GUNS)
+      s.legend = true;
+      s.spinUp = base.spinUp || 0;
+      if (base.pierce) s.pierceAdd = base.pierce - 1;
+      if (base.pierceKeep) s.pierceKeep = base.pierceKeep;
+      if (base.wallPierce) s.wallPierce = true;
+      if (base.noFalloff) s.noFalloff = true;
+      s.burn = base.burn || null;
+      s.grenade = base.grenade || null;
+      s.chain = base.chain || null;
+      s.stun = base.stun || 0;
+      s.scope = !!base.scope;
+      s.shellReload = !!base.shellReload;
+    }
     var spread0 = s.spread, range0 = s.range;
     var inv = DD.State.inv || {};
     var magId = inv.mags ? inv.mags[gid] : null;
@@ -514,7 +540,7 @@
     W.reloadT = 0;
     W.reloadInPlayed = false;
     W.autoReloadT = -1;
-    if (st.kind === 'shotgun' && !st.boxReload) {
+    if ((st.kind === 'shotgun' || st.shellReload) && !st.boxReload) {
       W.reloadStep = st.reload / st.mag; // 한 발씩
       W.reloadDur = W.reloadStep * (st.mag - DD.State.ammo);
     } else {
@@ -771,7 +797,8 @@
     DD.State.ammo--;
     saveMag();
     W.fireCd += 1 / st.rof;
-    if (W.fireCd < 0.5 / st.rof) W.fireCd = 1 / st.rof;
+    if (st.legend) { if (W.fireCd < -0.1) W.fireCd = -0.1; }   // 전설 연사: 한 스텝에 여러 발(update 가 이어서 쏨)
+    else if (W.fireCd < 0.5 / st.rof) W.fireCd = 1 / st.rof;
     W.muzzleT = MUZZLE_DUR;
     W.kick = Math.min(1.4, W.kick + (st.steady ? 0.35 : 1));
     W.kickX = rand(-1, 1) * feel.kickX * (st.steady ? 0.3 : 1);
@@ -784,8 +811,11 @@
     var stStats = DD.State.stats;
     if (stStats) stStats.shots = (stStats.shots || 0) + 1;
 
+    W.lastLen = 0;
     if (st.kind === 'rocket') {
       fireRocket(gid, st);
+    } else if (st.grenade) {
+      fireGrenade(gid, st);
     } else {
       var spreadHalf;
       if (st.acc) {
@@ -814,6 +844,7 @@
         }
         var hits = traceShot(DD.State.px, DD.State.py, a, maxRange, feel.pelletR || 0, !!st.wallPierce);
         var n = Math.min(pierce, hits.length);
+        if (st.legend && p === 0) W.lastLen = st.wallPierce ? maxRange : (n > 0 && n >= pierce ? hits[n - 1].d : bulletWallDist(DD.State.px, DD.State.py, a, maxRange, DD.State.floor | 0));
         for (var h = 0; h < n; h++) {
           var z = hits[h].z;
           var d = hits[h].d;
@@ -847,6 +878,8 @@
           if (killed) anyKill = true;
           addDmgNum(zz, amt, killed, e.head);
           if (specialId === 'a_sticky' || specialId === 'a_freeze') applySpecial(zz.id, specialId);
+          if (st.burn && !killed) igniteZombie(zz, st.burn);
+          if (st.stun && !killed && DD.Zombies && DD.Zombies.applyEffect) DD.Zombies.applyEffect(zz.id, 'freeze', st.stun);
           if (e.head) {
             anyHead = true;
             if (stStats) { stStats.headshots = (stStats.headshots || 0) + 1; stStats.headshotsAll = (stStats.headshotsAll || 0) + 1; }
@@ -854,6 +887,11 @@
           }
           emit('weapon:hit', { zid: zz.id, dmg: amt, kill: killed, x: zz.x, y: zz.y, gid: gid, head: !!e.head });
         }
+      }
+      if (st.chain && order.length) {
+        var ch = chainLightning(order, acc, st);
+        if (ch.kill) anyKill = true;
+        if (ch.hit) anyHit = true;
       }
       W.inShot = false;
       if (anyHit) {
@@ -889,12 +927,97 @@
       W.yawKick += yk;
     }
 
-    emit('weapon:fired', { gid: gid, ammoLeft: DD.State.ammo });
+    emit('weapon:fired', { gid: gid, ammoLeft: DD.State.ammo, len: W.lastLen });
 
     if (DD.State.ammo <= 0 && reserveOf(gid) > 0) {
       W.autoReloadT = 0.18; // 마지막 발 소리 뒤 자동 장전
     }
     return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // ⭐ 전설 무기 효과
+  // ---------------------------------------------------------------------------
+  // M32: 40mm 유탄을 조준선대로 곡사(missiles.js 'm32' — 중력, 유도 없음, 닿으면 폭발)
+  function fireGrenade(gid, st) {
+    var S0 = DD.State, M = DD.Missiles;
+    if (!M) return;
+    var dir = S0.dir, fl = S0.floor | 0, tp = aimTan();
+    var VS = (DD.Render && typeof DD.Render.floorH === 'function') ? DD.Render.floorH() : 1;
+    var ux = Math.cos(dir), uy = Math.sin(dir);
+    var pzE = (typeof S0.pz === 'number' && isFinite(S0.pz)) ? S0.pz : fl;
+    var ez = pzE + EYE_Z - 0.1;
+    var dmg = st.dmg * cfgv('playerDamage');
+    var p = M.launch({
+      type: 'm32', owner: 'player',
+      x: S0.px + ux * 0.3, y: S0.py + uy * 0.3, z: ez,
+      dx: ux, dy: uy, dz: tp / VS + 0.04,      // 층 단위 높이 기울기(+살짝 위로: 유탄 조준선 보정)
+      dmg: dmg, radius: st.grenade.r || 2.4, targetId: -1
+    });
+    if (p) W.rockets.push({ p: p, id: p.id, x: p.x, y: p.y, z: p.z, cluster: 0, dmg: dmg });
+  }
+
+  // AA-12 용의 숨결: 불붙음(새로 맞으면 시간만 다시 채움, 겹치지 않음)
+  function igniteZombie(z, burn) {
+    var b = W.burns[z.id];
+    if (b) { b.t = Math.max(b.t, burn.t); b.dps = Math.max(b.dps, burn.dps); return; }
+    W.burns[z.id] = { t: burn.t, dps: burn.dps, tick: 0.25 };
+  }
+  function updateBurns(dt) {
+    var any = false;
+    for (var id in W.burns) {
+      if (!W.burns.hasOwnProperty(id)) continue;
+      any = true;
+      var b = W.burns[id], z = findZombie(+id);
+      if (!z || z.hp <= 0 || z.state === 'dying') { delete W.burns[id]; continue; }
+      b.t -= dt; b.tick -= dt;
+      if (b.tick <= 0) {
+        b.tick += 0.25;
+        emit('zombie:burn', { id: z.id, x: z.x, y: z.y, fl: z.fl | 0, z: (z.climbZ || 0) });
+        W.inShot = true;   // 불 피해는 숫자를 띄우지 않음(초당 4번이라 화면이 숫자로 덮임)
+        if (DD.Zombies && DD.Zombies.damage) DD.Zombies.damage(z.id, Math.max(1, Math.round(b.dps * 0.25 * cfgv('playerDamage'))), 'player');
+        W.inShot = false;
+      }
+      if (b.t <= 0) delete W.burns[id];
+    }
+    return any;
+  }
+
+  // 테슬라: 빔에 맞은 좀비마다 가까운 좀비로 번개가 튐(최대 chain.n 마리, 같은 층에서 보이는 것만, 벽 너머 안 감)
+  function chainLightning(order, acc, st) {
+    var C = st.chain, zs = DD.State.zombies || [], hitSet = {}, out = { hit: false, kill: false }, segs = [];
+    var i;
+    for (i = 0; i < order.length; i++) hitSet[order[i]] = true;
+    var srcs = [];
+    for (i = 0; i < order.length; i++) srcs.push(acc[order[i]].z);
+    var dmg = st.dmg * cfgv('playerDamage') * (C.keep || 0.6), left = C.n || 4, si = 0;
+    while (left > 0 && si < srcs.length) {
+      var s0 = srcs[si++], best = null, bd = C.r || 3.5;
+      for (var k = 0; k < zs.length; k++) {
+        var q = zs[k];
+        if (!q || hitSet[q.id] || q.hp <= 0 || q.state === 'dying' || q.state === 'spawn') continue;
+        if (DD.Map && DD.Map.zVisible && !DD.Map.zVisible(s0.fl | 0, q)) continue;
+        var d = Math.sqrt((q.x - s0.x) * (q.x - s0.x) + (q.y - s0.y) * (q.y - s0.y));
+        if (d >= bd) continue;
+        if ((q.fl | 0) === (s0.fl | 0) && bulletWallDist(s0.x, s0.y, Math.atan2(q.y - s0.y, q.x - s0.x), d, s0.fl | 0) < d - 0.3) continue;
+        bd = d; best = q;
+      }
+      if (!best) continue;
+      hitSet[best.id] = true; left--;
+      srcs.push(best);
+      segs.push([s0.x, s0.y, (s0.fl | 0) + (s0.climbZ || 0) + 0.4, best.x, best.y, (best.fl | 0) + (best.climbZ || 0) + 0.4]);
+      var before = best.hp, amt = Math.max(1, Math.round(dmg));
+      if (DD.Zombies && DD.Zombies.damage) DD.Zombies.damage(best.id, amt, 'player');
+      if (best.hp < before) {
+        out.hit = true;
+        var killed = best.hp <= 0 || best.state === 'dying';
+        if (killed) out.kill = true;
+        else if (st.stun && DD.Zombies.applyEffect) DD.Zombies.applyEffect(best.id, 'freeze', st.stun);
+        addDmgNum(best, amt, killed, false);
+      }
+    }
+    if (segs.length) emit('weapon:chain', { segs: segs });
+    return out;
   }
 
   function applySpecial(zid, specialId) {
@@ -952,6 +1075,8 @@
     if (!to) return;
     DD.State.weapon = to;
     W.gid = to;
+    W.spin = 0;
+    if (W.spinOn) { W.spinOn = false; emit('weapon:spin', { gid: to, on: false }); }
     W.fireCd = Math.max(W.fireCd, 0.05);
     loadMag(to);
     syncReserve();
@@ -989,6 +1114,9 @@
     W.emptyCd = 0;
     W.rockets = [];
     W.subs = [];
+    W.burns = {};
+    W.spin = 0;
+    W.spinOn = false;
     W.dmgNums = [];
     W.hurts = [];
     W.invRef = null;
@@ -1001,7 +1129,7 @@
       DD.Bus.on('zombie:hit', onZombieHitEvent);
       DD.Bus.on('zombie:killed', onZombieKilled);
       DD.Bus.on('player:hurt', onPlayerHurt);
-      DD.Bus.on('night:start', function () { W.dmgNums = []; });
+      DD.Bus.on('night:start', function () { W.dmgNums = []; W.burns = {}; });
     }
   }
 
@@ -1033,7 +1161,7 @@
 
   // 저격총 조준경: 오른쪽 버튼·Z·🔭. 장전·무기 교체 중에는 풀림(모바일 켜기 상태도 해제)
   var SCOPE_ZOOM = 3.5;
-  function isScopeGun(gid) { var g = DD.Data.guns && DD.Data.guns[gid]; return !!(g && g.kind === 'sniper'); }
+  function isScopeGun(gid) { var g = DD.Data.guns && DD.Data.guns[gid]; return !!(g && (g.kind === 'sniper' || g.scope)); }
   function updateZoom(gid) {
     var I = DD.Input, S = DD.State;
     var gameplay = S.state === 'day' || S.state === 'night';
@@ -1081,6 +1209,7 @@
     if (W.emptyToastCd > 0) W.emptyToastCd -= dt;
     trackRockets();
     updateSubs(dt);
+    updateBurns(dt);
 
     if (W.fireCd > 0) {
       W.fireCd -= dt;
@@ -1098,6 +1227,7 @@
     var down = DD.State.hp <= 0;
     var firing = !down && DD.Input && typeof DD.Input.isFiring === 'function' && DD.Input.isFiring();
 
+    if (W.reloading && W.spinOn) { W.spinOn = false; W.spin = 0; emit('weapon:spin', { gid: gid, on: false }); }
     if (W.reloading) {
       if (firing && W.reloadStep > 0 && DD.State.ammo > 0) {
         fire();
@@ -1109,7 +1239,18 @@
         W.autoReloadT -= dt;
         if (W.autoReloadT < 0) startReload();
       }
-      if (firing && W.fireCd <= 0) fire();
+      // 미니건: 방아쇠를 당기는 동안 총열이 돌고(spinUp 초), 다 돌아야 나감
+      var spinOk = true;
+      if (st.spinUp) {
+        var wantSpin = firing && DD.State.ammo > 0;
+        W.spin = wantSpin ? Math.min(1, W.spin + dt / st.spinUp) : Math.max(0, W.spin - dt / 0.9);
+        if (wantSpin !== W.spinOn) { W.spinOn = wantSpin; emit('weapon:spin', { gid: gid, on: wantSpin }); }
+        spinOk = W.spin >= 1 || DD.State.ammo <= 0;
+      }
+      if (firing && W.fireCd <= 0 && spinOk) {
+        var shot = fire();
+        if (st.legend && shot) { var nShot = 1; while (W.fireCd <= 0 && nShot < LEG_MAX_SHOTS && firing && !W.reloading && fire()) nShot++; }
+      }
       if (!firing && W.fireCd < 0) W.fireCd = 0;
     }
     // 들고 있지 않을 때 fireCd 누적 음수 방지
@@ -1157,7 +1298,8 @@
       reload: reload,
       switchP: switchP,
       shake: clamp(W.shake, 0, 1),
-      gid: curGid()
+      gid: curGid(),
+      spin: W.spin
     };
   }
 
@@ -1381,7 +1523,7 @@
     switchToIndex: function (i) {
       var inv = ensureInv();
       if (!(i >= 1 && i <= inv.guns.length)) {
-        if (i >= 1 && i <= 6) toast(i + '번 총이 아직 없어요', 1200);
+        if (i >= 1 && i <= 11) toast((i === 10 ? '0' : i === 11 ? '-' : i) + '번 총이 아직 없어요', 1200);
         return;
       }
       switchTo(inv.guns[i - 1]);

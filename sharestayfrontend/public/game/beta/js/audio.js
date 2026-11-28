@@ -323,7 +323,59 @@
     // ------------------------------------------------------------------
     // 총소리 (총마다 다름)
     // ------------------------------------------------------------------
+    // ⭐ 전설 무기 총소리(전부 합성 — 파일 없음)
+    function playLegendShoot(gid) {
+        var t;
+        switch (gid) {
+            case 'g_minigun':   // 초당 40발: 몇 발을 한 '부르르'로 묶음(소리 수 제한)
+                if (!canPlay('minigun', 0.05)) return true;
+                t = ctx.currentTime;
+                noise({ t: t, dur: 0.06, peak: 0.42, type: 'bandpass', freq: 1500 * rand(0.94, 1.06), q: 0.7 });
+                tone({ t: t, type: 'sawtooth', freq: 95, freqEnd: 60, dur: 0.06, peak: 0.16, filter: { type: 'lowpass', freq: 700 } });
+                return true;
+            case 'g_aa12':      // 굵은 산탄 + 불꽃 쉬익
+                if (!canPlay('shoot', 0.035)) return true;
+                t = ctx.currentTime;
+                noise({ t: t, dur: 0.3, peak: 0.85, type: 'lowpass', freq: 2400, freqEnd: 400, q: 0.6, verb: 0.3 });
+                tone({ t: t, type: 'sine', freq: 105, freqEnd: 36, dur: 0.24, peak: 0.8 });
+                noise({ t: t + 0.02, dur: 0.45, peak: 0.18, type: 'bandpass', freq: 3200, freqEnd: 1200, q: 0.5 });
+                return true;
+            case 'g_barrett':   // .50 BMG: 아주 낮고 긴 폭음 + 메아리
+                if (!canPlay('shoot', 0.035)) return true;
+                t = ctx.currentTime;
+                noise({ t: t, dur: 0.06, peak: 0.8, type: 'highpass', freq: 1800 });
+                tone({ t: t, type: 'sine', freq: 70, freqEnd: 24, dur: 0.6, peak: 1.0 });
+                noise({ t: t, dur: 1.3, peak: 0.35, type: 'lowpass', freq: 1200, freqEnd: 180, verb: 0.9 });
+                noise({ t: t + 0.35, dur: 0.04, peak: 0.2, type: 'bandpass', freq: 1800, q: 3 });
+                return true;
+            case 'g_m32':       // 40mm '퉁' + 실린더 돌아가는 딸깍
+                if (!canPlay('shoot', 0.035)) return true;
+                t = ctx.currentTime;
+                tone({ t: t, type: 'sine', freq: 140, freqEnd: 55, dur: 0.16, peak: 0.75 });
+                noise({ t: t, dur: 0.12, peak: 0.4, type: 'lowpass', freq: 900, q: 0.8 });
+                noise({ t: t + 0.18, dur: 0.03, peak: 0.2, type: 'bandpass', freq: 2600, q: 4 });
+                return true;
+            case 'g_tesla':     // 충전 윙 → 전기 방전 딱
+                if (!canPlay('shoot', 0.035)) return true;
+                t = ctx.currentTime;
+                tone({ t: t, type: 'sawtooth', freq: 3200, freqEnd: 300, dur: 0.22, peak: 0.22, filter: { type: 'lowpass', freq: 5000, freqEnd: 900 } });
+                noise({ t: t, dur: 0.16, peak: 0.45, type: 'highpass', freq: 4200 });
+                tone({ t: t, type: 'square', freq: 60, freqEnd: 40, dur: 0.2, peak: 0.25, filter: { type: 'lowpass', freq: 400 } });
+                tone({ t: t + 0.05, type: 'sine', freq: 1800, freqEnd: 2600, dur: 0.25, peak: 0.08, verb: 0.5 });
+                return true;
+        }
+        return false;
+    }
+    // 미니건 총열 회전: 켜면 올라가는 윙, 끄면 내려가는 윙
+    function playSpin(p) {
+        if (!running() || !p || p.gid !== 'g_minigun' && S().weapon !== 'g_minigun') return;
+        var t = ctx.currentTime;
+        if (p.on) tone({ t: t, type: 'sawtooth', freq: 80, freqEnd: 420, dur: 0.5, peak: 0.12, filter: { type: 'lowpass', freq: 1400 } });
+        else tone({ t: t, type: 'sawtooth', freq: 400, freqEnd: 60, dur: 0.9, peak: 0.1, filter: { type: 'lowpass', freq: 1200, freqEnd: 300 } });
+    }
+
     function playShoot(gid) {
+        if (playLegendShoot(gid)) return;
         if (!canPlay('shoot', 0.035)) return;
         var t = ctx.currentTime;
         var pv = rand(0.96, 1.04);
@@ -948,6 +1000,7 @@
         bus.on('weapon:fired', safe(function (p) { playShoot(p && p.gid); }));
         bus.on('weapon:reload', safe(function (p) { playMagOut(p && p.gid); }));
         bus.on('weapon:switch', safe(function () { playSwitch(); }));
+        bus.on('weapon:spin', safe(playSpin));
         bus.on('zombie:hit', safe(playZombieHit));
         bus.on('zombie:killed', safe(playZombieDeath));
         bus.on('zombie:spawn', safe(playZombieSpawn));

@@ -946,7 +946,9 @@
         var d = Math.sqrt(dx * dx + dy * dy);
         if (d >= r) { continue; }
         if (d < 0.001) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d = Math.sqrt(dx * dx + dy * dy) || 1; }
-        var push = (r - d) * 0.35;
+        // 계단 아래 줄처럼 멈춰 서 있는 무리는 걸어오는 힘이 없으니 더 세게 떼어 놓는다(겹쳐 보이지 않게)
+        var still = (a.state === 'queue' || a.state === 'attack') && (b.state === 'queue' || b.state === 'attack');
+        var push = (r - d) * (still ? 0.8 : 0.35);
         var nx = dx / d, ny = dy / d;
         // 보스·탱커는 덜 밀린다
         var wa = b.boss ? 0.9 : (a.boss ? 0.1 : 0.5);

@@ -302,9 +302,90 @@
     for (var k in opParts) {
       if (!opParts.hasOwnProperty(k)) { continue; }
       var o = opParts[k], t = OP_TIER[o.tier];
-      o.price = t.price; o.unlockDay = t.day; o.icon = 'weapon_' + o.gun;
+      o.price = t.price; o.unlockDay = t.day; o.icon = 'weapon_' + o.gun + (o.tier === 'mag' ? '_op' : '');   // 초대용량 탄창은 그 탄창을 끼운 총 그림
       o.desc = (guns[o.gun] ? guns[o.gun].name + ' 전용 · ' : '') + o.fx;
     }
+  })();
+
+  // ⭐ 전설 무기: 후반(12~18일차) 힘 판타지. 실제 총이 바탕이고 총마다 발사 방식·효과가 다르다. 전설 파츠는 기존 6정 전용(이 총들엔 필요 없음).
+  // 가격 = 20라운드(낮+밤 20번) 치 수입 — 전설 파츠와 같은 원칙. 1라운드 수입 I(d) = 봇 측정 6회 평균(?cfg=off, 터렛만 3·직접 사격 3,
+  //   그중 2회는 이번에 다시 잼): I(12)≈3,900 · I(13)≈4,470 · I(14)≈5,170 · I(16)≈6,800 · I(18)≈7,470
+  //   → 미니건(12일차) 20×3,900 ≈ 75,000 · AA-12(13) 20×4,470 ≈ 90,000 · 바렛(14) 20×5,170 ≈ 105,000 · M32(16) 20×6,800 ≈ 135,000 · 테슬라(18) 20×7,470 ≈ 150,000
+  // 전설 전용 키: legend, spinUp(총열 회전 시간), pierce(기본 관통 수), pierceKeep, wallPierce, noFalloff, burn{dps,t}(불붙음),
+  //   grenade{r}(곡사 유탄 폭발 반경), chain{n,r,keep}(연쇄 번개), stun(초), scope(조준경), shellReload(한 발씩 장전), multi(한 프레임 여러 발)
+  var LEGEND_GUNS = {
+    g_minigun: {
+      name: 'M134 미니건', real: '7.62×51mm 6연장 개틀링 · 2,400RPM (휴대 개조)', kind: 'minigun', ammo: 'a_belt', dmg: 11,
+      pellets: 1, rof: 40, rpm: 2400, mag: 500, reload: 5.0, spread: 8, range: 12,
+      acc: { base: 1.5, perShot: 0.03, max: 3.0, decay: 6, move: 0.5 },
+      falloff: { near: 12, far: 24, min: 0.6 },
+      spinUp: 0.45, pierce: 2, pierceKeep: 0.8,
+      price: 75000, unlockDay: 12, legend: true,
+      fx: '총열이 0.45초 돌고 초당 40발 · 2마리 관통 · 탄띠 500발',
+      icon: 'weapon_g_minigun'
+    },
+    g_aa12: {
+      name: 'AA-12 드래곤', real: '12게이지 자동 산탄총 · 32발 드럼 · 용의 숨결 소이탄', kind: 'aa12', ammo: 'a_dragon', dmg: 10,
+      pellets: 9, rof: 5, rpm: 300, mag: 32, reload: 3.2, spread: 34, range: 5,
+      acc: { base: 3.6, perShot: 0, max: 3.6, decay: 0, move: 0.2 },
+      falloff: { near: 5, far: 9, min: 0.4 },
+      recoil: { pattern: [[0, 1.1], [0.2, 0.9], [-0.2, 0.9]], recover: 9 },
+      burn: { dps: 30, t: 3 },
+      price: 90000, unlockDay: 13, legend: true,
+      fx: '초당 5발 자동 산탄 · 맞은 좀비가 3초 동안 불탐(초당 30)',
+      icon: 'weapon_g_aa12'
+    },
+    g_barrett: {
+      name: '바렛 M82A1', real: '.50 BMG 반자동 대물 저격총 · 10발', kind: 'barrett', ammo: 'a_50bmg', dmg: 300,
+      pellets: 1, rof: 1.6, rpm: 96, mag: 10, reload: 3.8, spread: 1, range: 26,
+      acc: { base: 0.12, perShot: 0, max: 0.12, decay: 0, move: 5 },
+      falloff: { near: 26, far: 26, min: 1 },
+      recoil: { pattern: [[0, 5.5]], recover: 3.5 },
+      pierce: 99, pierceKeep: 0.9, wallPierce: true, noFalloff: true, scope: true,
+      price: 105000, unlockDay: 14, legend: true,
+      fx: '300피해 · 줄에 선 좀비 전부 + 벽까지 관통 · 조준경',
+      icon: 'weapon_g_barrett'
+    },
+    g_m32: {
+      name: 'M32 MGL', real: '40mm 6연발 회전식 유탄 발사기', kind: 'm32', ammo: 'a_40mm', dmg: 150,
+      pellets: 1, rof: 2.5, rpm: 150, mag: 6, reload: 4.2, spread: 0, range: 16,
+      grenade: { r: 2.4 }, shellReload: true,
+      price: 135000, unlockDay: 16, legend: true,
+      fx: '곡사 고폭 유탄 150폭발피해 · 반경 2.4칸 · 6연발',
+      icon: 'weapon_g_m32'
+    },
+    g_tesla: {
+      name: 'TR-7 테슬라 레일건', real: '연구소 시제품 · 전자기 가속 + 고압 방전', kind: 'tesla', ammo: 'a_cell', dmg: 120,
+      pellets: 1, rof: 2.5, rpm: 150, mag: 24, reload: 3.0, spread: 1, range: 22,
+      acc: { base: 0.3, perShot: 0, max: 0.3, decay: 0, move: 1 },
+      falloff: { near: 22, far: 22, min: 1 },
+      pierce: 99, pierceKeep: 1, noFalloff: true,
+      chain: { n: 6, r: 3.5, keep: 0.6 }, stun: 0.8,
+      price: 150000, unlockDay: 18, legend: true,
+      fx: '줄에 선 좀비 전부 관통 · 번개가 주변 6마리로 튐 · 0.8초 감전 정지',
+      icon: 'weapon_g_tesla'
+    }
+  };
+  var LEGEND_AMMO = {
+    a_belt: { name: '7.62mm 탄띠', price: 350, packSize: 500, guns: ['g_minigun'], effect: null, unlockDay: 12, legend: true,
+      desc: 'M134 미니건 전용 탄띠. 500발 350코인', icon: 'icon_a_belt' },
+    a_dragon: { name: '용의 숨결탄', price: 240, packSize: 32, guns: ['g_aa12'], effect: null, unlockDay: 13, legend: true,
+      desc: 'AA-12 전용 마그네슘 소이 산탄. 32발 240코인', icon: 'icon_a_dragon' },
+    a_50bmg: { name: '.50 BMG 탄', price: 300, packSize: 10, guns: ['g_barrett'], effect: null, unlockDay: 14, legend: true,
+      desc: '바렛 전용 12.7mm 철갑탄. 10발 300코인', icon: 'icon_a_50bmg' },
+    a_40mm: { name: '40mm 고폭 유탄', price: 300, packSize: 6, guns: ['g_m32'], effect: null, splash: { r: 2.4, dmg: 150 }, unlockDay: 16, legend: true,
+      desc: 'M32 전용 HE 유탄. 6발 300코인', icon: 'icon_a_40mm' },
+    a_cell: { name: '고압 에너지 셀', price: 360, packSize: 24, guns: ['g_tesla'], effect: null, unlockDay: 18, legend: true,
+      desc: '테슬라 레일건 전용 셀. 24발 360코인', icon: 'icon_a_cell' }
+  };
+  (function () {
+    var k;
+    for (k in LEGEND_GUNS) if (LEGEND_GUNS.hasOwnProperty(k)) {
+      var g = LEGEND_GUNS[k];
+      g.desc = '⭐ 전설 무기. ' + g.fx + ', ' + g.price.toLocaleString('ko-KR') + '코인';
+      guns[k] = g;
+    }
+    for (k in LEGEND_AMMO) if (LEGEND_AMMO.hasOwnProperty(k)) ammo[k] = LEGEND_AMMO[k];
   })();
 
   var turrets = {
@@ -643,6 +724,12 @@
     12: ['x3', 'm_adv_mag'],
     15: ['x4', 'r_titanium']
   };
+  // 전설 무기 해금(가격·일차는 위 LEGEND_GUNS)
+  unlocks[12].push('g_minigun', 'a_belt');
+  unlocks[13] = ['g_aa12', 'a_dragon'];
+  unlocks[14] = ['g_barrett', 'a_50bmg'];
+  unlocks[16] = ['g_m32', 'a_40mm'];
+  unlocks[18] = ['g_tesla', 'a_cell'];
 
   var Data = {
     zombies: zombies,

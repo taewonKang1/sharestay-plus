@@ -70,6 +70,7 @@
       var img = new Image();
       img.alt = '';
       img.onerror = function () { box.textContent = fallbackEmoji(id); };
+      if (/^weapon_|^icon_a_/.test(key)) img.className = 'r3d';   // 3D 모델을 렌더한 그림: 부드럽게 줄임
       if (/^weapon_/.test(key)) {
         // 1인칭 무기 그림은 화면 오른쪽 아래에 작게 그려져 있어 그대로 넣으면 빈 칸처럼 보인다 → 그림 영역만 잘라 쓴다
         img.onload = function () { cropIcon(img, key); };
@@ -396,7 +397,17 @@
     var guns = (State.inv && State.inv.guns) || [];
     var oneGun = guns.length <= 1;
     if (hudCache.oneGun !== oneGun) { hudCache.oneGun = oneGun; document.body.classList.toggle('one-gun', oneGun); }
-    setText('w-sub', empty ? '탄 없음 · 상점에서 구매' : (guns.length > 1 && !isTouch() ? (guns.indexOf(State.weapon) + 1) + '/' + guns.length + ' (1-' + guns.length + '·휠)' : ''));
+    var keyRange = guns.length <= 9 ? '1-' + guns.length : (guns.length === 10 ? '1-9·0' : '1-9·0·-');
+    setText('w-sub', empty ? '탄 없음 · 상점에서 구매' : (guns.length > 1 && !isTouch() ? (guns.indexOf(State.weapon) + 1) + '/' + guns.length + ' (' + keyRange + '·휠)' : ''));
+    // 들고 있는 총 그림(3D 모델을 렌더한 아이콘)
+    var wimg = $('w-img');
+    if (wimg && hudCache.wImg !== State.weapon) {
+      hudCache.wImg = State.weapon;
+      var ik = gd.icon || ('weapon_' + State.weapon);
+      wimg.onerror = function () { wimg.style.display = 'none'; };
+      wimg.style.display = '';
+      wimg.src = 'assets/' + ik + '.png';
+    }
 
     // 밤 시작 버튼
     var nb = $('btn-night'), mnb = $('btn-mnight'), bs = $('btn-shop'), bh = $('btn-house');
@@ -916,6 +927,7 @@
   function shopCard(it) {
     var card = mk('div', 'card' + (it.locked ? ' locked' : '') + (it.op ? ' op' : '') + (shopRec && shopRec.id === it.id ? ' rec' : ''));
     card.setAttribute('data-card', it.id);
+    if (it.badge) card.setAttribute('data-badge', it.badge);
     card.appendChild(iconBox(it.icon, it.id));
     var tx = mk('div', 'tx');
     tx.appendChild(mk('div', 'nm', it.name || '상품'));

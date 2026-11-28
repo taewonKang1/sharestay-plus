@@ -15,7 +15,13 @@ const GUNS = {
     g_shotgun: { file: 'gun_shotgun', len: 0.62, pos: [0.13, -0.13, -0.36], fire: 'FireWBullet', reload: 'Reload', metal: 0x45484e, other: 0x6a4428 },
     g_assault: { file: 'gun_rifle', len: 0.58, pos: [0.13, -0.13, -0.36], fire: 'FireWBullet', reload: 'Reload', metal: 0x45484e, other: 0x7a4a26 },
     g_sniper: { file: 'gun_sniperrifle', len: 0.72, pos: [0.13, -0.12, -0.4], fire: 'FireWBullet', reload: 'Reload', metal: 0x3c4046, other: 0x3a4a34 },
-    g_rocket: { proc: 'rpg7', file: null, len: 0.85, pos: [0.19, -0.15, -0.42], fire: null, reload: null, metal: 0x3a3f3a, other: 0x7a4a26 }
+    g_rocket: { proc: 'rpg7', file: null, len: 0.85, pos: [0.19, -0.15, -0.42], fire: null, reload: null, metal: 0x3a3f3a, other: 0x7a4a26 },
+    // ⭐ 전설 무기(코드로 만든 기하 — js/r3d/view3d.js legendGun). flash: 총구 불꽃 색·크기
+    g_minigun: { proc: 'minigun', file: null, len: 0.62, pos: [0.15, -0.16, -0.4], fire: null, reload: null, flash: 0xffc070, flashK: 1.3 },
+    g_aa12: { proc: 'aa12', file: null, len: 0.6, pos: [0.13, -0.14, -0.38], fire: null, reload: null, flash: 0xff8a30, flashK: 2.4 },
+    g_barrett: { proc: 'barrett', file: null, len: 0.86, pos: [0.14, -0.14, -0.44], fire: null, reload: null, flash: 0xffd090, flashK: 2.2 },
+    g_m32: { proc: 'm32', file: null, len: 0.6, pos: [0.15, -0.15, -0.38], fire: null, reload: null, flash: 0xffd8b0, flashK: 1.2 },
+    g_tesla: { proc: 'tesla', file: null, len: 0.7, pos: [0.14, -0.14, -0.4], fire: null, reload: null, flash: 0x80c8ff, flashK: 1.8 }
 };
 const PX = 0.0011;   // 덮개 1px → 뷰 단위
 
@@ -62,7 +68,7 @@ export class ViewModel {
         // 색: 정점 알파 역할 1 = 금속, 0 = 그 밖(나무·플라스틱) — 원래 밝기에 맞춰 종류별 색
         const mc = new THREE.Color(def.metal), oc = new THREE.Color(def.other);
         model.traverse(o => {
-            if (!o.isMesh) return;
+            if (!o.isMesh || o.userData.keepMat) return;
             const g = o.geometry.clone();
             const col = g.getAttribute('color');
             if (col) {
@@ -130,14 +136,21 @@ export class ViewModel {
         root.position.set(def.pos[0], def.pos[1], def.pos[2]);
         this.rig.add(root);
         let warhead = null; model.traverse(o => { if (o.name === 'warhead') warhead = o; });
+        // 전설 무기 움직이는 부품(이름으로 찾음): barrels(회전 총열) · mag(탄창/드럼/셀) · cyl(회전 실린더) · bolt(뒤로 밀리는 총열) · coil(빛나는 코일)
+        let leg = null;
+        if (GUNS[gid] && /minigun|aa12|barrett|m32|tesla/.test(def.proc || '')) {
+            leg = { kind: def.proc, fireT: 0, cylA: 0, cylTo: 0 };
+            model.traverse(o => { if (/^(barrels|mag|cyl|bolt|coil)$/.test(o.name)) { leg[o.name] = o; o.userData.home = o.position.clone(); } });
+        }
         // 전설 초대용량 탄창(산 뒤에만 보임)
         const drum = opDrum(gid);
         if (drum) { drum.visible = false; root.add(drum); }
-        return { root, holder, mixer, fire, reload, def, len: def.len, tip, warhead, drum };
+        return { root, holder, mixer, fire, reload, def, len: def.len, tip, warhead, drum, leg };
     }
     playFire(gid) {
         const g = this.guns[gid || this.curGid];
-        this.kick = 1;
+        this.kick = g && g.def.proc === 'minigun' ? 0.35 : 1;
+        if (g && g.leg) { g.leg.fireT = 1; if (g.leg.cyl) g.leg.cylTo += Math.PI / 3; }
         if (g && g.fire) { g.fire.stop(); g.fire.reset(); g.fire.timeScale = 2.2; g.fire.play(); }
     }
     playReload(gid, time) {
@@ -159,14 +172,17 @@ export class ViewModel {
         g.root.rotation.set(this.kick * 0.12 + (vm && vm.reload >= 0 ? 0.35 : 0), (vm ? vm.ox : 0) * 0.0015, (vm && vm.reload >= 0 ? -0.25 : 0));
         // RPG: 탄두는 장전돼 있을 때만(쏜 뒤 빈 발사관, 장전 절반쯤 다시 끼움)
         if (g.drum) g.drum.visible = hasOpMag(gid);
+        if (g.leg) legendAnim(g.leg, dt, vm);
         if (g.warhead) g.warhead.visible = (S.ammo | 0) > 0 || (vm && vm.reload >= 0.5);
         // 총구 불꽃
         this.muzzleT = Math.max(0, this.muzzleT - dt);
         if (this.muzzle.parent !== g.root) g.root.add(this.muzzle);
         if (g.tip) this.muzzle.position.set(g.tip.x, g.tip.y, g.tip.z - 0.02); else this.muzzle.position.set(0, 0.015, -g.len * 0.55);
         this.muzzle.visible = this.muzzleT > 0 && !d.banana;
-        if (this.muzzle.visible) { this.muzzle.rotation.z = Math.random() * 6.28; this.muzzle.scale.setScalar(0.8 + Math.random() * 0.6); }
-        this.flashL.intensity = this.muzzleT > 0 ? 3 : 0;
+        if (this.muzzle.visible) { this.muzzle.rotation.z = Math.random() * 6.28; this.muzzle.scale.setScalar((0.8 + Math.random() * 0.6) * (d.flashK || 1)); }
+        this.muzzle.material.color.setHex(d.flash || 0xffe0a0);
+        this.flashL.color.setHex(d.flash || 0xffc070);
+        this.flashL.intensity = this.muzzleT > 0 ? 3 * Math.min(2, d.flashK || 1) : 0;
         this.scene.environment = C.scene.environment;
         this.scene.environmentIntensity = C.scene.environmentIntensity * 1.4;
         // 큰 장면 빛에 맞춤(밤엔 어둡게, 실내는 따뜻하게)
@@ -201,8 +217,130 @@ function opDrum(gid) {
     return m;
 }
 
+// ⭐ 전설 무기 움직임: 총열 회전(미니건), 탄창이 내려갔다 올라옴(장전), 실린더 60° 회전(M32), 총열 후퇴(바렛), 코일 빛(테슬라)
+function legendAnim(L, dt, vm) {
+    L.fireT = Math.max(0, L.fireT - dt * 8);
+    const rl = vm && vm.reload >= 0 ? vm.reload : -1;
+    if (L.barrels) L.barrels.rotation.z -= dt * ((vm && vm.spin) || 0) * 42;
+    if (L.mag) {
+        const h = L.mag.userData.home;
+        let off = 0;
+        if (rl >= 0 && L.kind !== 'm32') off = rl < 0.35 ? rl / 0.35 : (rl < 0.6 ? 1 : Math.max(0, 1 - (rl - 0.6) / 0.3));
+        L.mag.position.set(h.x - off * 0.05, h.y - off * 0.32, h.z + off * 0.05);
+        L.mag.visible = off < 0.95;
+    }
+    if (L.cyl) {
+        const h = L.cyl.userData.home;
+        const open = rl >= 0 ? 1 : 0;
+        L.cylOpen = (L.cylOpen || 0) + (open - (L.cylOpen || 0)) * Math.min(1, dt * 10);
+        if (rl >= 0) L.cylTo += dt * 4;
+        L.cylA += (L.cylTo - L.cylA) * Math.min(1, dt * 14);
+        L.cyl.rotation.z = L.cylA;
+        L.cyl.position.set(h.x + L.cylOpen * 0.09, h.y - L.cylOpen * 0.03, h.z);
+    }
+    if (L.bolt) { const h = L.bolt.userData.home; L.bolt.position.set(h.x, h.y, h.z + L.fireT * 0.09); }
+    if (L.coil && L.coil.material && L.coil.material.color) {
+        const k = 0.55 + 0.25 * Math.sin(performance.now() / 180) + L.fireT * 1.5;
+        L.coil.material.color.setRGB(0.35 * k, 0.75 * k, 1.0 * k);
+    }
+}
+
+// ⭐ 전설 무기 모양(정점 색, 총구 -Z, 대략 길이 1). 이름 붙은 부품은 legendAnim 이 움직임.
+function legendGun(kind) {
+    const P = [], sub = {};
+    const blk = 0x1d1e20, dk = 0x2c2e31, gm = 0x45484d, ol = 0x4a5230, brass = 0xb8963a, cu = 0xb5683a;
+    const RZ = Math.PI / 2;            // 원기둥 축을 Z(총열 방향)로: rotateX(PI/2)
+    const add = (name, parts, mat) => { sub[name] = { parts, mat }; };
+    if (kind === 'minigun') {
+        P.push(boxGeo(0.16, 0.15, 0.32, 0, 0, 0.12, dk));                                   // 몸통(구동부)
+        P.push(cylGeo(0.07, 0.07, 0.14, 16, 0, 0.01, 0.34, gm, RZ));                         // 뒤 모터
+        P.push(boxGeo(0.03, 0.04, 0.26, 0, 0.12, 0.1, blk), boxGeo(0.03, 0.06, 0.03, 0, 0.09, -0.01, blk), boxGeo(0.03, 0.06, 0.03, 0, 0.09, 0.22, blk)); // 운반 손잡이
+        const fg = boxGeo(0.035, 0.12, 0.045, 0, -0.13, -0.02, blk); P.push(fg);              // 앞 손잡이
+        const pg = boxGeo(0.038, 0.12, 0.05, 0, -0.13, 0.22, blk); pg.rotateX(0.15); P.push(pg); // 뒤 손잡이
+        P.push(boxGeo(0.05, 0.05, 0.12, -0.09, -0.02, 0.08, brass));                          // 탄띠 슈트
+        const br = [];
+        for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; br.push(cylGeo(0.016, 0.016, 0.66, 8, Math.cos(a) * 0.045, Math.sin(a) * 0.045, 0, gm, RZ)); }
+        br.push(cylGeo(0.07, 0.07, 0.02, 14, 0, 0, -0.3, blk, RZ), cylGeo(0.07, 0.07, 0.025, 14, 0, 0, -0.05, blk, RZ), cylGeo(0.07, 0.07, 0.025, 14, 0, 0, 0.2, blk, RZ));
+        br.push(cylGeo(0.012, 0.012, 0.67, 6, 0, 0, 0, blk, RZ));
+        add('barrels', br, null);
+        add('mag', [boxGeo(0.13, 0.15, 0.18, 0, 0, 0, ol), boxGeo(0.132, 0.02, 0.182, 0, 0.05, 0, 0xc8a530), boxGeo(0.06, 0.02, 0.04, 0, 0.085, 0, blk)], null);
+    } else if (kind === 'aa12') {
+        P.push(boxGeo(0.075, 0.12, 0.5, 0, 0, 0.02, 0x2b2d2a));                              // 몸통
+        P.push(cylGeo(0.018, 0.018, 0.24, 10, 0, 0.02, -0.33, blk, RZ));                     // 총열
+        P.push(boxGeo(0.07, 0.065, 0.16, 0, 0.02, -0.25, dk));                               // 방열 덮개
+        for (let i = 0; i < 4; i++) P.push(boxGeo(0.072, 0.012, 0.016, 0, 0.035, -0.3 + i * 0.035, 0x151515));
+        P.push(boxGeo(0.02, 0.03, 0.34, 0, 0.1, 0.02, blk), boxGeo(0.02, 0.05, 0.03, 0, 0.075, -0.13, blk), boxGeo(0.02, 0.05, 0.03, 0, 0.075, 0.16, blk)); // 운반 손잡이
+        P.push(boxGeo(0.065, 0.11, 0.2, 0, -0.01, 0.36, 0x2b2d2a), boxGeo(0.07, 0.12, 0.02, 0, -0.01, 0.47, blk)); // 개머리
+        const pg = boxGeo(0.04, 0.12, 0.05, 0, -0.11, 0.16, blk); pg.rotateX(0.2); P.push(pg);
+        P.push(boxGeo(0.01, 0.03, 0.01, 0, 0.13, -0.18, blk));                               // 가늠쇠
+        add('mag', [cylGeo(0.1, 0.1, 0.075, 20, 0, 0, 0, 0x1e1f1d, 0, RZ), cylGeo(0.07, 0.07, 0.078, 16, 0, 0, 0, 0xd05a1a, 0, RZ), cylGeo(0.03, 0.03, 0.08, 10, 0, 0, 0, blk, 0, RZ), boxGeo(0.06, 0.05, 0.06, 0, 0.09, 0, blk)], null);
+    } else if (kind === 'barrett') {
+        P.push(boxGeo(0.06, 0.07, 0.48, 0, 0, 0.06, 0x2e3032));                              // 윗몸통
+        P.push(boxGeo(0.055, 0.06, 0.36, 0, -0.06, 0.08, 0x26282a));                         // 아랫몸통
+        P.push(boxGeo(0.07, 0.065, 0.26, 0, 0.0, -0.3, dk));                                 // 구멍 뚫린 덮개
+        for (let i = 0; i < 5; i++) P.push(boxGeo(0.072, 0.022, 0.022, 0, 0.0, -0.4 + i * 0.05, 0x111214));
+        P.push(cylGeo(0.026, 0.026, 0.26, 14, 0, 0.085, 0.02, blk, RZ), cylGeo(0.036, 0.026, 0.06, 14, 0, 0.085, -0.13, blk, RZ), cylGeo(0.03, 0.03, 0.05, 14, 0, 0.085, 0.16, blk, RZ)); // 조준경
+        P.push(boxGeo(0.02, 0.05, 0.02, 0, 0.05, -0.06, blk), boxGeo(0.02, 0.05, 0.02, 0, 0.05, 0.1, blk));
+        P.push(boxGeo(0.012, 0.012, 0.22, 0.02, -0.05, -0.33, blk), boxGeo(0.012, 0.012, 0.22, -0.02, -0.05, -0.33, blk)); // 접힌 양각대
+        const pg = boxGeo(0.04, 0.12, 0.05, 0, -0.13, 0.2, blk); pg.rotateX(0.2); P.push(pg);
+        P.push(boxGeo(0.05, 0.1, 0.22, 0, -0.03, 0.4, 0x26282a), boxGeo(0.06, 0.13, 0.03, 0, -0.03, 0.52, blk), boxGeo(0.015, 0.08, 0.015, 0, -0.11, 0.42, blk)); // 개머리·외다리
+        add('bolt', [cylGeo(0.02, 0.022, 0.62, 12, 0, 0, -0.5, 0x3a3c3f, RZ), boxGeo(0.07, 0.045, 0.1, 0, 0, -0.84, dk), boxGeo(0.074, 0.02, 0.02, 0, 0, -0.82, 0x0e0e0e), boxGeo(0.074, 0.02, 0.02, 0, 0, -0.86, 0x0e0e0e)], null);
+        add('mag', [boxGeo(0.045, 0.11, 0.11, 0, 0, 0, 0x1c1d1f), boxGeo(0.047, 0.01, 0.112, 0, -0.05, 0, 0x3a3c3f)], null);
+    } else if (kind === 'm32') {
+        P.push(cylGeo(0.034, 0.034, 0.3, 14, 0, 0.0, -0.28, 0x34372e, RZ));                    // 40mm 총열
+        for (let i = 0; i < 3; i++) P.push(cylGeo(0.037, 0.037, 0.015, 14, 0, 0.0, -0.2 - i * 0.08, blk, RZ));
+        P.push(boxGeo(0.05, 0.02, 0.6, 0, 0.055, -0.02, blk), boxGeo(0.04, 0.012, 0.5, 0, 0.072, -0.02, 0x26282a)); // 윗 프레임 + 레일
+        P.push(boxGeo(0.04, 0.035, 0.06, 0, 0.1, 0.02, blk), boxGeo(0.03, 0.025, 0.004, 0, 0.1, -0.012, 0xc04040)); // 도트 조준경
+        P.push(boxGeo(0.012, 0.09, 0.012, 0.06, -0.04, -0.12, blk), boxGeo(0.012, 0.09, 0.012, -0.06, -0.04, -0.12, blk), boxGeo(0.12, 0.02, 0.02, 0, -0.085, -0.12, blk), boxGeo(0.12, 0.02, 0.02, 0, -0.085, 0.13, blk)); // 실린더 틀
+        const fg = boxGeo(0.035, 0.12, 0.045, 0, -0.08, -0.3, blk); P.push(fg);
+        P.push(boxGeo(0.07, 0.1, 0.2, 0, -0.03, 0.2, 0x2a2c26), boxGeo(0.03, 0.02, 0.3, 0, -0.148, 0.0, blk), boxGeo(0.02, 0.1, 0.02, 0, -0.1, 0.13, blk)); // 뒤 몸통 · 아래 틀
+        const pg = boxGeo(0.04, 0.12, 0.05, 0, -0.13, 0.24, blk); pg.rotateX(0.2); P.push(pg);
+        P.push(cylGeo(0.008, 0.008, 0.2, 6, 0.02, -0.02, 0.38, blk, RZ), cylGeo(0.008, 0.008, 0.2, 6, -0.02, -0.02, 0.38, blk, RZ), boxGeo(0.05, 0.12, 0.025, 0, -0.04, 0.48, blk)); // 접이 개머리
+        const cy = [cylGeo(0.085, 0.085, 0.22, 18, 0, 0, 0, 0x3a3d33, RZ)];
+        for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + Math.PI / 2; cy.push(cylGeo(0.026, 0.026, 0.008, 10, Math.cos(a) * 0.052, Math.sin(a) * 0.052, -0.112, 0x5a6438, RZ), cylGeo(0.012, 0.012, 0.01, 8, Math.cos(a) * 0.052, Math.sin(a) * 0.052, -0.116, 0xd8c040, RZ)); }
+        for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; cy.push(boxGeo(0.012, 0.012, 0.2, Math.cos(a) * 0.084, Math.sin(a) * 0.084, 0, 0x2a2c26)); }
+        add('cyl', cy, null);
+    } else if (kind === 'tesla') {
+        P.push(boxGeo(0.085, 0.1, 0.42, 0, 0, 0.08, 0xc8ccd0));                              // 흰 몸통
+        P.push(boxGeo(0.087, 0.04, 0.2, 0, 0.02, 0.1, 0x24282c), boxGeo(0.088, 0.015, 0.4, 0, -0.035, 0.08, 0xd8b020)); // 검은 판·노란 띠
+        P.push(boxGeo(0.016, 0.022, 0.46, 0.032, 0.0, -0.33, cu), boxGeo(0.016, 0.022, 0.46, -0.032, 0.0, -0.33, cu)); // 가속 레일 2
+        for (let i = 0; i < 3; i++) P.push(cylGeo(0.062, 0.062, 0.02, 18, 0, 0.0, -0.18 - i * 0.12, cu, RZ), cylGeo(0.05, 0.05, 0.022, 18, 0, 0.0, -0.18 - i * 0.12, 0x2a2420, RZ)); // 코일 고리
+        P.push(boxGeo(0.06, 0.03, 0.05, 0, 0.065, 0.12, 0x24282c), boxGeo(0.045, 0.02, 0.003, 0, 0.068, 0.094, 0x40e0ff)); // 화면
+        const pg = boxGeo(0.04, 0.12, 0.05, 0, -0.11, 0.2, 0x24282c); pg.rotateX(0.2); P.push(pg);
+        P.push(boxGeo(0.02, 0.02, 0.2, 0, -0.02, 0.38, 0x24282c), boxGeo(0.02, 0.02, 0.2, 0, 0.04, 0.38, 0x24282c), boxGeo(0.05, 0.11, 0.02, 0, 0.0, 0.48, 0x24282c)); // 뼈대 개머리
+        add('coil', [cylGeo(0.01, 0.01, 0.48, 8, 0, 0.0, -0.33, 0xffffff, RZ), sphGeo(0.018, 0, 0, -0.57, 0xffffff)], new THREE.MeshBasicMaterial({ color: 0x60c0ff }));
+        add('mag', [boxGeo(0.05, 0.08, 0.1, 0, 0, 0, 0x24282c), boxGeo(0.052, 0.012, 0.102, 0, 0.02, 0, 0x40e0ff)], null);
+    }
+    const rgba = (g) => {
+        const c = g.getAttribute('color'), out = new Float32Array(c.count * 4);
+        for (let i = 0; i < c.count; i++) { out[i * 4] = c.getX(i); out[i * 4 + 1] = c.getY(i); out[i * 4 + 2] = c.getZ(i); out[i * 4 + 3] = 0.9; }
+        g.setAttribute('color', new THREE.BufferAttribute(out, 4));
+        return g;
+    };
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(rgba(mergeGeometries(P)), new THREE.MeshStandardMaterial({ vertexColors: true })));
+    // 움직이는 부품: 기하는 회전축(원점) 기준, 자리는 mesh.position 으로
+    const HOME = {
+        minigun: { barrels: [0, 0.0, -0.33], mag: [-0.16, -0.05, 0.1] },
+        aa12: { mag: [0, -0.15, -0.06] },
+        barrett: { bolt: [0, 0, 0], mag: [0, -0.14, 0.0] },
+        m32: { cyl: [0, -0.052, 0.0] },
+        tesla: { coil: [0, 0, 0], mag: [0, -0.1, -0.04] }
+    }[kind] || {};
+    for (const name in sub) {
+        const m = new THREE.Mesh(sub[name].mat ? mergeGeometries(sub[name].parts) : rgba(mergeGeometries(sub[name].parts)), sub[name].mat || new THREE.MeshStandardMaterial({ vertexColors: true }));
+        if (sub[name].mat) m.userData.keepMat = true;
+        m.name = name;
+        const h = HOME[name] || [0, 0, 0];
+        m.position.set(h[0], h[1], h[2]);
+        root.add(m);
+    }
+    return root;
+}
+
 // 직접 만든 총(정점 색): MP5, RPG-7(PG-7 탄두 장전 상태). 총구는 -Z
 export function procGun(kind) {
+    if (/^(minigun|aa12|barrett|m32|tesla)$/.test(kind)) return legendGun(kind);
     const parts = [];
     let warhead = null;
     const blk = 0x1c1d1f, dk = 0x2c2e31;

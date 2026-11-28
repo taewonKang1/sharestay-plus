@@ -707,7 +707,8 @@
     return { ok: false, reason: '이미 가졌어요' };
   }
 
-  var KIND_KO = { pistol: '권총', smg: '기관단총', shotgun: '샷건', assault: '돌격소총', sniper: '저격총', rocket: '로켓 발사기' };
+  var KIND_KO = { pistol: '권총', smg: '기관단총', shotgun: '샷건', assault: '돌격소총', sniper: '저격총', rocket: '로켓 발사기',
+    minigun: '미니건', aa12: '자동 산탄총', barrett: '대물 저격총', m32: '유탄 발사기', tesla: '레일건' };
   var SLOT_KO = { optic: '조준', grip: '손잡이', stock: '개머리판', muzzle: '총구', mech: '장전' };
 
   function makeItem(id, tab, price, locked, owned, canBuy, reason, name, desc, unlockDay, icon) {
@@ -741,6 +742,14 @@
       var owned = g.guns.indexOf(id) !== -1;
       var canBuy = !locked && !owned && canAfford(price);
       var reason = locked ? unlockDay + '일차에 열려요' : (owned ? '이미 가졌어요' : (canAfford(price) ? '' : '코인이 부족해요'));
+      if (d.legend) {
+        // ⭐ 전설 무기: 금색 카드(.op — '전설' 띠), 실제 총 한 줄 + 효과 한 줄
+        var lit = makeItem(id, 'guns', price, locked, owned, canBuy, reason, d.name,
+          d.fx + ' · 탄창 ' + d.mag + ' · 전용탄 ' + ((DD().Data.ammo[d.ammo] || {}).name || ''), unlockDay);
+        lit.op = true; lit.legend = true; lit.real = d.real; lit.badge = '⭐ 전설 무기';
+        out.push(lit);
+        continue;
+      }
       out.push(makeItem(id, 'guns', price, locked, owned, canBuy, reason, d.name,
         (d.real ? d.real + ' · ' : '') + '피해 ' + d.dmg + (d.pellets > 1 ? 'x' + d.pellets : '') + ' · ' + (d.rpm ? d.rpm + '발/분' : '연사 ' + d.rof) + ' · 탄창 ' + d.mag + ' · 장전 ' + d.reload + '초', unlockDay));
     }
@@ -786,6 +795,7 @@
       if (have > 0 && have !== Infinity) desc += ' · 보유 ' + fmt(have) + '발';
       var it = makeItem(id, 'ammo', price, locked, false, canBuy, reason, d.name, desc, unlockDay);
       it.consumable = true;
+      if (d.legend) { it.op = true; it.badge = '⭐ 전설 탄'; }
       out.push(it);
     }
     return out;
