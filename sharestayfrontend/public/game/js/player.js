@@ -87,15 +87,26 @@
   // 수평 충돌은 언제나 '디딘 바닥' 기준(점프해도 벽·울타리·난간을 넘지 못함 → 집 밖으로 나가거나 층을 건너뛸 수 없다).
   var STEP = 0.15;          // 한 번에 오르내릴 수 있는 턱(층 단위 ≈ 45cm)
   var PLAYER_H = 0.6;       // 키(층 단위 ≈ 1.8m) — 천장 판정
-  var GRAV = 6.5;           // 중력(층/초²)
-  var JUMP_V = 1.65;        // 점프 속도(층/초) → 약 0.21층(≈63cm)
+  var GRAV = 8.0;           // 중력(층/초²)
+  var JUMP_V = 2.53;        // 점프 속도(층/초) → 약 0.40층(≈1.2m, 실내 1층은 천장에 막혀 0.36층). 체공 0.63초
+  // 점프로 넘기(2026-11): 발코니 난간·계단 난간(높이 RAIL 0.34층)을 뛰어넘어 아래로 떨어질 수 있다.
+  //  - 아래로 STEP 넘게 낮은 곳으로: 공중이고 발이 난간 위(RAIL_CLEAR)일 때만. 걸어서는 여전히 난간에 막힘
+  //  - 위로 STEP 넘게 높은 곳으로: 경사로(계단) 위로만, 발 높이 + STEP 까지. 마당 → 2층 발코니(1층 높이)는 불가
+  //  - 머리가 들어갈 곳의 천장(위층 바닥 판)에 닿으면 막힘 → 바닥 판을 뚫고 층을 건너뛰지 못함
+  //  - 낙하 피해 없음(착지 소리·화면 흔들림만)
+  var RAIL_CLEAR = 0.3;
   var curGround = 0, vz = 0, grounded = true, jumpBuf = 0;
+  // (x,y) 의 디딜 바닥. refZ(발 높이 근처)에서 시작해 그 층에 바닥이 없으면(발코니 밖 허공 ' ', 계단 구멍 'V') 아래층으로
   function groundInfo(x, y, refZ) {
     var map = DD.Map;
     var g = map && map.stairGeomAt ? map.stairGeomAt(x, y) : null;
     if (g) return { z: map.rampZ(g, x, y), fl: g.fl, ramp: g };
     var f = Math.round(refZ);
     if (f < 0) f = 0; else if (f > 2) f = 2;
+    if (map && map.cell) {
+      var cx = Math.floor(x), cy = Math.floor(y);
+      while (f > 0) { var c = map.cell(cx, cy, f); if (c !== ' ' && c !== 'V') break; f--; }
+    }
     return { z: f, fl: f, ramp: null };
   }
   function ceilingAt(x, y, gz) {
@@ -109,14 +120,17 @@
   function syncHeight() {
     var S = DD.State;
     var gi = groundInfo(S.px, S.py, S.floor | 0);
-    if (!(typeof S.pz === 'number' && isFinite(S.pz)) || Math.round(curGround) !== (S.floor | 0) && !gi.ramp || Math.abs(gi.z - curGround) > 0.5) {
+    if (!(typeof S.pz === 'number' && isFinite(S.pz))) { curGround = gi.z; S.pz = gi.z; vz = 0; grounded = true; return; }
+    if (!grounded) return;   // 뛰거나 떨어지는 중: 층·바닥은 updateVertical 이 정함
+    if (Math.round(curGround) !== (S.floor | 0) && !gi.ramp || Math.abs(gi.z - curGround) > 0.5) {
       curGround = gi.z; S.pz = gi.z; vz = 0; grounded = true;
     }
   }
+  function refZ() { return grounded ? curGround : DD.State.pz; }
   function setPos(nx, ny) {
     DD.State.px = nx;
     DD.State.py = ny;
-    curGround = groundInfo(nx, ny, curGround).z;
+    curGround = groundInfo(nx, ny, refZ()).z;
   }
 
   function pitchMin() { return (DD.State.floor | 0) > 0 ? PITCH_MIN_UP : -PITCH_MAX; }
@@ -162,7 +176,7 @@
     var map = DD.Map;
     if (!map || !map.stairAt) return;
     // 경사로 계단: 디딘 높이가 층을 정한다(경사로 아래 절반 = 아래층, 위 절반 = 위층)
-    var nf = Math.round(curGround);
+    var nf = grounded ? Math.round(curGround) : Math.floor(DD.State.pz + 0.3);   // 공중: 발 높이로(발코니에서 뛰어내리면 반쯤 떨어졌을 때 1층)
     if (nf < 0) nf = 0; else if (nf > 2) nf = 2;
     var from = DD.State.floor | 0;
     if (nf !== from) {
@@ -220,11 +234,28 @@
 
   // 높이를 아는 이동 판정: 그 자리 바닥이 지금 바닥과 턱(STEP) 넘게 다르면 막힘(계단 옆면·난간), 그다음 그 층의 벽 판정
   function blockedAt(x, y) {
-    var gi = groundInfo(x, y, curGround);
-    if (Math.abs(gi.z - curGround) > STEP) return true;
-    return blocked2D(x, y, gi.fl);
+    var S = DD.State;
+    var gi = groundInfo(x, y, refZ());
+    var dz = gi.z - curGround;
+    if (dz > STEP) {
+      // 더 높은 곳: 공중에서 경사로 위로만(발 높이 + STEP 까지)
+      if (grounded || !gi.ramp || gi.z > S.pz + STEP) return true;
+    } else if (dz < -STEP) {
+      // 더 낮은 곳(난간 너머): 공중이고 발이 난간 위일 때만. 경사로 옆 난간은 낮은 쪽 기준
+      if (grounded) return true;
+      var here = groundInfo(S.px, S.py, refZ());
+      var base = (gi.ramp || here.ramp) ? Math.min(gi.z, curGround) : curGround;
+      if (S.pz < base + RAIL_CLEAR) return true;
+    }
+    if (!grounded && (Math.floor(x) !== Math.floor(S.px) || Math.floor(y) !== Math.floor(S.py))) {
+      // 머리 위 천장(위층 바닥 판): 들어갈 칸 천장보다 머리가 높으면 막힘
+      if (S.pz + PLAYER_H > ceilingAt(x, y, gi.z) + 0.001) return true;
+    }
+    // 공중에서 발이 난간 위면 위층의 허공(' ')·계단 구멍(V) 칸은 막지 않음(난간을 넘어감)
+    var over = !grounded && curGround >= 0.999 && S.pz >= curGround + RAIL_CLEAR;
+    return blocked2D(x, y, gi.fl, over ? Math.round(curGround) : -1);
   }
-  function blocked2D(x, y, fl) {
+  function blocked2D(x, y, fl, airFl) {
     var minX = Math.floor(x - RADIUS);
     var maxX = Math.floor(x + RADIUS);
     var minY = Math.floor(y - RADIUS);
@@ -232,6 +263,7 @@
     for (var cx = minX; cx <= maxX; cx++) {
       for (var cy = minY; cy <= maxY; cy++) {
         if (solidAt(cx, cy, fl)) {
+          if (airFl > 0 && DD.Map.cell) { var ac = DD.Map.cell(cx, cy, airFl); if ((ac === ' ' || ac === 'V') && !solidAt(cx, cy, 0)) continue; }
           // 집 바깥벽: 얇은 판만 막는다(판까지 다가갈 수 있음)
           var tb = DD.Map.thinBoxes ? DD.Map.thinBoxes(cx, cy) : null;
           if (!tb) return true;

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
+  <meta name="robots" content="noindex">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0c1020">
@@ -308,6 +309,12 @@
   #m-topbar{position:absolute;top:0;left:50%;transform:translateX(-50%);display:flex;gap:8px;pointer-events:none;padding-top:8px;}
   #m-topbar .m-top{position:static;}
   #btn-mnight{background:var(--yellow);color:#3a2a00;border-color:#8a6a00;}
+  /* 작은 폰(가로 폭 720px 이하): 위쪽 버튼을 줄여 날짜·시간 표시를 가리지 않게 */
+  @media (max-width:720px){
+    #m-topbar{gap:4px;left:44%;}
+    #m-topbar .m-top{height:34px;padding:0 8px;font-size:12px;border-radius:17px;}
+    .card .pr{white-space:normal;}
+  }
 
   /* ===== 터치(모바일) 배치 ===== */
   body.touch .hud-tl{width:170px;top:8px;gap:3px;}
@@ -560,28 +567,28 @@
 
   <div id="toast-container"></div>
 
-  <script src="js/core.js?v=b2"></script>
-  <script src="js/config.js?v=b2"></script>
-  <script src="js/data.js?v=b2"></script>
-  <script src="js/maps.js?v=b2"></script>
-  <script src="js/assets.js?v=b2"></script>
-  <script src="js/map.js?v=b2"></script>
-  <script src="js/input.js?v=b2"></script>
-  <script src="js/audio.js?v=b2"></script>
-  <script src="js/player.js?v=b2"></script>
-  <script src="js/weapons.js?v=b2"></script>
-  <script src="js/zombies.js?v=b2"></script>
-  <script src="js/missiles.js?v=b2"></script>
-  <script src="js/turrets.js?v=b2"></script>
-  <script src="js/indoor.js?v=b2"></script>
-  <script src="js/house.js?v=b2"></script>
-  <script src="js/economy.js?v=b2"></script>
-  <script src="js/daynight.js?v=b2"></script>
-  <script src="js/ai.js?v=b2"></script>
-  <script src="js/gfx.js?v=b2"></script>
-  <script src="js/ui.js?v=b2"></script>
-  <script src="js/main.js?v=b2"></script>
-  <script src="js/betatools.js?v=b2"></script>
-  <script type="module" src="js/r3d_b2/main3d.js"></script>
+  <script src="js/core.js?v=b3"></script>
+  <script src="js/config.js?v=b3"></script>
+  <script src="js/data.js?v=b3"></script>
+  <script src="js/maps.js?v=b3"></script>
+  <script src="js/assets.js?v=b3"></script>
+  <script src="js/map.js?v=b3"></script>
+  <script src="js/input.js?v=b3"></script>
+  <script src="js/audio.js?v=b3"></script>
+  <script src="js/player.js?v=b3"></script>
+  <script src="js/weapons.js?v=b3"></script>
+  <script src="js/zombies.js?v=b3"></script>
+  <script src="js/missiles.js?v=b3"></script>
+  <script src="js/turrets.js?v=b3"></script>
+  <script src="js/indoor.js?v=b3"></script>
+  <script src="js/house.js?v=b3"></script>
+  <script src="js/economy.js?v=b3"></script>
+  <script src="js/daynight.js?v=b3"></script>
+  <script src="js/ai.js?v=b3"></script>
+  <script src="js/gfx.js?v=b3"></script>
+  <script src="js/ui.js?v=b3"></script>
+  <script src="js/main.js?v=b3"></script>
+  <script src="js/betatools.js?v=b3"></script>
+  <script type="module" src="js/r3d_b3/main3d.js"></script>
 </body>
 </html>

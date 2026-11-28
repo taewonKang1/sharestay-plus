@@ -846,6 +846,7 @@
     { id: 'turrets', label: '🛡️ 터렛' },
     { id: 'ammo', label: '🧃 탄약' },
     { id: 'gear', label: '🔧 탄창·파츠' },
+    { id: 'op', label: '⭐ 전설 파츠' },
     { id: 'house', label: '🏗️ 집·함정' },
     { id: 'decor', label: '🌼 꾸미기' }
   ];
@@ -905,11 +906,12 @@
     box.scrollTop = st;
   }
   function shopCard(it) {
-    var card = mk('div', 'card' + (it.locked ? ' locked' : '') + (shopRec && shopRec.id === it.id ? ' rec' : ''));
+    var card = mk('div', 'card' + (it.locked ? ' locked' : '') + (it.op ? ' op' : '') + (shopRec && shopRec.id === it.id ? ' rec' : ''));
     card.setAttribute('data-card', it.id);
     card.appendChild(iconBox(it.icon, it.id));
     var tx = mk('div', 'tx');
     tx.appendChild(mk('div', 'nm', it.name || '상품'));
+    if (it.real) tx.appendChild(mk('div', 'rl', it.real));
     if (it.desc) tx.appendChild(mk('div', 'ds', it.desc));
     var lockTxt = '';
     if (it.locked) lockTxt = '🔒 ' + (it.reason || '아직 잠겨 있어요');
@@ -1561,6 +1563,8 @@
     try { if (DD.Audio && DD.Audio.resume) DD.Audio.resume(); } catch (e) { }
     var ok = false;
     try { ok = DD.Save && DD.Save.load(); } catch (e) { ok = false; }
+    // 저장에는 체력이 없으므로 관리자 설정(playerHp 배율)대로 최대 체력을 다시 정한다
+    try { var mh = Math.max(1, Math.round(100 * (DD.Cfg ? DD.Cfg.get('playerHp') : 1))); State.maxHp = mh; State.hp = mh; } catch (e) { }
     if (DD.DayNight) DD.DayNight.startDay();
     if (ok) showToast('💾 ' + State.day + '일차 아침부터 이어해요', 2500);
     pointerLock(true);

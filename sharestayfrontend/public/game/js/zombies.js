@@ -341,6 +341,8 @@
       climb: null, climbZ: 0, _cl: null,
       _inH: false
     };
+    // 나온 쪽(n/e/s/w): 그 쪽 흐름장을 따라 곧장 집으로 와서 그 쪽 벽을 부순다(map.js sideFlows)
+    z.side = DD.Map && DD.Map.spawnSide ? DD.Map.spawnSide([Math.floor(x), Math.floor(y)]) : ((opts && opts.side) || null);
     // 처음부터 집 안·위층에서 생긴 좀비(보스가 부른 부하 등)는 '침입' 알림을 내지 않는다
     if (z.fl || (DD.Map && DD.Map.isInside && DD.Map.isInside(x, y, 0))) { z._inH = true; }
     if (opts && opts.instant) { z.spawnT = 1; z.state = 'walk'; }
@@ -664,7 +666,7 @@
         return;
       }
     }
-    var ns = map && map.nextStep ? map.nextStep(z.x, z.y, z.bias, fl) : null;
+    var ns = map && map.nextStep ? map.nextStep(z.x, z.y, z.bias, fl, z.side) : null;
     // 계단(경사로): 발치 칸에 오면 오르기 시작(계단이 차 있으면 발치에서 줄 서기). 경사로가 없는 옛 계단은 예전처럼 계단 칸에서.
     var stW = null;
     var gF = map && map.stairFootAt ? map.stairFootAt(z.x, z.y, fl) : null;

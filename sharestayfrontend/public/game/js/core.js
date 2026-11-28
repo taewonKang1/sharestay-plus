@@ -44,7 +44,8 @@
         mags: {},
         parts: {},
         magsOwned: [],
-        partsOwned: []
+        partsOwned: [],
+        opOwned: []
       },
       segments: [],
       traps: [],
@@ -103,6 +104,7 @@
       s.inv.parts = {};
       s.inv.magsOwned = [];
       s.inv.partsOwned = [];
+      s.inv.opOwned = [];
       s.segments = [];
       s.traps = [];
       s.decor = [];
@@ -269,7 +271,8 @@
         parts: Object.assign({}, s.inv.parts),
         magLeft: Object.assign({}, s.inv.magLeft || {}),   // 탄창 잔량(없으면 불러올 때 꽉 찬 탄창 = 공짜 재장전)
         magsOwned: s.inv.magsOwned.slice(0),
-        partsOwned: s.inv.partsOwned.slice(0)
+        partsOwned: s.inv.partsOwned.slice(0),
+        opOwned: (s.inv.opOwned || []).slice(0)
       },
       turrets: s.turrets.map(function (t) {
         return {
@@ -339,6 +342,12 @@
       if (typeof p.weapon === 'string' && typeof p.ammo === 'number' && typeof s.inv.magLeft[p.weapon] !== 'number') s.inv.magLeft[p.weapon] = p.ammo;
       if (Array.isArray(p.inv.magsOwned)) s.inv.magsOwned = p.inv.magsOwned.slice(0);
       if (Array.isArray(p.inv.partsOwned)) s.inv.partsOwned = p.inv.partsOwned.slice(0);
+      // 전설 파츠(예전 저장엔 없음 → 빈 목록). 없는 id 는 버림
+      s.inv.opOwned = [];
+      if (Array.isArray(p.inv.opOwned)) for (var oi = 0; oi < p.inv.opOwned.length; oi++) {
+        var oid = p.inv.opOwned[oi];
+        if (typeof oid === 'string' && DD.Data && DD.Data.opParts && DD.Data.opParts[oid] && s.inv.opOwned.indexOf(oid) === -1) s.inv.opOwned.push(oid);
+      }
     }
     if (Array.isArray(p.turrets)) {
       s.turrets = p.turrets.slice(0);

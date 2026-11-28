@@ -188,6 +188,10 @@
   .card.locked{opacity:.62;}
   .card.rec{box-shadow:0 0 0 3px var(--yellow);}
   .card.rec:after{content:"추천";position:absolute;top:-8px;left:8px;background:var(--yellow);color:#3a2a00;font-size:11px;font-weight:900;border-radius:6px;padding:1px 6px;}
+  .card.op{border-color:#b98a2e;background:linear-gradient(135deg,#2a2010 0%,var(--card) 55%);}
+  .card.op:after{content:"전설 OP";position:absolute;top:-8px;right:8px;background:linear-gradient(90deg,#ffcf4a,#ff7a2f);color:#3a1a00;font-size:11px;font-weight:900;border-radius:6px;padding:1px 6px;letter-spacing:.5px;}
+  .card.op .nm{color:#ffd770;}
+  .card .rl{font-size:11px;color:#c9a560;line-height:1.25;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .card.flash{animation:flash .6s ease;}
   @keyframes flash{0%{box-shadow:0 0 0 4px var(--green);background:#2f5a2a}100%{box-shadow:none}}
   .card .ic{width:50px;height:50px;flex:0 0 50px;border-radius:10px;background:#0c1020;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:26px;}
@@ -304,6 +308,12 @@
   #m-topbar{position:absolute;top:0;left:50%;transform:translateX(-50%);display:flex;gap:8px;pointer-events:none;padding-top:8px;}
   #m-topbar .m-top{position:static;}
   #btn-mnight{background:var(--yellow);color:#3a2a00;border-color:#8a6a00;}
+  /* 작은 폰(가로 폭 720px 이하): 위쪽 버튼을 줄여 날짜·시간 표시를 가리지 않게 */
+  @media (max-width:720px){
+    #m-topbar{gap:4px;left:44%;}
+    #m-topbar .m-top{height:34px;padding:0 8px;font-size:12px;border-radius:17px;}
+    .card .pr{white-space:normal;}
+  }
 
   /* ===== 터치(모바일) 배치 ===== */
   body.touch .hud-tl{width:170px;top:8px;gap:3px;}
@@ -556,27 +566,27 @@
 
   <div id="toast-container"></div>
 
-  <script src="js/core.js?v=1127z6"></script>
-  <script src="js/config.js?v=1127z6"></script>
-  <script src="js/data.js?v=1127z6"></script>
-  <script src="js/maps.js?v=1127z6"></script>
-  <script src="js/assets.js?v=1127z6"></script>
-  <script src="js/map.js?v=1127z6"></script>
-  <script src="js/input.js?v=1127z6"></script>
-  <script src="js/audio.js?v=1127z6"></script>
-  <script src="js/player.js?v=1127z6"></script>
-  <script src="js/weapons.js?v=1127z6"></script>
-  <script src="js/zombies.js?v=1127z6"></script>
-  <script src="js/missiles.js?v=1127z6"></script>
-  <script src="js/turrets.js?v=1127z6"></script>
-  <script src="js/indoor.js?v=1127z6"></script>
-  <script src="js/house.js?v=1127z6"></script>
-  <script src="js/economy.js?v=1127z6"></script>
-  <script src="js/daynight.js?v=1127z6"></script>
-  <script src="js/ai.js?v=1127z6"></script>
-  <script src="js/gfx.js?v=1127z6"></script>
-  <script src="js/ui.js?v=1127z6"></script>
-  <script src="js/main.js?v=1127z6"></script>
-  <script type="module" src="js/r3d_z6/main3d.js"></script>
+  <script src="js/core.js?v=1129z7"></script>
+  <script src="js/config.js?v=1129z7"></script>
+  <script src="js/data.js?v=1129z7"></script>
+  <script src="js/maps.js?v=1129z7"></script>
+  <script src="js/assets.js?v=1129z7"></script>
+  <script src="js/map.js?v=1129z7"></script>
+  <script src="js/input.js?v=1129z7"></script>
+  <script src="js/audio.js?v=1129z7"></script>
+  <script src="js/player.js?v=1129z7"></script>
+  <script src="js/weapons.js?v=1129z7"></script>
+  <script src="js/zombies.js?v=1129z7"></script>
+  <script src="js/missiles.js?v=1129z7"></script>
+  <script src="js/turrets.js?v=1129z7"></script>
+  <script src="js/indoor.js?v=1129z7"></script>
+  <script src="js/house.js?v=1129z7"></script>
+  <script src="js/economy.js?v=1129z7"></script>
+  <script src="js/daynight.js?v=1129z7"></script>
+  <script src="js/ai.js?v=1129z7"></script>
+  <script src="js/gfx.js?v=1129z7"></script>
+  <script src="js/ui.js?v=1129z7"></script>
+  <script src="js/main.js?v=1129z7"></script>
+  <script type="module" src="js/r3d_z7/main3d.js"></script>
 </body>
 </html>

@@ -21,6 +21,15 @@
   var NFL = 3;
   var fgrid = [null, [], []];          // 위층 격자(문자열 행)
   var flows = [flow, new Int16Array(W * H), new Int16Array(W * H)];
+  // 방향별 1층 흐름장(2026-11): 좀비는 자기가 나온 쪽(n/e/s/w)의 흐름장을 따른다 → 그 쪽에서 곧장 금고로 가며 길을 막는 벽·창·문을 부순다.
+  // 예전엔 흐름장이 하나뿐이라 모든 좀비가 HP 가 가장 낮은 창문 한 곳(또는 처음 뚫린 구멍)으로 몰려 늘 한쪽 벽만 맞았다.
+  //  - 바깥 바닥 4, 집 안 바닥 1: 바깥에서 멀리 돌아가지 않고 자기 쪽 가장 가까운 벽으로(안에서 계단까지 거리는 덜 따짐)
+  //  - 벽·문·창: 24 + 2×ceil(HP/150) — 거의 같아서 가는 길에 있는 걸 부수고(창·문은 바로 옆일 때만), 뚫린 곳(4)은 같은 면 5칸 안이면 새로 뚫지 않고 그리로
+  //  - 다른 면의 벽: +60 (자기 쪽 벽을 두고 집을 빙 돌아가지 않게)
+  var SIDES = ['n', 'e', 's', 'w'];
+  var sideFlows = { n: new Int16Array(W * H), e: new Int16Array(W * H), s: new Int16Array(W * H), w: new Int16Array(W * H) };
+  var sideOn = false;           // 지금 방향별 흐름장을 쓰는가(1~2일차·2층 금고 없음 등은 공용 흐름장)
+  var costSide = null;          // flowFloor 가 쓰는 방향(null = 공용)
   var heartFl = 2;
   var stairs = [];                     // {fl,x,y,to,land:[x,y]}
   var foot = [0, 0, -1, -1];           // 집 바닥 영역 x0,y0,x1,y1 (바깥벽 포함)
@@ -234,6 +243,38 @@
     }
     return c;
   }
+  // 구간이 놓인 면: 칸들이 한 줄(같은 y)이면 북/남, 아니면 서/동
+  function segSideOf(seg) {
+    if (seg._side && seg._sideSi === stageIndex) return seg._side;
+    var cs = seg.cells || [], sd = '?';
+    if (cs.length) {
+      var y0 = cs[0][1], x0 = cs[0][0], sameY = true, sameX = true;
+      for (var i = 1; i < cs.length; i++) { if (cs[i][1] !== y0) sameY = false; if (cs[i][0] !== x0) sameX = false; }
+      if (sameY && !sameX) sd = y0 <= foot[1] ? 'n' : (y0 >= foot[3] ? 's' : '?');
+      else if (sameX && !sameY) sd = x0 <= foot[0] ? 'w' : (x0 >= foot[2] ? 'e' : '?');
+      else { var c = cs[0]; sd = c[1] === foot[1] ? 'n' : c[1] === foot[3] ? 's' : c[0] === foot[0] ? 'w' : c[0] === foot[2] ? 'e' : '?'; }
+    }
+    seg._side = sd; seg._sideSi = stageIndex;
+    return sd;
+  }
+  // 바깥벽 칸 (x,y) 가 그 면(side)에 있나(모서리 칸은 두 면 모두). 구간은 ㄱ자로 두 면에 걸치기도 해서 칸으로 따진다
+  function cellOnSide(x, y, side) {
+    if (side === 'n') return y === foot[1];
+    if (side === 's') return y === foot[3];
+    if (side === 'w') return x === foot[0];
+    if (side === 'e') return x === foot[2];
+    return false;
+  }
+  function segCostSide(x, y, side) {
+    var id = segMap[idx(x, y)];
+    if (!id) return -1;
+    var seg = findSegment(id);
+    if (!seg || seg.broken) return cellOnSide(x, y, side) ? 4 : 44;   // 다른 면 구멍으로 빙 돌아가지 않게(자기 쪽에 뚫린 곳이 있으면 그리로)
+    var hp = (seg.hp || 0) + (seg.barricade || 0);
+    var c = 24 + 2 * Math.ceil(hp / 150);   // 가는 길에 있는 걸 부순다: 창·문 쪽으로는 반 칸쯤만 비켜 감
+    if (!cellOnSide(x, y, side)) c += 60;
+    return c;
+  }
   function segMaxY(seg) {
     if (seg._maxY != null) return seg._maxY;
     var m = -1, cs = seg.cells || [];
@@ -258,9 +299,10 @@
     if (c === 'U') return 1;
     if (isFloorChar(c)) {
       if (turretAt(x, y)) return -1;
+      if (costSide) return inFoot(x, y) ? 1 : 4;
       return 1;
     }
-    if (isSegmentChar(c)) return segCost(x, y);
+    if (isSegmentChar(c)) return costSide ? segCostSide(x, y, costSide) : segCost(x, y);
     return -1;
   }
 
@@ -304,8 +346,8 @@
   }
 
   // 한 층의 흐름장. seeds: [[k, d], ...]
-  function flowFloor(fl, seeds) {
-    var F = flows[fl];
+  function flowFloor(fl, seeds, out) {
+    var F = out || flows[fl];
     F.fill(FLOW_INF);
     heapK.length = 0;
     heapD.length = 0;
@@ -391,6 +433,14 @@
       var st = stairUp(0);
       if (!st) flows[0].fill(FLOW_INF);
       else flowFloor(0, [[stairSeedIdx(st), seedCost1F]]);
+      // 방향별: 1~2일차는 앞마당 벽만 치게 한 안내용 규칙(segCost)을 그대로 쓰려고 공용 흐름장만
+      sideOn = !!st && (DD.State.day || 1) > 2 && foot[2] >= foot[0];
+      if (sideOn) {
+        for (var si = 0; si < SIDES.length; si++) {
+          costSide = SIDES[si];
+          try { flowFloor(0, [[stairSeedIdx(st), Math.min(20000, seedCost1F)]], sideFlows[costSide]); } finally { costSide = null; }
+        }
+      }
     }
     groundDirty = false;
     groundUrgent = false;
@@ -419,9 +469,9 @@
 
   // 다음 칸. 멀쩡한 구간 칸이면 seg 에 id 를 담아 준다(그 칸을 공격해야 함).
   // bias(0~3): 같은 비용이면 좀비마다 다른 칸을 골라 한 줄로 뭉치지 않게 한다.
-  function nextStep(x, y, bias, fl) {
+  function nextStep(x, y, bias, fl, side) {
     fl = fl | 0;
-    var flow = flows[fl];
+    var flow = (fl === 0 && sideOn && side && sideFlows[side]) ? sideFlows[side] : flows[fl];
     var cx = Math.floor(x);
     var cy = Math.floor(y);
     var best = FLOW_INF;
@@ -948,6 +998,8 @@
     return spawns;
   };
   Map.spawnSide = spawnSide;
+  Map.segSide = function (id) { var sg = findSegment(id); return sg ? segSideOf(sg) : '?'; };
+  Map.sideFlowOn = function () { return sideOn; };
   Map.isInside = isInside;
   Map.markDirty = function () { groundDirty = true; groundUrgent = true; };
   Map.getPlayerStart = function () {

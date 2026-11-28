@@ -59,6 +59,7 @@
     emptyToastCd: 0,
     projId: 1,
     rockets: [],
+    subs: [],             // 집속 탄두 자탄(차례로 터짐)
     hitT: 0,
     killT: 0,
     headT: 0,
@@ -149,6 +150,7 @@
         }
       }
     }
+    var opMag = applyOp(s, gid, inv);
     s.spread = Math.max(0, s.spread);
     s.range = Math.max(1, s.range);
     // 파츠의 퍼짐 %·사거리 + 를 명중 모델·거리 감쇠에도 같은 비율로
@@ -160,10 +162,61 @@
       var dr = s.range - range0;
       s.falloff = { near: s.falloff.near + dr, far: s.falloff.far + dr, min: s.falloff.min };
     }
+    if (s.noFalloff && s.falloff) s.falloff = { near: s.falloff.far, far: s.falloff.far, min: 1 };
+    if (s.steady && s.acc) {
+      // 반동·퍼짐 제거: 첫 발 퍼짐만 steady 배로 남기고 연사해도 벌어지지 않음
+      s.acc = { base: s.acc.base * s.steady, perShot: 0, max: s.acc.base * s.steady, decay: s.acc.decay || 6, move: s.acc.move * 0.3 };
+    }
+    if (s.steady) s.recoil = null;
+    if (opMag) s.mag = opMag;
     s.rof = Math.max(0.1, s.rof);
     s.reload = Math.max(0.1, s.reload);
     s.mag = Math.max(1, Math.round(s.mag));
     return s;
+  }
+
+  // 전설(OP) 파츠(data.js opParts): 산 것 중 이 총 것만 적용. 반환 = 고정 탄창 수(없으면 0)
+  function applyOp(s, gid, inv) {
+    var list = inv.opOwned, OPD = DD.Data && DD.Data.opParts, mag = 0;
+    if (!list || !list.length || !OPD) return 0;
+    for (var i = 0; i < list.length; i++) {
+      var d = OPD[list[i]];
+      if (!d || d.gun !== gid || !d.op) continue;
+      var o = d.op;
+      s.op = true;
+      if (o.mag) mag = Math.max(mag, o.mag);
+      if (o.dmgMul) s.dmg *= o.dmgMul;
+      if (o.rofMul) s.rof *= o.rofMul;
+      if (o.reloadMul) s.reload *= o.reloadMul;
+      if (o.pellets) s.pellets = o.pellets;
+      if (o.pierce) s.pierceAdd = (s.pierceAdd || 0) + o.pierce;
+      if (o.pierceKeep) s.pierceKeep = Math.max(s.pierceKeep || 0, o.pierceKeep);
+      if (o.wallPierce) s.wallPierce = true;
+      if (o.noFalloff) s.noFalloff = true;
+      if (o.steady) s.steady = s.steady ? Math.min(s.steady, o.steady) : o.steady;
+      if (o.twin) s.twin = true;
+      if (o.cluster) s.cluster = o.cluster;
+      if (o.boxReload) s.boxReload = true;
+    }
+    return mag;
+  }
+
+  // 상점에서 전설 파츠를 산 직후: 탄창이 커졌으면 예비탄으로 바로 채워 줌(낮에 새 탄창을 끼운 셈)
+  function opChanged(gid) {
+    if (!W.ready) return;
+    adoptExternal();
+    var st = getStats(gid), inv = ensureInv();
+    if (gid === curGid()) {
+      cancelReload();
+      var need = st.mag - DD.State.ammo;
+      if (need > 0) DD.State.ammo += takeFromReserve(gid, need);
+      saveMag();
+    } else if (inv.guns.indexOf(gid) !== -1) {
+      var cur = typeof inv.magLeft[gid] === 'number' ? inv.magLeft[gid] : getStats(gid).mag;
+      var n2 = st.mag - cur;
+      if (n2 > 0) inv.magLeft[gid] = cur + takeFromReserve(gid, n2);
+    }
+    syncReserve();
   }
 
   function feelOf(kind) {
@@ -360,12 +413,12 @@
     return m;
   }
 
-  function traceShot(x, y, angle, maxRange, extraR) {
+  function traceShot(x, y, angle, maxRange, extraR, thruWalls) {
     var out = [];
     var tanP = aimTan();
     var vfl = DD.State.floor | 0;
     var Mp = DD.Map;
-    var wallD = bulletWallDist(x, y, angle, maxRange, vfl);
+    var wallD = thruWalls ? maxRange : bulletWallDist(x, y, angle, maxRange, vfl);   // 벽 관통탄: 벽을 무시
     var zs = DD.State.zombies || [];
     var cs = Math.cos(angle);
     var sn = Math.sin(angle);
@@ -460,7 +513,7 @@
     W.reloadT = 0;
     W.reloadInPlayed = false;
     W.autoReloadT = -1;
-    if (st.kind === 'shotgun') {
+    if (st.kind === 'shotgun' && !st.boxReload) {
       W.reloadStep = st.reload / st.mag; // 한 발씩
       W.reloadDur = W.reloadStep * (st.mag - DD.State.ammo);
     } else {
@@ -550,7 +603,69 @@
     }) : null;
     if (p) {
       // 폭발 직전 주변 좀비 hp 기록 → 폭발 피해를 히트마커/숫자로
-      W.rockets.push({ p: p, id: p.id, x: p.x, y: p.y });
+      W.rockets.push({ p: p, id: p.id, x: p.x, y: p.y, z: p.z, cluster: st.cluster || 0, dmg: st.dmg * cfgv('playerDamage') });
+    }
+    // 전설 '쌍발 탄두': 조준선 옆으로 한 발 더, 첫 발과 다른 좀비를 노림
+    if (st.twin && M) {
+      var side = Math.random() < 0.5 ? -1 : 1, off = 0.14 * side;
+      var ux2 = Math.cos(dir + off), uy2 = Math.sin(dir + off);
+      var tgt2 = pickOther(px, py, ez, ux2, uy2, uz, st.range * 1.6, fl, tgt ? tgt.id : -1);
+      var p2 = M.launch({
+        type: 'banana', owner: 'player',
+        x: px + ux2 * 0.3, y: py + uy2 * 0.3, z: ez + uz * 0.3,
+        dx: ux2, dy: uy2, dz: uz,
+        dmg: st.dmg * cfgv('playerDamage'),
+        radius: Math.max(splash.r, 1.6),
+        targetId: tgt2 ? tgt2.id : (tgt ? tgt.id : -1)
+      });
+      if (p2) W.rockets.push({ p: p2, id: p2.id, x: p2.x, y: p2.y, z: p2.z, cluster: st.cluster || 0, dmg: st.dmg * cfgv('playerDamage') });
+    }
+  }
+
+  // 쌍발 탄두 두 번째 로켓의 목표: 조준선 근처, 첫 발 목표(skip)가 아닌 것
+  function pickOther(x, y, z, ux, uy, uz, range, fl, skip) {
+    var zs = DD.State.zombies || [], best = null, bestS = 1e9, cosC = Math.cos(35 * Math.PI / 180);
+    var M = DD.Missiles;
+    for (var i = 0; i < zs.length; i++) {
+      var q = zs[i];
+      if (!q || q.id === skip || q.state === 'dying' || q.state === 'spawn' || q.hp <= 0) continue;
+      if (DD.Map && DD.Map.zVisible && !DD.Map.zVisible(fl, q)) continue;
+      var zh = M && M.zHeight ? M.zHeight(q) : 0.84;
+      var tx = q.x - x, ty = q.y - y, tz = (q.fl | 0) + (q.climbZ || 0) + zh * 0.5 - z;
+      var d = Math.sqrt(tx * tx + ty * ty + tz * tz);
+      if (d > range || d < 0.3) continue;
+      var c = (tx * ux + ty * uy + tz * uz) / d;
+      if (c < cosC) continue;
+      var hd = Math.sqrt(tx * tx + ty * ty);
+      if (bulletWallDist(x, y, Math.atan2(ty, tx), hd, fl) < hd - 0.3) continue;
+      var sc = (1 - c) * 40 + d * 0.04;
+      if (sc < bestS) { bestS = sc; best = q; }
+    }
+    return best;
+  }
+
+  // 전설 '집속 탄두': 로켓이 터진 곳 둘레에 자탄이 차례로 터짐(벽 너머로는 안 감)
+  function queueCluster(r) {
+    var n = r.cluster | 0, fl = Math.max(0, Math.min(2, Math.floor(r.z || 0)));
+    var a0 = Math.random() * Math.PI * 2;
+    for (var i = 0; i < n; i++) {
+      var a = a0 + i / n * Math.PI * 2, want = 1.3 + Math.random() * 0.6;
+      var dd = Math.max(0, Math.min(want, bulletWallDist(r.x, r.y, a, want, fl) - 0.25));
+      W.subs.push({ x: r.x + Math.cos(a) * dd, y: r.y + Math.sin(a) * dd, z: r.z || 0.3, t: 0.07 + i * 0.06, dmg: r.dmg * 0.6 });
+    }
+  }
+  function updateSubs(dt) {
+    if (!W.subs.length) return;
+    var M = DD.Missiles;
+    for (var i = W.subs.length - 1; i >= 0; i--) {
+      var b = W.subs[i];
+      b.t -= dt;
+      if (b.t > 0) continue;
+      W.subs.splice(i, 1);
+      if (M && M.explode) {
+        try { M.explode({ id: -1, type: 'banana', owner: 'player', x: b.x, y: b.y, z: b.z, radius: 1.5, dmg: b.dmg, life: 1 }, null); } catch (e) { }
+      }
+      play('explosion', { x: b.x, y: b.y });
     }
   }
 
@@ -563,9 +678,11 @@
       if (alive) {
         r.x = r.p.x;
         r.y = r.p.y;
+        r.z = r.p.z;
         continue;
       }
       W.rockets.splice(i, 1);
+      if (r.cluster) queueCluster(r);
       // 터짐
       play('explosion', { x: r.x, y: r.y });
       var dx = r.x - DD.State.px;
@@ -655,9 +772,9 @@
     W.fireCd += 1 / st.rof;
     if (W.fireCd < 0.5 / st.rof) W.fireCd = 1 / st.rof;
     W.muzzleT = MUZZLE_DUR;
-    W.kick = Math.min(1.4, W.kick + 1);
-    W.kickX = rand(-1, 1) * feel.kickX;
-    W.shake = Math.max(W.shake, feel.shake);
+    W.kick = Math.min(1.4, W.kick + (st.steady ? 0.35 : 1));
+    W.kickX = rand(-1, 1) * feel.kickX * (st.steady ? 0.3 : 1);
+    W.shake = Math.max(W.shake, feel.shake * (st.steady ? 0.3 : 1));
     W.lastFireAt = W.time;
     var inv = ensureInv();
     var specialId = inv.loadedSpecial ? inv.loadedSpecial[gid] : null;
@@ -681,7 +798,8 @@
         W.bloom = Math.min(feel.bloomMax, W.bloom + feel.bloomAdd);
       }
       var pellets = st.pellets || 1;
-      var pierce = feel.pierce + (specialId === 'a_piercing' ? 2 : 0);
+      var pierce = feel.pierce + (specialId === 'a_piercing' ? 2 : 0) + (st.pierceAdd || 0);
+      var keep = st.pierceKeep || 0.7;
       var maxRange = st.falloff ? Math.min(st.falloff.far, 26) : Math.min(st.range * feel.falloff, 26);
       var acc = {};
       var order = [];
@@ -693,7 +811,7 @@
         } else {
           a = DD.State.dir + rand(-1, 1) * spreadHalf;
         }
-        var hits = traceShot(DD.State.px, DD.State.py, a, maxRange, feel.pelletR || 0);
+        var hits = traceShot(DD.State.px, DD.State.py, a, maxRange, feel.pelletR || 0, !!st.wallPierce);
         var n = Math.min(pierce, hits.length);
         for (var h = 0; h < n; h++) {
           var z = hits[h].z;
@@ -703,7 +821,7 @@
             var FO = st.falloff;
             fall = d <= FO.near ? 1 : (d >= FO.far ? FO.min : 1 - (1 - FO.min) * (d - FO.near) / Math.max(0.01, FO.far - FO.near));
           } else fall = d <= st.range ? 1 : clamp(1 - (d - st.range) / (st.range * (feel.falloff - 1) || 1) * 0.6, 0.4, 1);
-          var dmg = st.dmg * cfgv('playerDamage') * fall * (h === 0 ? 1 : 0.7);
+          var dmg = st.dmg * cfgv('playerDamage') * fall * (h === 0 ? 1 : keep);
           if (hits[h].head) dmg *= headMul(z, pellets > 1);
           if (!acc[z.id]) { acc[z.id] = { z: z, dmg: 0, head: false }; order.push(z.id); }
           acc[z.id].dmg += dmg;
@@ -764,7 +882,7 @@
       var p0 = +DD.State.pitch || 0, p1 = Math.min(PITCH_MAX, p0 + pk);
       DD.State.pitch = p1;
       W.pitchKick += p1 - p0;
-    } else if (feel.yaw) {
+    } else if (feel.yaw && !st.steady) {
       var yk = rand(-1, 1) * feel.yaw;
       DD.State.dir = normAng(DD.State.dir + yk);
       W.yawKick += yk;
@@ -869,6 +987,7 @@
     W.muzzleT = 0;
     W.emptyCd = 0;
     W.rockets = [];
+    W.subs = [];
     W.dmgNums = [];
     W.hurts = [];
     W.invRef = null;
@@ -960,6 +1079,7 @@
     if (W.emptyCd > 0) W.emptyCd -= dt;
     if (W.emptyToastCd > 0) W.emptyToastCd -= dt;
     trackRockets();
+    updateSubs(dt);
 
     if (W.fireCd > 0) {
       W.fireCd -= dt;
@@ -1236,6 +1356,7 @@
     hitScan: hitScan,
     traceShot: traceShot,
     bulletWallDist: bulletWallDist,
+    opChanged: opChanged,
     bulletPassable: bulletPassable,
     loadSpecial: loadSpecial,
     getViewModel: getViewModel,

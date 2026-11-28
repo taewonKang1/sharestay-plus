@@ -1563,6 +1563,8 @@
     try { if (DD.Audio && DD.Audio.resume) DD.Audio.resume(); } catch (e) { }
     var ok = false;
     try { ok = DD.Save && DD.Save.load(); } catch (e) { ok = false; }
+    // 저장에는 체력이 없으므로 관리자 설정(playerHp 배율)대로 최대 체력을 다시 정한다
+    try { var mh = Math.max(1, Math.round(100 * (DD.Cfg ? DD.Cfg.get('playerHp') : 1))); State.maxHp = mh; State.hp = mh; } catch (e) { }
     if (DD.DayNight) DD.DayNight.startDay();
     if (ok) showToast('💾 ' + State.day + '일차 아침부터 이어해요', 2500);
     pointerLock(true);

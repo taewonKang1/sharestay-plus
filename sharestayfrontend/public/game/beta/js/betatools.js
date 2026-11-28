@@ -11,7 +11,7 @@
   function save() { try { if (window.DD && DD.Save && DD.Save.save) DD.Save.save(); } catch (e) {} }
   document.addEventListener('DOMContentLoaded', function () {
     var box = document.createElement('div');
-    box.style.cssText = 'position:fixed;left:50%;bottom:4px;transform:translateX(-50%);z-index:99999;background:rgba(0,0,0,.7);padding:4px;border-radius:8px;width:120px';
+    box.style.cssText = 'position:fixed;left:4px;top:48%;z-index:99999;background:rgba(0,0,0,.7);padding:4px;border-radius:8px;width:96px;opacity:.85';
     var open = false, inner = document.createElement('div'); inner.style.display = 'none';
     box.appendChild(btn('🧪 베타 도구', function () { open = !open; inner.style.display = open ? 'block' : 'none'; }));
     inner.appendChild(btn('+10만 코인', function () { T().giveCoins(100000); save(); }));

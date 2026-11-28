@@ -137,14 +137,26 @@
       var f = frontSide(list);
       if (f) { return [f]; }
     }
-    // 멀리 있는 쪽 위주 + 약간 무작위 (가까운 쪽 1곳은 제외)
-    var pool = list.slice(0, Math.max(1, list.length - 1));
+    // 네 방향 모두에서 고르게(날마다·무리마다 다르게). 예전엔 플레이어에게 가장 가까운 쪽을 늘 뺐는데,
+    // 밤에 집 안(가운데보다 한쪽)에 있으면 같은 쪽이 매번 빠져 그 벽은 한 번도 맞지 않았다.
+    // 플레이어가 마당에 나와 있을 때만 바로 코앞 쪽을 뺀다(생성 지점은 어차피 spawnMinDist 보다 먼 곳).
+    var pool = list.slice(0);
+    var pIn = DD.Map && DD.Map.isInside ? DD.Map.isInside(DD.State.px, DD.State.py, DD.State.floor | 0) : false;
+    if (!pIn && pool.length > 2) { pool.pop(); }
+    // 바로 앞 무리가 온 쪽은 뒤로(연달아 같은 쪽만 오지 않게)
+    var last = DayNight._lastSides || [];
+    pool.sort(function (a, b) { return (last.indexOf(a.side) >= 0 ? 1 : 0) - (last.indexOf(b.side) >= 0 ? 1 : 0) || (Math.random() - 0.5); });
     var out = [];
+    // 3~6일차: 무리의 절반 남짓은 앞마당(남쪽, 첫 터렛·플레이어 자리) 쪽에서도 온다 — 터렛 하나로 버티던 초반 난이도 유지
+    if (DD.State.day <= 6 && Math.random() < 0.6) {
+      for (var fi = 0; fi < pool.length; fi++) if (pool[fi].side === 's') { out.push(pool.splice(fi, 1)[0].side); break; }
+    }
     while (out.length < count && pool.length) {
-      var idx = Math.floor(Math.random() * Math.min(pool.length, 2 + out.length));
-      out.push(pool.splice(idx, 1)[0].side);
+      var k = Math.floor(Math.random() * Math.min(pool.length, 2 + out.length));
+      out.push(pool.splice(k, 1)[0].side);
     }
     if (!out.length) { out.push('n'); }
+    DayNight._lastSides = out.slice();
     return out;
   }
 
