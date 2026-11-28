@@ -40,6 +40,7 @@ aerial_grass_rock, asphalt_02, park_dirt, brown_planks_03, red_brick_03, metal_p
 laminate_floor_02, herringbone_parquet, interior_tiles, roof_tiles, bark_brown_01, concrete_floor_02, dark_wooden_planks
 
 실내 벽지·천장·벽 그림·러그·핏자국·불꽃 등은 기존 `js/gfx.js` 와 `js/r3d/tex3d.js` 가 캔버스에 직접 그린다.
+요새화 단계(`js/r3d/fort3d.js`)의 모래주머니 천, 노랑·검정 경고 줄무늬, 단계별 문짝 그림, 투광등 빛 원뿔도 캔버스에 직접 그린 것(외부 자원 추가 없음). 콘크리트·강판은 위 Poly Haven concrete_floor_02, metal_plate 을 다시 씀.
 
 ## 참고한 기법(코드 복사 아님)
 

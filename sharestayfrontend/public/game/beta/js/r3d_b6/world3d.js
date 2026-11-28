@@ -6,6 +6,7 @@ import { mergeGeometries } from '../vendor/three/BufferGeometryUtils.js';
 import { FH, THIN, RAIL, GB, GBSet, rng, boxGeo, cylGeo, sphGeo, paint } from './geo3d.js';
 import * as T from './tex3d.js';
 import { Basement } from './act2_3d.js';
+import { Fort, fortTier } from './fort3d.js';
 
 const DD = window.DD;
 const S = DD.State;
@@ -29,6 +30,7 @@ export class World {
         this.mats = {};
         DD.Bus.on('map:loaded', () => { this.loadN++; });
         this.initMats();
+        this.fort = new Fort(this);   // 요새화 단계(js/r3d/fort3d.js)
     }
 
     initMats() {
@@ -95,14 +97,14 @@ export class World {
     // 다시 만들어야 하나(단계·불러오기)
     ensure() {
         if (!this.ready()) return false;
-        const key = (DD.Map.getStageIndex ? DD.Map.getStageIndex() : 0) + ':' + this.loadN;
+        const key = (DD.Map.getStageIndex ? DD.Map.getStageIndex() : 0) + ':' + this.loadN + ':' + fortTier() + (S.reinforce || '');
         if (key !== this.key) { this.key = key; this.build(); }
         this.syncSegments();
         return true;
     }
 
     clear() {
-        const kill = (o) => { o.traverse(c => { if (c.geometry) c.geometry.dispose(); }); };
+        const kill = (o) => { o.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.isInstancedMesh) c.dispose(); }); };
         for (const c of this.root.children.slice()) { kill(c); this.root.remove(c); }
         this.segs = {};
         this.doors = [];
@@ -128,6 +130,7 @@ export class World {
             this.design = DD.Gfx.design(fp, 32, (x, y, fl) => M.cell(x, y, fl), M.getStairs ? M.getStairs() : [], M.getHeart ? M.getHeart() : null,
                 M.getHeartFloor ? M.getHeartFloor() : 0, M.getMounts ? M.getMounts() : []);
         } catch (e) { this.design = { walls: [{}, {}, {}], props: [], floor: [{}, {}, {}], ceil: [{}, {}, {}] }; }
+        this.fort.begin();
         this.buildAtlas();
         this.buildGround();
         this.buildFences();
@@ -136,6 +139,7 @@ export class World {
         this.buildStairs();
         this.buildRoof();
         this.buildScenery();
+        this.fort.build();
         // 2부 지하층(js/r3d/act2_3d.js)
         if (M.hasBasement && M.hasBasement()) { this.basement = new Basement(this); this.basement.build(); }
         this.syncSegments(true);
@@ -197,7 +201,7 @@ export class World {
         for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
             const c = M.cell(x, y);
             if (c === 'T') trees.push([x + 0.5, y + 0.5]);
-            if (!isF(x, y)) continue;
+            if (!isF(x, y) || this.fort.fenceStyled()) continue;   // 1단계부터 울타리는 fort3d 가 만든다
             const cx = x + 0.5, cz = y + 0.5;
             post.box(cx - 0.06, 0, cz - 0.06, cx + 0.06, H + 0.06, cz + 0.06, 1);
             // 판자 벽: 이웃 울타리 칸 쪽으로(가로·세로)
@@ -316,8 +320,10 @@ export class World {
                 gl.quad([mid, oy0, c - w / 2], [mid, oy0, c + w / 2], [mid, oy1, c + w / 2], [mid, oy1, c - w / 2], 1);
             }
             const mt = 0.012;
-            frameBox(c - mt, c + mt, oy0, oy1, mid - 0.02, mid + 0.02);
-            frameBox(c - w / 2, c + w / 2, (oy0 + oy1) / 2 - mt, (oy0 + oy1) / 2 + mt, mid - 0.02, mid + 0.02);
+            if (!keys.noMull) {
+                frameBox(c - mt, c + mt, oy0, oy1, mid - 0.02, mid + 0.02);
+                frameBox(c - w / 2, c + w / 2, (oy0 + oy1) / 2 - mt, (oy0 + oy1) / 2 + mt, mid - 0.02, mid + 0.02);
+            }
         }
         return { horiz, c, w, oy0, oy1, t0, t1, outSign };
     }
@@ -335,7 +341,10 @@ export class World {
                 const ch = M.cell(x, y, fl);
                 const kind = boxes.length > 1 ? 'wall' : (ch === 'O' ? 'win' : ch === 'G' ? 'door' : 'wall');
                 const atl = kind === 'wall' && boxes.length === 1;
-                for (const b of boxes) this.plate(set, b, yb, kind, { ext: 'up', int: atl ? 'skip' : 'int' + fl, trim: 'trim', glass: 'glassUp' });
+                for (const b of boxes) {
+                    const info = this.plate(set, b, yb, kind, this.fort.winKeys({ ext: 'up', int: atl ? 'skip' : 'int' + fl, trim: 'trim', glass: 'glassUp' }));
+                    this.fort.upperOpening(info, kind, fl);
+                }
                 if (atl) this.atlasFace(set, fl, x, y);
             }
         }
@@ -431,7 +440,7 @@ export class World {
         }
         const mm = (k) => {
             const m = this.mats;
-            if (k === 'up') return m.up;
+            if (k === 'up') return this.fort.upMat() || m.up;
             if (k === 'int1') return m.int[1];
             if (k === 'int2') return m.int[2];
             if (k === 'trim') return m.trim;
@@ -576,7 +585,7 @@ export class World {
                 bulbs.push([x, y0 + 0.84, z]);
             }
         }
-        const out = set.meshes(k => k === 'iw' ? mats.int[0] : k === 'base' ? mats.trimDark : k === 'beam' ? mats.beam : null, { shadows: true });
+        const out = set.meshes(k => k === 'iw' ? mats.int[0] : k === 'base' ? mats.trimDark : k === 'beam' ? (this.fort.beamMat() || mats.beam) : null, { shadows: true });
         if (parts.length) { const m = new THREE.Mesh(mergeGeometries(parts), mats.vcol); m.castShadow = true; m.receiveShadow = true; out.push(m); }
         if (bulbs.length) {
             const bg = mergeGeometries(bulbs.map(b => new THREE.SphereGeometry(0.035, 6, 4).translate(b[0], b[1], b[2])));
@@ -707,6 +716,7 @@ export class World {
 
     // ---------------------------------------------------------------- 지붕(모임지붕) + 처마·굴뚝
     buildRoof() {
+        if (this.fort.tier >= 3) { this.add(this.fort.roof()); return; }   // 벙커·요새: 평지붕
         const set = new GBSet();
         const o = 0.32, y0 = 3 * FH;
         const x0 = this.rx0 - THIN / 2 - o, x1 = this.rx1 + THIN / 2 + o, z0 = this.rz0 - THIN / 2 - o, z1 = this.rz1 + THIN / 2 + o;
@@ -787,11 +797,11 @@ export class World {
         const key = segs.map(sg => sg.id + this.segKey(sg)).join('|');
         if (!force && key === this.segAllKey) return;
         this.segAllKey = key;
-        if (this.segGroup) { this.segGroup.traverse(c => { if (c.geometry) c.geometry.dispose(); }); this.root.remove(this.segGroup); }
+        if (this.segGroup) { this.segGroup.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.isInstancedMesh) c.dispose(); }); this.root.remove(this.segGroup); }
         this.doors = [];
         this.lamps = this.lamps.filter(L => L.kind !== 'porch');
         const group = new THREE.Group(); group.name = 'walls1F';
-        const ctx = { set: new GBSet(), crack: [null, new GB(), new GB()], boards: [], rubble: [], group };
+        const ctx = { set: new GBSet(), crack: [null, new GB(), new GB()], boards: [], rubble: [], group, fset: this.fort.newSet(), fbags: this.fort.newInst() };
         for (const seg of segs) this.buildSegment(seg, ctx);
         const mats = this.mats, ext = this.extMat();
         const meshes = ctx.set.meshes(k => k === 'ext' ? ext : k === 'int0' ? mats.int[0] : k === 'trim' ? mats.trim : k === 'glass' ? mats.glass :
@@ -799,6 +809,7 @@ export class World {
         for (const m of meshes) { if (m.name === 'glass') { m.castShadow = false; m.receiveShadow = false; } group.add(m); }
         for (const lvl of [1, 2]) if (!ctx.crack[lvl].empty) { const cm = new THREE.Mesh(ctx.crack[lvl].geometry(), mats.crack[lvl]); cm.renderOrder = 2; group.add(cm); }
         if (ctx.boards.length) { const bm = new THREE.Mesh(mergeGeometries(ctx.boards), mats.barricade); bm.castShadow = true; group.add(bm); }
+        this.fort.segMeshes(ctx, group);
         if (ctx.rubble.length) { const rm = new THREE.Mesh(mergeGeometries(ctx.rubble), ext); rm.castShadow = true; rm.receiveShadow = true; group.add(rm); }
         this.root.add(group);
         this.segGroup = group;
@@ -820,7 +831,8 @@ export class World {
             const atl = !broken && kind === 'wall' && boxes.length === 1 && M.inFoot(x + 0.5, y + 0.5);
             if (atl) this.atlasFace(set, 0, x, y);
             for (const b of boxes) {
-                const info = this.plate(set, b, 0, broken ? 'gap' : kind, { ext: 'ext', int: atl ? 'skip' : 'int0', trim: 'trim', glass: 'glass' });
+                const info = this.plate(set, b, 0, broken ? 'gap' : kind, this.fort.winKeys({ ext: 'ext', int: atl ? 'skip' : 'int0', trim: 'trim', glass: 'glass' }));
+                this.fort.segDecor(ctx, seg, kind, info, b, lvl, broken);
                 const horiz = (b[2] - b[0]) >= (b[3] - b[1]);
                 const mx = (b[0] + b[2]) / 2, mz = (b[1] + b[3]) / 2;
                 const outSign = horiz ? (mz > this.cz ? 1 : -1) : (mx > this.cx ? 1 : -1);
@@ -872,7 +884,7 @@ export class World {
         // 손잡이 쪽 문고리
         const knob = new THREE.SphereGeometry(0.022, 8, 6);
         const pivot = new THREE.Group();
-        const leaf = new THREE.Mesh(geo, this.mats.door);
+        const leaf = new THREE.Mesh(geo, this.fort.doorMat());
         leaf.castShadow = true; leaf.receiveShadow = true;
         const kn = new THREE.Mesh(knob, T.plain(0xc9a24a, 0.3, 0.9));
         kn.position.set(w - 0.08, h * 0.48, 0.04);
@@ -906,6 +918,7 @@ export class World {
         this.mats.glassUp.emissiveIntensity = 0.8 * e * inn;
         this.mats.lamp.emissiveIntensity = 0.3 + 2.2 * e;
         if (this.basement) this.basement.update(dt, viewer);
+        this.fort.update(dt, e);
     }
 }
 
