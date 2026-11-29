@@ -206,6 +206,8 @@
     if (!tp || !tp.classList.contains('on')) return;
     var b = bounds(), cv = tp.querySelector('.a3t-cv'), w = DD.World; if (!b) return;
     cv.width = b.w * K; cv.height = b.h * K;
+    var box = cv.parentNode, bw = box.clientWidth, bh = box.clientHeight;   // 지도 칸 안에 통째로 맞춤(목록 칸을 밀어내지 않게)
+    if (bw > 20 && bh > 20) { var f = Math.min(bw / b.w, bh / b.h); cv.style.width = Math.floor(b.w * f) + 'px'; cv.style.height = Math.floor(b.h * f) + 'px'; cv.style.margin = '0 auto'; }
     var g = cv.getContext('2d');
     g.imageSmoothingEnabled = false;
     g.fillStyle = '#0d120c'; g.fillRect(0, 0, cv.width, cv.height);
@@ -333,6 +335,7 @@
 
   function init() {
     setInterval(tick, 400);
+    window.addEventListener('resize', function () { setTimeout(draw, 60); });
     var B = DD.Bus; if (!B) return;
     B.on('act3:cam', onCam);
     B.on('act3:flash', flash);
