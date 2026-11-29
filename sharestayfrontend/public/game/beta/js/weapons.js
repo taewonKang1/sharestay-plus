@@ -637,7 +637,7 @@
     ux /= l; uy /= l; uz /= l;
     var ez = fl + EYE_Z - 0.12;
     var M = DD.Missiles;
-    var tgt = M ? M.pickForPlayer(px, py, ez, ux, uy, uz, st.range * 1.6, fl) : null;
+    var tgt = M ? M.pickForPlayer(px, py, ez, ux, uy, uz, Math.min(st.range * 1.6, 40), fl) : null;
     var p = M ? M.launch({
       type: 'banana', owner: 'player',
       // 문/창문 칸 안에서 쏘면 바로 터지지 않게 살짝 앞에서 출발
@@ -655,7 +655,7 @@
     if (st.twin && M) {
       var side = Math.random() < 0.5 ? -1 : 1, off = 0.14 * side;
       var ux2 = Math.cos(dir + off), uy2 = Math.sin(dir + off);
-      var tgt2 = pickOther(px, py, ez, ux2, uy2, uz, st.range * 1.6, fl, tgt ? tgt.id : -1);
+      var tgt2 = pickOther(px, py, ez, ux2, uy2, uz, Math.min(st.range * 1.6, 40), fl, tgt ? tgt.id : -1);
       var p2 = M.launch({
         type: 'banana', owner: 'player',
         x: px + ux2 * 0.3, y: py + uy2 * 0.3, z: ez + uz * 0.3,
@@ -854,7 +854,7 @@
       var pellets = st.pellets || 1;
       var pierce = feel.pierce + (specialId === 'a_piercing' ? 2 : 0) + (st.pierceAdd || 0);
       var keep = st.pierceKeep || 0.7;
-      var maxRange = st.falloff ? Math.min(st.falloff.far, 26) : Math.min(st.range * feel.falloff, 26);
+      var maxRange = st.falloff ? Math.min(st.falloff.far, 130) : Math.min(st.range * feel.falloff, 130); // 유효거리: 실제 제원 비례(시야 안개 끝 약 110칸)
       var acc = {};
       var order = [];
       for (var p = 0; p < pellets; p++) {
