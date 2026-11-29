@@ -143,7 +143,14 @@
     cv.addEventListener('click', function (e) { pick(e.clientX, e.clientY); });
     cv.addEventListener('touchend', function (e) { if (e.changedTouches && e.changedTouches.length === 1) { e.preventDefault(); pick(e.changedTouches[0].clientX, e.changedTouches[0].clientY); } }, { passive: false });
     var misBox = tp.querySelector('.a3t-mis'), misT = 0;
-    var misPick = function (e) { var b = e.target && e.target.closest ? e.target.closest('[data-m]') : null; if (b) { pickM = b.getAttribute('data-m'); snd('pick'); sideUI(true); draw(); } };
+    var misPick = function (e) {
+      var g = e.target && e.target.closest ? e.target.closest('[data-asm]') : null;
+      if (g) { closeTarget(); open('asm'); return; }
+      var b = e.target && e.target.closest ? e.target.closest('[data-m]') : null; if (!b) return;
+      var id = b.getAttribute('data-m'), A = X(), a = A.state(), M = A.MIS.filter(function (q) { return q.id === id; })[0];
+      if (M && !(a.mis[id] > 0)) { say({ ok: false, reason: M.name.replace(/ 「.*/, '') + ' 0발 — 🚀 미사일 기지 › 🛠 조립 탭에서 만드세요' }); return; }
+      pickM = id; snd('pick'); sideUI(true); draw();
+    };
     misBox.addEventListener('touchend', function (e) { misT = Date.now(); e.preventDefault(); misPick(e); });
     misBox.addEventListener('click', function (e) { if (Date.now() - misT > 400) misPick(e); });
     return tp;
@@ -172,12 +179,14 @@
     var A = X(), a = A.state(), box = tp.querySelector('.a3t-mis');
     var mk2 = pickM + '|' + a.rail + '|' + A.MIS.map(function (M) { return a.mis[M.id] || 0; }).join(',');
     if (force || mk2 !== misKey || !box.children.length) { misKey = mk2; box.innerHTML = '';
-    A.MIS.forEach(function (M) {
-      if (!a.mis[M.id]) return;
-      var b = mk('button', 'btn a3t-m' + (pickM === M.id ? ' on' : '') + (a.rail < M.rail ? ' lock' : ''), M.icon + ' ' + M.name.replace(/ 「.*/, '') + ' ×' + a.mis[M.id]);
+    box.appendChild(mk('div', 'a3t-empty', '① 미사일 고르기 ↓  ② 지도에서 건물 누르기  ③ 🚀 발사'));
+    var any = false;
+    A.MIS.forEach(function (M) {   // 6종 모두 보임 — 0발은 회색(누르면 조립 안내)
+      var n = a.mis[M.id] || 0; if (n > 0) any = true;
+      var b = mk('button', 'btn a3t-m' + (pickM === M.id ? ' on' : '') + (n <= 0 || a.rail < M.rail ? ' lock' : ''), M.icon + ' ' + M.name.replace(/ 「.*/, '') + (n > 0 ? ' ×' + n : ' · 0발'));
       b.setAttribute('data-m', M.id); box.appendChild(b);
     });
-    if (!box.children.length) box.appendChild(mk('div', 'a3t-empty', '조립된 미사일이 없어요 — 지하 2층 조립대'));
+    if (!any) { var g = mk('button', 'btn yellow a3t-m', '🛠 미사일 조립하러 가기'); g.setAttribute('data-asm', '1'); box.appendChild(g); }
     }
     var why = pickM ? A.fireCheck(pickM, sel) : '미사일을 고르세요';
     tp.querySelector('.a3t-sel').textContent = sel ? '🎯 ' + sel.label + (pickM === 'icbm' && !sel.factory && sel.district && DD.World.district ? ' → 구역 「' + (DD.World.district(sel.district) || {}).name + '」 통째로' : '') : '건물을 누르세요 (빨강 = 둥지)';
