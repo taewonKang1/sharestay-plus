@@ -320,18 +320,35 @@
       else if (kind === 'no') { if (y.canPlay('a3no', 0.2)) y.tone({ t: t, type: 'square', freq: 220, freqEnd: 180, dur: 0.12, peak: 0.04 }); }
       else if (kind === 'launch') {
         if (!y.canPlay('a3launch', 0.3)) return;
-        var big = id === 'icbm' ? 2.2 : id === 'bunker' || id === 'thermo' ? 1.4 : 1;
-        y.noise({ t: t, dur: 0.9 * big, peak: 0.16, type: 'lowpass', freq: 900, freqEnd: 300 });
-        y.tone({ t: t, type: 'sawtooth', freq: 120, freqEnd: 420 * big, dur: 0.8 * big, peak: 0.05, filter: { type: 'lowpass', freq: 1400, q: 0.8 } });
-        if (id === 'cruise') y.tone({ t: t + 0.4, type: 'triangle', freq: 900, freqEnd: 700, dur: 1.2, peak: 0.03 });
+        var big = id === 'icbm' ? 2.6 : id === 'bunker' || id === 'thermo' || id === 'cluster' ? 1.4 : 1, ic = id === 'icbm';
+        // 김 빼기(칙—) → 점화(쾅) → 굉음(낮게 오래) + 땅울림 + 타닥타닥 + 멀어지는 쉬익
+        y.noise({ t: t, dur: 0.5 * big, peak: 0.09, attack: 0.02, type: 'highpass', freq: 3800, freqEnd: 1800 });
+        y.noise({ t: t + 0.05, dur: 0.45, peak: 0.34, type: 'lowpass', freq: 2600, freqEnd: 300, verb: 0.4 });
+        y.tone({ t: t + 0.05, type: 'sine', freq: 75, freqEnd: 28, dur: 0.7 * big, peak: 0.32 });
+        y.noise({ t: t + 0.08, dur: 2.0 * big, peak: 0.26, attack: 0.18, type: 'lowpass', freq: 800, freqEnd: 180, q: 0.6, verb: 0.5 });
+        y.tone({ t: t + 0.1, type: 'sawtooth', freq: 46, freqEnd: 30, dur: 2.4 * big, peak: ic ? 0.26 : 0.14, attack: 0.25, filter: { type: 'lowpass', freq: 170, q: 0.7 } });
+        y.tone({ t: t + 0.1, type: 'sawtooth', freq: 110, freqEnd: 360 * Math.min(big, 1.6), dur: 1.1 * big, peak: 0.04, filter: { type: 'lowpass', freq: 1300, q: 0.8 } });
+        for (var c = 0; c < (ic ? 14 : 6); c++) y.noise({ t: t + 0.15 + Math.random() * 1.2 * big, dur: 0.04, peak: 0.06, type: 'bandpass', freq: 900 + Math.random() * 1800, q: 2.5 });
+        if (ic) { y.noise({ t: t + 0.3, dur: 5.5, peak: 0.22, attack: 0.6, type: 'lowpass', freq: 420, freqEnd: 90, verb: 0.6 }); y.tone({ t: t + 0.2, type: 'sine', freq: 34, freqEnd: 22, dur: 5.5, peak: 0.3, attack: 0.5 }); }
+        if (id === 'cruise') y.tone({ t: t + 0.5, type: 'triangle', freq: 900, freqEnd: 700, dur: 1.4, peak: 0.03 });
       } else if (kind === 'boom') {
-        var s = id && id.s ? id.s : { gain: 1, pan: 0 }, k = id && id.k || 1;
-        y.noise({ t: t, dur: 0.6 + k * 0.5, peak: Math.min(0.3, 0.12 * k) * (0.4 + s.gain * 0.6), type: 'lowpass', freq: 700 + 300 * k, freqEnd: 120, pan: s.pan });
-        y.tone({ t: t, type: 'sine', freq: 90, freqEnd: 32, dur: 0.5 + k * 0.4, peak: 0.12 * (0.4 + s.gain * 0.6), pan: s.pan });
+        var s = id && id.s ? id.s : { gain: 1, pan: 0 }, k = id && id.k || 1, g = 0.4 + s.gain * 0.6;
+        // 터지는 소리(딱) + 몸통(쾅) + 저음(웅) + 길게 남는 땅울림 + 떨어지는 파편
+        y.noise({ t: t, dur: 0.07, peak: 0.22 * g * Math.min(1.4, k), type: 'bandpass', freq: 2400, q: 0.8, pan: s.pan });
+        y.noise({ t: t, dur: 0.7 + k * 0.6, peak: Math.min(0.42, 0.15 * k) * g, type: 'lowpass', freq: 800 + 300 * k, freqEnd: 90, pan: s.pan, verb: 0.5 });
+        y.tone({ t: t, type: 'sine', freq: 82, freqEnd: 24, dur: 0.7 + k * 0.6, peak: Math.min(0.5, 0.14 + 0.14 * k) * g, pan: s.pan });
+        if (k >= 1) {
+          y.noise({ t: t + 0.1, dur: 1.6 + k * 1.4, peak: 0.1 * k * g, attack: 0.25, type: 'lowpass', freq: 280, freqEnd: 50, pan: s.pan * 0.5, verb: 0.7 });
+          y.tone({ t: t + 0.05, type: 'sawtooth', freq: 40, freqEnd: 22, dur: 1.2 + k, peak: 0.08 * k * g, attack: 0.1, filter: { type: 'lowpass', freq: 140 } });
+          for (var j = 0; j < 3 + k * 2; j++) y.noise({ t: t + 0.35 + Math.random() * (0.8 + k * 0.5), dur: 0.05, peak: 0.04 * g, type: 'bandpass', freq: 400 + Math.random() * 900, q: 2, pan: s.pan });
+        }
       } else if (kind === 'icbm') {
-        y.noise({ t: t, dur: 3.2, peak: 0.32, type: 'lowpass', freq: 1200, freqEnd: 80 });
-        y.tone({ t: t, type: 'sine', freq: 70, freqEnd: 24, dur: 3, peak: 0.22 });
-        y.chime([523, 659, 784, 1047, 1319], 0.18, 0.05, 'triangle');   // 불꽃놀이 반짝
+        y.noise({ t: t, dur: 0.12, peak: 0.4, type: 'bandpass', freq: 2000, q: 0.7 });
+        y.noise({ t: t, dur: 4.5, peak: 0.36, type: 'lowpass', freq: 1300, freqEnd: 70, verb: 0.8 });
+        y.tone({ t: t, type: 'sine', freq: 66, freqEnd: 20, dur: 4.2, peak: 0.34 });
+        y.tone({ t: t + 0.1, type: 'sawtooth', freq: 36, freqEnd: 20, dur: 6, peak: 0.2, attack: 0.4, filter: { type: 'lowpass', freq: 120 } });
+        y.noise({ t: t + 0.4, dur: 7, peak: 0.18, attack: 1.0, type: 'lowpass', freq: 240, freqEnd: 40, verb: 0.9 });
+        for (var r = 0; r < 12; r++) y.noise({ t: t + 0.8 + Math.random() * 4, dur: 0.06, peak: 0.05, type: 'bandpass', freq: 300 + Math.random() * 800, q: 2 });
       } else if (kind === 'pick') { if (y.canPlay('a3pick', 0.15)) y.chime([784, 988, 1319], 0.05, 0.07, 'square'); }
       else if (kind === 'collapse') { var s2 = id || { gain: 1, pan: 0 }; y.noise({ t: t, dur: 1.6, peak: 0.12 * (0.3 + s2.gain), type: 'lowpass', freq: 500, freqEnd: 90, pan: s2.pan }); for (var i = 0; i < 5; i++) y.noise({ t: t + 0.15 + i * 0.2, dur: 0.12, peak: 0.05 * (0.3 + s2.gain), type: 'bandpass', freq: 300 + i * 90, q: 1.4, pan: s2.pan }); }
       else if (kind === 'end') y.chime([392, 523, 659, 784, 1047], 0.22, 0.08, 'triangle');

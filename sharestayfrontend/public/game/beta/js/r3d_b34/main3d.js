@@ -44,6 +44,11 @@ window.__r3d = C;                          // 시험·디버그용
 let ok = false, failed = false, canvas = null, hudCanvas = null;
 let hemi, sun, amb, flash, sky, skyMat, pool = [];
 let qLevel = 3, pendingDt = 0, phaseT = 10, lastPhase = '', menuT = 0, shakeT = 0, downT = 0;
+// 큰 흔들림(미사일 발사·폭발): act3:shake {t, a} — a 는 세계 단위 흔들림 크기, 거리로 줄여서 보냄
+let quakeT = 0, quakeT0 = 1, quakeA = 0;
+// 폭발 빛(밤에도 잠깐 낮처럼): C.blastLight({k, over, dur, x, z, col}) — k 1 = 낮만큼, over > 0 = 낮보다 더 하얗게(ICBM)
+// 빛 개수는 늘리지 않음(셰이더 재컴파일 없음): 해·하늘빛·안개·노출만 낮 쪽으로 섞었다가 줄어듦
+const blasts = [];
 let phaseLen = 90;
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
 const frustum = new THREE.Frustum(), projM = new THREE.Matrix4();
@@ -211,7 +216,14 @@ function onEvents() {
     B.on('day:start', () => { phaseT = lastPhase === 'day' ? 999 : 0; lastPhase = 'day'; phaseLen = Math.max(20, S.timeLeft || 90); });
     B.on('weapon:fired', (p) => { if (p && (p.gid === 'g_rocket' || p.gid === 'g_shotgun')) shakeT = Math.max(shakeT, p.gid === 'g_rocket' ? 0.2 : 0.1); });
     B.on('boss:slam', () => { shakeT = Math.max(shakeT, 0.45); });
-    B.on('act3:shake', (p) => { shakeT = Math.max(shakeT, (p && p.t) || 0.4); });
+    B.on('act3:shake', (p) => {
+        shakeT = Math.max(shakeT, (p && p.t) || 0.4);
+        if (p && p.a > 0) {
+            const cur = quakeT > 0 ? quakeA * Math.pow(quakeT / quakeT0, 1.3) : 0;
+            if (p.a >= cur) { quakeA = Math.min(1.2, p.a); quakeT = quakeT0 = Math.max(0.1, p.t || 0.6); }
+        }
+    });
+    B.on('game:reset', () => { blasts.length = 0; quakeT = 0; });
 }
 
 // ---------------------------------------------------------------- 매 스텝
@@ -223,6 +235,8 @@ function update(dt) {
     phaseT += dt;
     if (S.phase && S.phase !== lastPhase) { phaseT = lastPhase === '' ? 999 : 0; lastPhase = S.phase; }
     shakeT = Math.max(0, shakeT - dt);
+    quakeT = Math.max(0, quakeT - dt);
+    for (let i = blasts.length - 1; i >= 0; i--) { blasts[i].t += dt; if (blasts[i].t >= blasts[i].dur) blasts.splice(i, 1); }
     if (S.state !== 'gameover' && S.state !== 'ending' && downT < 900) downT = Math.max(0, downT - dt);
     if (S.state === 'day' && downT > 900 && (S.hp || 0) > 0) downT = 0;
     if (S.state === 'menu') menuT += dt;
@@ -283,14 +297,73 @@ function lighting(isMenu) {
     flash.intensity = isMenu ? 0 : n * 24;
     C.renderer.toneMappingExposure = lerp(1.0, 1.25, n);
     C.scene.environmentIntensity = lerp(0.55, 0.08, n) * (inside ? 0.6 : 1);
+    applyBlast(isMenu, inside);
     // 2부 지하(땅속): 해·하늘빛 끄고 형광등
     C.under = !isMenu && C.viewer.fl < 0;
     if (C.under) underground(C, { sun, hemi, amb, flash }); else restoreAmb({ amb });
 }
 
+// ---------------------------------------------------------------- 폭발 빛(밤에도 낮처럼, 1~2.5초에 걸쳐 원래대로)
+function blastLight(o) {
+    if (!o || !(o.k > 0)) return;
+    if (blasts.length >= 10) blasts.shift();
+    blasts.push({ k: o.k, over: o.over || 0, dur: Math.max(0.2, o.dur || 1.5), att: Math.max(0.01, o.att || 0.05), x: +o.x || 16, z: +o.z || 16,
+        col: new THREE.Color(o.col == null ? 0xffe0b0 : o.col), t: 0 });
+}
+C.blastLight = blastLight;
+C.blastK = 0;
+const cBl = new THREE.Color(), cW = new THREE.Color(0xffffff);
+function applyBlast(isMenu, inside) {
+    let inv = 1, over = 0, best = null, bl = 0;
+    for (const b of blasts) {
+        const hold = b.att + (b.dur - b.att) * 0.5, L = b.t < b.att ? b.t / b.att : b.t < hold ? 1 : (function (u) { u = Math.min(1, u); return 1 - u * u * (3 - 2 * u); })((b.t - hold) / Math.max(0.05, b.dur - hold));   // 켜짐 → 절반 동안 낮 유지 → 부드럽게 밤으로
+        const l = Math.min(1, b.k * L);
+        inv *= 1 - l; over = Math.max(over, b.over * L);
+        if (l > bl) { bl = l; best = b; }
+    }
+    const k = 1 - inv;
+    C.blastK = k + over;
+    if (k < 0.002 || isMenu || !best || C.viewer.fl < 0) return;
+    const col = best.col, ow = Math.min(1, over);
+    // 해(밤엔 달) 방향을 폭발 쪽으로: 그림자가 폭발 반대로 길게
+    let dx = best.x - 16, dz = best.z - 16;
+    const dl = Math.hypot(dx, dz);
+    if (dl > 1) {
+        dx /= dl; dz /= dl;
+        tmpV.set(16 + dx * 30, 26, 16 + dz * 30);
+        sun.position.lerp(tmpV, k);
+    }
+    // 진짜 낮 값(DAY · 낮 세기)으로 섞음 — 색 입힌 빛이 아니라 건물이 낮 색·음영 그대로 보이게(폭발 색은 아주 조금만)
+    cBl.copy(DAY.sun).lerp(col, 0.08).lerp(cW, ow * 0.6);
+    sun.color.lerp(cBl, k);
+    sun.intensity = lerp(sun.intensity, 2.7 * (inside ? 0.55 : 1), k) + over * 2.2;
+    cBl.copy(DAY.hs).lerp(cW, ow * 0.7);
+    hemi.color.lerp(cBl, k);
+    cBl.copy(DAY.hg).lerp(cW, ow * 0.4);
+    hemi.groundColor.lerp(cBl, k);
+    hemi.intensity = lerp(hemi.intensity, 1.15 * (inside ? 0.7 : 1), k) + over * 1.4;
+    if (!inside) amb.intensity = lerp(amb.intensity, 0, k) + over * 0.5;
+    const fog = C.scene.fog;
+    cBl.copy(DAY.fog).lerp(col, 0.06).lerp(cW, ow * 0.7);
+    fog.color.lerp(cBl, k);
+    // 안개를 낮보다도 멀리 밀어 먼 마을 건물까지 보이게(카메라 끝 220 안) — S.fogFar(터렛 판정)는 위에서 이미 정함, 그대로
+    fog.near = lerp(fog.near, 45, k); fog.far = lerp(fog.far, 175, k);
+    const u = skyMat.uniforms;
+    cBl.copy(DAY.top).lerp(cW, ow * 0.5);
+    u.top.value.lerp(cBl, k);
+    cBl.copy(DAY.mid).lerp(cW, ow * 0.6);
+    u.mid.value.lerp(cBl, k);
+    u.bot.value.copy(fog.color);
+    u.stars.value *= 1 - k;
+    C.moon.material.opacity *= 1 - k;
+    flash.intensity *= 1 - k;
+    C.renderer.toneMappingExposure = lerp(C.renderer.toneMappingExposure, 1.0, k) + over * 0.55;
+    C.scene.environmentIntensity = lerp(C.scene.environmentIntensity, 0.55 * (inside ? 0.6 : 1), k) + over * 0.3;
+}
+
 // 점광원 풀 배치: 총구(0), 효과(1,2), 가까운 등불(3)
 function placeLamps() {
-    const v = C.viewer, n = C.nightT, w = C.world;
+    const v = C.viewer, n = C.nightLook == null ? C.nightT : C.nightLook, w = C.world;
     const p3 = pool[3];
     if (C.under) return;     // 지하: underground() 가 천장등을 놓음
     let best = null, bd = 1e9;
@@ -328,6 +401,7 @@ function placeCamera(isMenu, vm) {
         const o = C.camOverride;
         cam.position.set(o.x, o.h, o.y);
         cam.rotation.set(o.pitch || 0, -o.dir - Math.PI / 2, 0, 'YXZ');
+        quakeCam(cam, 1);
         v.x = o.x; v.y = o.y; v.z = o.h / FH; v.fl = clamp(Math.floor(o.h / FH), -1, 2); v.dir = o.dir;
         v.inside = !!(C.world && C.world.insideRect(o.x, o.y)) && o.h < 3 * FH;
         setZoom(1);
@@ -353,6 +427,15 @@ function placeCamera(isMenu, vm) {
     if (leanCur > 0) { ex += Math.cos(v.dir) * leanCur; ez += Math.sin(v.dir) * leanCur; }
     cam.position.set(ex, ey, ez);
     cam.rotation.set(pitch, -v.dir - Math.PI / 2, 0, 'YXZ');
+    quakeCam(cam, 0.6);
+}
+// 큰 흔들림: 부드러운 떨림(사인 몇 개) — 위치 + 조금 기울어짐. 보이는 것만(조준·판정은 그대로)
+function quakeCam(cam, k) {
+    if (quakeT <= 0 || quakeA <= 0) return;
+    const q = quakeA * Math.pow(quakeT / quakeT0, 1.3) * k, t = C.time;
+    const nx = Math.sin(t * 41.3) * 0.6 + Math.sin(t * 23.1 + 1.7) * 0.4, ny = Math.sin(t * 37.7 + 0.6) * 0.6 + Math.sin(t * 19.3 + 2.9) * 0.4, nz = Math.sin(t * 43.9 + 2.2) * 0.6 + Math.sin(t * 27.1 + 0.3) * 0.4;
+    cam.position.x += nx * q; cam.position.y += ny * q * 0.8; cam.position.z += nz * q;
+    cam.rotation.x += ny * q * 0.05; cam.rotation.z += nx * q * 0.04; cam.rotation.y += nz * q * 0.02;
 }
 let leanCur = 0;
 // 바라보는 쪽 1칸 안에 위층 창('O')이 있으면: 벽판 바깥면까지 거리 + 조금(없으면 0)
@@ -412,10 +495,13 @@ function draw() {
     frustum.setFromProjectionMatrix(projM);
     sky.position.copy(C.camera.position);
     lighting(isMenu);
-    C.world.update(dt, C.nightT, isMenu ? null : C.viewer);
-    if (C.town) { try { C.town.update(dt, C.nightT, isMenu ? null : C.viewer); } catch (e) { console.warn("town3d", e); C.town.root.visible = false; C.town = null; } }
+    // 폭발 빛 동안은 밤 전용 어둡힘(먼 건물 어두운 색·창 불빛·가로등 빛)도 낮 쪽으로: 건물이 낮 색 그대로
+    const nLook = isMenu ? C.nightT : C.nightT * (1 - Math.min(1, C.blastK || 0));
+    C.nightLook = nLook;
+    C.world.update(dt, nLook, isMenu ? null : C.viewer);
+    if (C.town) { try { C.town.update(dt, nLook, isMenu ? null : C.viewer); } catch (e) { console.warn("town3d", e); C.town.root.visible = false; C.town = null; } }
     C.actors.update(dt, isMenu);
-    if (C.roof) { try { C.roof.update(dt, C.nightT); } catch (e) { console.warn('roof3d', e); C.roof.root.visible = false; C.roof = null; } }
+    if (C.roof) { try { C.roof.update(dt, nLook); } catch (e) { console.warn('roof3d', e); C.roof.root.visible = false; C.roof = null; } }
     if (C.act3) { try { C.act3.update(dt, C.nightT, isMenu); } catch (e) { console.warn('act3_3d', e); C.act3.root.visible = false; C.act3 = null; C.camOverride = null; } }
     C.fx.update(dt);
     placeLamps();

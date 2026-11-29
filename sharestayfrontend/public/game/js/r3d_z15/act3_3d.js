@@ -22,7 +22,7 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 const BX = {
     rocket: { E: 4, k: 0.6, over: 0, dur: 1.4, rng: 45, li: 260, ld: 32, ll: 0.9, qa: 0.16, qt: 0.6, col: 0xffd8a0 },
     cruise: { E: 5, k: 0.75, over: 0, dur: 1.7, rng: 55, li: 360, ld: 38, ll: 1.0, qa: 0.2, qt: 0.7, col: 0xffd8a0 },
-    cluster: { E: 2.2, k: 0.3, over: 0, dur: 1.2, rng: 50, li: 140, ld: 22, ll: 0.6, qa: 0.08, qt: 0.4, col: 0xffe0b0 },
+    cluster: { E: 2.2, k: 0.1, over: 0, dur: 1.2, rng: 50, li: 140, ld: 22, ll: 0.6, qa: 0.08, qt: 0.4, col: 0xffe0b0 },
     bunker: { E: 5.5, k: 0.9, over: 0, dur: 2.3, rng: 75, li: 520, ld: 46, ll: 1.3, qa: 0.32, qt: 1.0, col: 0xffc890 },
     thermo: { E: 12, k: 1.0, over: 0.3, dur: 3.4, rng: 160, li: 950, ld: 72, ll: 1.8, qa: 0.5, qt: 1.5, col: 0xffb070, floor: 0.9 },
     icbm: { E: 40, k: 1.0, over: 1.0, dur: 4.2, rng: 1e9, li: 3200, ld: 170, ll: 2.4, qa: 0.75, qt: 2.6, col: 0xfff2dc, floor: 1 }
@@ -573,7 +573,11 @@ export class Act3D {
         } else if (c.hold > 0) {
             c.hold -= dt;
             if (c.id !== 'icbm') { c.cx = c.lx + 10; c.cy = 9; c.cz = c.lz + 10; c.ly = 1.5; }
-            else c.ly = Math.min(30, (c.ly || 6) + dt * 9);   // 버섯구름이 솟는 만큼 올려다봄
+            else {   // 버섯구름이 솟는 만큼 올려다보며 뒤로·위로 물러나 갓(높이 ~58)까지 화면에 담음
+                c.ly = Math.min(34, (c.ly || 6) + dt * 9);
+                const ddx = c.cx - c.lx, ddz = c.cz - c.lz, dd = Math.hypot(ddx, ddz) || 1, nd = Math.min(78, dd + dt * 12);
+                c.cx = c.lx + ddx / dd * nd; c.cz = c.lz + ddz / dd * nd; c.cy = Math.min(34, c.cy + dt * 4);
+            }
             o = this.lookAt(c.cx, c.cy, c.cz, c.lx, c.ly, c.lz);
         } else if (c.t > 1.5 || !f) { this.camOff(); return; }
         if (o) {
