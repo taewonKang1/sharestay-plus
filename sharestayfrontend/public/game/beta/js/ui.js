@@ -152,10 +152,19 @@
   }
   // 미사일 카메라 중(body.a3cam)엔 알림을 미뤘다가 카메라가 끝나면 차례로(최대 4개, 착탄 결과 우선)
   var camQ = [];
+  var WAVE_RE = /몰려온다|몰려와|웨이브/;
   function flushToasts() {
+    // 배너(명중·공장·미션)를 먼저: 착탄 결과가 있으면 그것, 없으면 마지막 것 하나
+    var bq = camBan; camBan = [];
+    var pick = bq.filter(function (q) { return /명중|무너|붕괴|공장/.test(q[0]); }).pop() || bq[bq.length - 1];
+    var delay0 = 0;
+    if (pick) { showBanner(pick[0], pick[1], pick[2]); delay0 = 1200; }
     var q = camQ; camQ = [];
+    var lastWave = null;   // 지난 웨이브 안내는 마지막 것 하나만
+    q = q.filter(function (t) { if (WAVE_RE.test(t[0])) { lastWave = t; return false; } return true; });
+    if (lastWave) q.push(lastWave);
     q.sort(function (a, b) { return (/명중|붕괴|잔해|발사/.test(b[0]) ? 1 : 0) - (/명중|붕괴|잔해|발사/.test(a[0]) ? 1 : 0); });
-    q.slice(0, 4).forEach(function (t, i) { setTimeout(function () { showToast(t[0], t[1], t[2]); }, 250 + i * 1500); });
+    q.slice(0, 4).forEach(function (t, i) { setTimeout(function () { showToast(t[0], t[1], t[2]); }, 250 + delay0 + i * 1500); });
   }
   function showToast(text, duration, kind) {
     if (!text) return;
@@ -191,9 +200,11 @@
 
   // ---------------------------------------------------------------- 배너 (위 가운데, 큰 글씨)
   var bannerTimer = null;
+  var camBan = [];
   function showBanner(text, type, ms) {
     var b = $('banner');
     if (!b || !text) return;
+    if (document.body.classList.contains('a3cam')) { camBan = camBan.filter(function (q) { return q[0] !== text; }); camBan.push([String(text), type, ms]); if (camBan.length > 3) camBan.shift(); return; }
     b.textContent = text;
     b.className = 'on ' + (type || 'info');
     clearTimeout(bannerTimer);
