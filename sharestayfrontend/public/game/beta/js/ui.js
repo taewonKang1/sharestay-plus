@@ -398,6 +398,13 @@
       ammoTxt = State.ammo + ' / ' + fmt(State.reserve || 0);
       empty = State.ammo <= 0 && !(State.reserve > 0);
     }
+    // 옥상 기관총을 잡은 동안: 진지 기관총 이름·열(과열) 표시(탄은 무한)
+    var RF = DD.Roof && DD.Roof.manning && DD.Roof.manning() ? DD.Roof : null;
+    if (RF) {
+      var rh = Math.round(RF.heat() * 100), lv = (RF.state() || {}).nest || 1;
+      setText('w-name', '🔫 옥상 기관총 Lv' + lv);
+      ammoTxt = RF.over() ? '🔥 과열 ' + rh + '%' : '∞ · 열 ' + rh + '%';
+    }
     setText('w-ammo', ammoTxt);
     var wa = $('w-ammo');
     if (wa && wa.classList.contains('empty') !== empty) wa.classList.toggle('empty', empty);

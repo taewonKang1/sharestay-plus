@@ -249,7 +249,7 @@
         ctx.fill(x0, y0, x1, y1, 'B');
         o = o || {};
         feats.buildings.push({ x0: x0, y0: y0, x1: x1 + 1, y1: y1 + 1, floors: o.floors || 2, style: o.style || 'villa', name: o.name || '',
-          color: o.color || null, roof: o.roof || null, sign: o.sign || null, face: o.face || null, id: o.id || ('b' + feats.buildings.length), ruined: false,
+          color: o.color || null, roof: o.roof || null, sign: o.sign || null, face: o.face || null, id: o.id || ('b' + feats.buildings.length), ruined: false, hidden: !!o.hidden, armored: !!o.armored, nestable: o.nest !== false, nest: false,
           hp: o.hp || Math.round(Math.sqrt((x1 - x0 + 1) * (y1 - y0 + 1)) * (o.floors || 2) * 120) });
       },
       car: function (x, y, horiz, color, rot) {
@@ -299,7 +299,7 @@
   }
 
   // ---------------------------------------------------------------- 상태(저장)
-  function fresh() { return { v: 1, open: {}, got: {}, notes: [], tools: {}, gates: {}, seen: {}, daily: null, ruin: {} }; }
+  function fresh() { return { v: 1, open: {}, got: {}, notes: [], tools: {}, gates: {}, seen: {}, daily: null, ruin: {}, bhp: {} }; }
   function sanitize(o) {
     var a = fresh();
     if (!o || typeof o !== 'object') return a;
@@ -311,6 +311,8 @@
     if (o.gates && typeof o.gates === 'object') for (k in o.gates) if (o.gates[k]) a.gates[k] = 1;
     if (o.seen && typeof o.seen === 'object') for (k in o.seen) if (o.seen[k]) a.seen[k] = 1;
     if (o.ruin && typeof o.ruin === 'object') for (k in o.ruin) if (o.ruin[k]) a.ruin[k] = 1;
+    if (o.bhp && typeof o.bhp === 'object') for (k in o.bhp) if (typeof o.bhp[k] === 'number' && o.bhp[k] > 0) a.bhp[k] = Math.round(o.bhp[k]);
+    if (o.bhpMig) a.bhpMig = 1;
     if (o.daily && typeof o.daily === 'object' && typeof o.daily.day === 'number' && Array.isArray(o.daily.spots)) {
       a.daily = { day: o.daily.day, spots: o.daily.spots.filter(function (s) { return s && typeof s.x === 'number' && typeof s.y === 'number'; }).slice(0, 40) };
     }
@@ -339,7 +341,14 @@
     var need = a.ruin || (a.ruin = {}), have = false;
     for (var bi2 = 0; bi2 < feats.buildings.length; bi2++) if (feats.buildings[bi2].ruined && !need[feats.buildings[bi2].id]) have = true;
     if (have) { build(W.def); return; }
+    // 3부 공장(act3.factory)이 무너졌으면 칸도 잔해
+    var A3 = S().act3;
+    if (A3 && A3.factory) need.factory = 1;
     for (var id2 in need) { var bb = bldById(id2); if (bb && !bb.ruined) ruinCells(bb); }
+    // 건물 체력(저장됨). 옛 3부 임시 저장(act3.bhp)은 한 번 옮겨 옴
+    if (!a.bhp) a.bhp = {};
+    if (!a.bhpMig && A3 && A3.bhp) { for (var hk2 in A3.bhp) if (typeof A3.bhp[hk2] === 'number' && !(hk2 in a.bhp)) a.bhp[hk2] = A3.bhp[hk2]; a.bhpMig = 1; }
+    for (var bi3 = 0; bi3 < feats.buildings.length; bi3++) { var b3 = feats.buildings[bi3]; b3.hpNow = (!b3.ruined && a.bhp[b3.id] > 0) ? Math.min(b3.hp, a.bhp[b3.id]) : (b3.ruined ? 0 : null); }
     refreshFlow();
     W.ver++;
     spawnCache = null;
@@ -350,7 +359,7 @@
     var cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, d = districtAt(cx, cy);
     return { id: b.id, name: b.name, style: b.style, district: d ? d.id : null, rect: [b.x0, b.y0, b.x1 - 1, b.y1 - 1], height: b.floors * 1.5,
       floors: b.floors, hp: Math.max(0, b.hpNow == null ? b.hp : b.hpNow), maxHp: b.hp, state: b.ruined ? 'ruined' : (b.hpNow != null && b.hpNow < b.hp ? 'damaged' : 'intact'),
-      room: roomById[b.id] ? b.id : null, cx: cx, cy: cy };
+      room: roomById[b.id] ? b.id : null, cx: cx, cy: cy, nest: isNestB(b), nestable: b.nestable && !b.armored, spawns: bldSpawns(b).map(function (p) { return [p[0], p[1]]; }) };
   }
   // 칸: 건물·방 바닥·가구 → 잔해(r, 걸을 수 있음). 3부 문·바리케이드 칸은 그대로
   function ruinCells(b) {
@@ -368,6 +377,42 @@
     W.ruinVer = (W.ruinVer || 0) + 1;
     W.ruinLast = b.id;
   }
+  // 둥지: setNest 로 켠 것 + 3부 상태(act3.nests, 죽은 것 act3.dead)
+  function isNestB(b) {
+    if (!b || b.ruined) return false;
+    if (b.nest) return true;
+    var A3 = S().act3;
+    return !!(A3 && A3.nests && A3.nests.indexOf(b.id) >= 0 && !(A3.dead && A3.dead[b.id]));
+  }
+  function setNest(id, on) { var b = bldById(id); if (!b) return false; b.nest = !!on; spawnCache = null; return true; }
+  // 건물 둘레의 걸을 수 있는 칸 중 3곳(문 쪽 먼저): 그 건물의 출몰 지점
+  function bldSpawns(b) {
+    if (b._sp && b._spV === W.ver) return b._sp;
+    var c = [];
+    for (var x = b.x0 - 1; x <= b.x1; x++) for (var y = b.y0 - 1; y <= b.y1; y++) {
+      if (x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1) continue;
+      if (walkable(x, y) && flow[idx(x, y)] < INF) c.push([x, y, flow[idx(x, y)]]);
+    }
+    var out = [];
+    if (c.length) {
+      c.sort(function (p, q) { return p[2] - q[2]; });
+      out.push(c[0]);
+      if (c.length > 2) out.push(c[(c.length / 2) | 0]);
+      if (c.length > 4) out.push(c[c.length - 1]);
+    }
+    b._sp = out; b._spV = W.ver;
+    return out;
+  }
+  function nestSpawns() {
+    var out = [];
+    for (var i = 0; i < feats.buildings.length; i++) {
+      var b = feats.buildings[i];
+      if (!isNestB(b)) continue;
+      var sp = bldSpawns(b);
+      for (var j = 0; j < sp.length; j++) { var sd = sideAt(sp[j][0], sp[j][1]); if (sd) out.push([sp[j][0], sp[j][1], sd, b.id]); }
+    }
+    return out;
+  }
   function zombiesNear(x, y, r, fl) {
     var zs = S().zombies || [], out = [];
     for (var i = 0; i < zs.length; i++) {
@@ -382,6 +427,7 @@
     if (!b || b.ruined) return false;
     var a = st();
     a.ruin[id] = 1;
+    if (a.bhp) delete a.bhp[id];
     b.hpNow = 0;
     ruinCells(b);
     // 안에·바로 옆에 있던 좀비는 깔림
@@ -403,8 +449,11 @@
   function damageBuilding(id, dmg, x, y, opt) {
     var b = bldById(id);
     if (!b || b.ruined) return 0;
+    if (b.armored) return b.hpNow == null ? b.hp : b.hpNow;
     if (b.hpNow == null) b.hpNow = b.hp;
     b.hpNow -= Math.max(0, +dmg || 0);
+    var sa = st(); if (!sa.bhp) sa.bhp = {};
+    if (b.hpNow > 0) sa.bhp[id] = Math.round(b.hpNow); else delete sa.bhp[id];
     if (DD.Bus) DD.Bus.emit('world:bdmg', { id: id, hp: Math.max(0, b.hpNow), maxHp: b.hp, x: x, y: y });
     if (b.hpNow <= 0) { destroyBuilding(id, opt); return 0; }
     return b.hpNow;
@@ -536,6 +585,8 @@
   function isOpen(id) { return !!st().open[id]; }
   var spawnCache = null, spawnSrc = null, spawnKey = '';
   // 마을의 밤 출몰 지점: 구역 거리(열렸든 아니든 — 닫힌 곳은 바리케이드를 넘어옴)·건물 문 앞·맨홀·3부 문 앞
+  function hasNests() { var A3 = S().act3; if (A3 && A3.nests && A3.nests.length) return true; for (var i = 0; i < feats.buildings.length; i++) if (feats.buildings[i].nest) return true; return false; }
+  function nestKey() { var A3 = S().act3, k = ''; if (A3 && A3.nests) k = A3.nests.join(',') + '|' + Object.keys(A3.dead || {}).join(','); for (var i = 0; i < feats.buildings.length; i++) if (feats.buildings[i].nest) k += '+' + i; return k; }
   function spawnPoints(maxD) {
     sync();
     var out = [], seen = {};
@@ -577,10 +628,17 @@
     var day = S().day | 0;
     if (day <= 3) return orig;          // 1~3일차는 예전 그대로(마당 가장자리)
     var key = W.ver + ':' + (day >= 8 ? 2 : 1);
+    key += ':' + nestKey();
     if (spawnCache && spawnSrc === orig && spawnKey === key) return spawnCache;
     spawnKey = key;
     var bySide = {}, pts = spawnPoints(day >= 8 ? 56 : 44);
     for (var i = 0; i < pts.length; i++) (bySide[pts[i].side] || (bySide[pts[i].side] = [])).push([pts[i].x, pts[i].y, pts[i].side]);
+    // 둥지가 정해져 있으면(3부): 살아 있는 둥지 건물 둘레에서만 나옴(무너진 둥지는 끊김). [x, y, side, 건물 id]
+    var ns = nestSpawns();
+    if (ns.length) {
+      bySide = {};
+      for (var n2 = 0; n2 < ns.length; n2++) (bySide[ns[n2][2]] || (bySide[ns[n2][2]] = [])).push(ns[n2]);
+    }
     var out = [];
     for (var k = 0; k < (orig || []).length; k++) {
       var s = orig[k], sd = DD.Map && DD.Map.spawnSide ? DD.Map.spawnSide(s) : null;
@@ -1226,12 +1284,16 @@
   W.features = function () { return feats; };
   W.links = function () { return links; };
   // 3부 건물 부수기 API
-  W.buildings = function () { return feats ? feats.buildings.map(bldInfo) : []; };
-  W.building = function (id) { var b = bldById(id); return b ? bldInfo(b) : null; };
+  W.buildings = function () { if (!feats) return []; sync(); return feats.buildings.map(bldInfo); };
+  W.building = function (id) { if (!feats) return null; sync(); var b = bldById(id); return b ? bldInfo(b) : null; };
   W.buildingAt = buildingAt;
   W.damageBuilding = damageBuilding;
   W.destroyBuilding = destroyBuilding;
   W.zombiesNear = zombiesNear;
+  W.setNest = setNest;
+  W.isNest = function (id) { return isNestB(bldById(id)); };
+  W.nestSpawns = function () { return W.ready ? nestSpawns() : []; };
+  W.buildingSpawns = function (id) { var b = bldById(id); return b ? bldSpawns(b).map(function (p) { return [p[0], p[1]]; }) : []; };
   W.linkOpen = linkOpen;
   W.rooms = function () { return feats ? feats.rooms : []; };
   W.room = function (id) { return roomById[id] || null; };

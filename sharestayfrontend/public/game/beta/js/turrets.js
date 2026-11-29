@@ -177,6 +177,9 @@
         // 실내 설치대(m_inner): 자기 층 좀비만(창밖 마당·발코니는 안 봄)
         var md = getMountData(mountTypeOf(t.mountId));
         var innerFl = md && md.inner ? (t.fl | 0) : -1;
+        // 사거리는 밤 안개 끝(보이는 곳)까지만 — 저격 터렛 50칸 > 밤 안개 48칸: 안 보이는 좀비를 쏘지 않게. 안개 끝 기준은 플레이어 눈이라 2칸 여유
+        var fogR = DD.State.fogFar > 0 ? DD.State.fogFar - 2 : Infinity;
+        var maxR = Math.min(stats.range, fogR);
 
         for (var i = 0; i < zombies.length; i++) {
             var z = zombies[i];
@@ -188,7 +191,7 @@
             if (innerFl >= 0 && ((z.fl | 0) !== innerFl || !(DD.Map.isInside && DD.Map.isInside(z.x, z.y, innerFl)))) continue;
 
             var dist = DD.Utils.dist(t.x, t.y, z.x, z.y);
-            if (dist > stats.range) continue;
+            if (dist > maxR) continue;
 
             // 하늘의 헬기(z.fly, 지붕 위 높이)는 땅·층 벽 시야로 따지지 않는다 — 바깥 터렛(지붕·창가·마당)이면 사거리 안이면 보임
             var flyer = !!z.fly && innerFl < 0;

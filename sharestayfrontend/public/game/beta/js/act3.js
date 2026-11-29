@@ -65,7 +65,7 @@
     { id: 'R3', name: 'ICBM 기립 발사대', price: 15000, icon: '🗼', cd: 9, desc: '옥상이 열리고 ICBM 이 일어서요 · ICBM 은 하루 한 발' }
   ];
   // 둥지가 아닌 건물(이야기 장소)
-  var NOT_NEST = { tower: 1, neighbor: 1 };
+  var NOT_NEST = { tower: 1, neighbor: 1, factory: 1 };
   var NEST_MAX = 12;
   // 강 건너 한빛제약 본사 공장(마을 지도 밖 숲, ICBM 만) — world 브랜치에 건물이 생기면 그 id 를 쓴다(FACTORY.id)
   var FACTORY = { id: 'factory', name: '한빛제약 본사 공장', rect: [28, 101, 58, 110], cx: 43.5, cy: 106 };

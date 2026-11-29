@@ -406,7 +406,7 @@
       if (Array.isArray(p.indoor.extra)) {
         var exSeen = {}, exN = [0, 0, 0];
         s.indoor.extra = p.indoor.extra.filter(function (q) { var f = q ? q.fl | 0 : -1; var ok = q && /^ix\d+$/.test(q.id) && !exSeen[q.id] && f >= 0 && f <= 2 && exN[f] < 3 && okXY(q); if (ok) { exSeen[q.id] = 1; exN[f]++; } return ok; })
-          .map(function (q) { return { id: q.id, fl: q.fl | 0, x: q.x | 0, y: q.y | 0 }; });
+          .map(function (q) { var o = { id: q.id, fl: q.fl | 0, x: q.x | 0, y: q.y | 0 }; if (q.paid > 0) o.paid = q.paid | 0; return o; });
       }
     }
     if (p.mission) s.mission = p.mission;

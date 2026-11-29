@@ -237,7 +237,7 @@
       spend(fi.price);
       var used = {}; for (var j = 0; j < o.extra.length; j++) used[o.extra[j].id] = 1;
       var n = 0; while (used['ix' + n]) n++;
-      o.extra.push({ id: 'ix' + n, fl: P.fl, x: P.x, y: P.y });
+      o.extra.push({ id: 'ix' + n, fl: P.fl, x: P.x, y: P.y, paid: fi.price });
       emit('purchase', { id: 'ixmount', type: 'indoor', price: fi.price });
       msg = (P.fl + 1) + '층 설치대 완성! 실내 방어 탭에서 터렛을 올려요';
     }
@@ -251,11 +251,18 @@
     var o = st(), ts = S().turrets || [];
     if (!/^ix\d+$/.test(id)) return { ok: false, reason: '기본 설치대는 옮기기만 돼요' };
     for (var i = 0; i < ts.length; i++) if (ts[i].mountId === id) return { ok: false, reason: '터렛을 먼저 팔아요' };
-    for (var j = o.extra.length - 1; j >= 0; j--) if (o.extra[j].id === id) o.extra.splice(j, 1);
+    // 치우면 낸 값의 50% 돌려줌(옛 저장은 값이 없어 그 층 기본 공사값 × 1.5 로 셈)
+    var back = 0;
+    for (var j = o.extra.length - 1; j >= 0; j--) if (o.extra[j].id === id) {
+      var ex = o.extra[j], bd = (D().mounts || {})['ih' + (ex.fl | 0)] || { price: 1000 };
+      back = Math.round((ex.paid > 0 ? ex.paid : bd.price * 1.5) * 0.5);
+      o.extra.splice(j, 1);
+    }
     var k = o.mounts.indexOf(id); if (k >= 0) o.mounts.splice(k, 1);
+    if (back > 0) { if (DD.Economy && DD.Economy.add) DD.Economy.add(back); else S().coins += back; }
     syncMounts();
     if (DD.Place) DD.Place.reload();
-    return { ok: true, msg: '설치대를 치웠어요' };
+    return { ok: true, msg: '설치대를 치웠어요' + (back > 0 ? ' (🪙 ' + fmt(back) + ' 돌려받음)' : '') };
   }
   if (DD.Place) DD.Place.register('in', {
     check: placeCheck,

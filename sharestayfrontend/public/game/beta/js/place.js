@@ -138,7 +138,9 @@
     var head = K.title ? K.title(cur) : (cur.id ? '📍 설치대 옮기기' : '📍 ' + floorName(cur.fl) + ' 설치대 놓기');
     var t = head + ' · ' + (cur.ok ? '🟩 여기에 놓을 수 있어요' : '🟥 ' + (cur.why || '바라보는 칸을 고르세요'));
     if (t !== txt) { txt = t; e.querySelector('.ddp-t').textContent = t; }
-    e.querySelector('.ddp-ok').disabled = !cur.ok;
+    var okb = e.querySelector('.ddp-ok'), lab = cur.id ? '✅ 옮기기' : '✅ 설치';
+    if (okb.textContent !== lab) okb.textContent = lab;
+    okb.disabled = !cur.ok;
   }
   if (typeof document !== 'undefined') {
     document.addEventListener('keydown', function (e) {

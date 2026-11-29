@@ -21,14 +21,16 @@ export class Roof3D {
         this.gun = new THREE.Group();
         this.gun.rotation.order = 'YXZ';
         const g = [
-            boxGeo(0.42, 0.13, 0.13, 0.05, 0, 0, 0x2b2f33),          // 몸통
-            cylGeo(0.028, 0.028, 0.62, 8, 0.56, 0.01, 0, 0x1d2023, 0, Math.PI / 2),   // 총열
-            cylGeo(0.05, 0.05, 0.26, 8, 0.36, 0.01, 0, 0x3a3f45, 0, Math.PI / 2),     // 총열 덮개
-            boxGeo(0.1, 0.1, 0.22, -0.14, -0.02, 0, 0x2b2f33),        // 손잡이 받침
-            boxGeo(0.03, 0.12, 0.03, -0.2, -0.06, 0.09, 0x111111), boxGeo(0.03, 0.12, 0.03, -0.2, -0.06, -0.09, 0x111111),
-            boxGeo(0.12, 0.1, 0.14, 0.02, -0.1, 0.12, 0x4a5a3a),       // 탄통
-            cylGeo(0.09, 0.11, 0.2, 10, 0.05, 0.16, 0, 0x50565c, 0, Math.PI / 2),     // 서치라이트
-            cylGeo(0.085, 0.085, 0.01, 10, 0.155, 0.16, 0, 0xfff6c8, 0, Math.PI / 2)
+            boxGeo(0.42, 0.12, 0.12, 0.05, 0, 0, 0x6a717a),          // 몸통(밝은 총색: 1인칭에서 검은 덩어리로 안 보이게)
+            boxGeo(0.3, 0.02, 0.04, 0.08, 0.07, 0, 0x8a929c),         // 위 덮개 줄
+            cylGeo(0.026, 0.026, 0.62, 8, 0.56, 0.01, 0, 0x4a5058, 0, Math.PI / 2),   // 총열
+            cylGeo(0.045, 0.045, 0.24, 8, 0.36, 0.01, 0, 0x7a828c, 0, Math.PI / 2),   // 총열 덮개
+            boxGeo(0.02, 0.05, 0.02, 0.82, 0.05, 0, 0xffd23f),        // 가늠쇠
+            boxGeo(0.1, 0.08, 0.2, -0.14, -0.02, 0, 0x5a6068),        // 손잡이 받침
+            boxGeo(0.03, 0.12, 0.03, -0.2, -0.06, 0.09, 0x3a3020), boxGeo(0.03, 0.12, 0.03, -0.2, -0.06, -0.09, 0x3a3020),
+            boxGeo(0.12, 0.1, 0.14, 0.02, -0.1, 0.12, 0x6b7d4a),       // 탄통
+            cylGeo(0.07, 0.085, 0.18, 10, 0.08, 0.02, -0.17, 0x8a929c, 0, Math.PI / 2),   // 서치라이트(왼쪽 옆)
+            cylGeo(0.066, 0.066, 0.01, 10, 0.175, 0.02, -0.17, 0xfff6c8, 0, Math.PI / 2)
         ];
         this.gun.add(new THREE.Mesh(mergeGeometries(g), this.mat));
         this.root.add(this.gun);
@@ -36,7 +38,7 @@ export class Roof3D {
         const cone = new THREE.ConeGeometry(2.4, 16, 20, 1, true);
         cone.translate(0, -8, 0); cone.rotateZ(Math.PI / 2);   // 꼭짓점이 원점, +X 로 퍼짐
         this.beam = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
-        this.beam.position.set(0.16, 0.16, 0);
+        this.beam.position.set(0.18, 0.02, -0.17);
         this.gun.add(this.beam);
         // 보급 상자·조명탄
         this.crateGeo = mergeGeometries([boxGeo(0.46, 0.34, 0.46, 0, 0.17, 0, 0x8a6a3c), boxGeo(0.48, 0.05, 0.1, 0, 0.2, 0, 0x2b6bd6), boxGeo(0.1, 0.05, 0.48, 0, 0.2, 0, 0x2b6bd6)]);
@@ -96,13 +98,16 @@ export class Roof3D {
         for (const m of ms) { B(m.x + 0.08, top, m.y + 0.08, m.x + 0.92, top + 0.05, m.y + 0.92, 0x6b7380); B(m.x + 0.12, top + 0.05, m.y + 0.12, m.x + 0.88, top + 0.06, m.y + 0.88, 0xd8b23a); }
         // 기관총 진지: 모래주머니 반원 + 받침대
         this.pivot = null;
+        if (this.post) this.post.visible = false;
         if (r.nest) {
             const px = L.nest.x + 0.5, pz = L.nest.y + 0.5, out = L.nest.y === fp[3] - 1 ? 1 : -1;
             for (let i = 0; i < 7; i++) {
                 const a = Math.PI * (i / 6), sx = Math.cos(a) * 0.62, sz = Math.sin(a) * 0.62 * out;
                 for (let k = 0; k < 2; k++) gs.push(boxGeo(0.3, 0.13, 0.18, px + sx, top + 0.07 + k * 0.13, pz + sz, k ? 0xb59a6a : 0xa48a5c));
             }
-            gs.push(cylGeo(0.05, 0.08, 0.55, 8, px, top + 0.28, pz, 0x2b2f33));
+            const post = mergeGeometries([cylGeo(0.05, 0.08, 0.55, 8, px, top + 0.28, pz, 0x4a5058)]);
+            if (this.post) { this.root.remove(this.post); this.post.geometry.dispose(); }
+            this.post = new THREE.Mesh(post, this.mat); this.root.add(this.post);
             gs.push(cylGeo(0.22, 0.26, 0.05, 10, px, top + 0.025, pz, 0x3d4248));
             this.pivot = { x: px, y: top + 0.62, z: pz, out };
         }
@@ -126,10 +131,10 @@ export class Roof3D {
         const pv = this.pivot; if (!pv || !p) return;
         const pt = +S.pitch || 0, cp = Math.cos(pt);
         const dx = Math.cos(p.a) * cp, dy = Math.sin(pt), dz = Math.sin(p.a) * cp;
-        const sx = pv.x + dx * 0.85, sy = pv.y + 0.01 + dy * 0.85, sz = pv.z + dz * 0.85;
+        const gp = this.gun.position, sx = gp.x + dx * 0.85, sy = gp.y + 0.01 + dy * 0.85, sz = gp.z + dz * 0.85;
         const L = Math.max(1, Math.min(28, p.len || 12));
         const l = L * (0.85 + Math.random() * 0.15);
-        this.tr.push({ a: [sx, sy, sz], b: [pv.x + dx * l, pv.y + dy * l * FH / 1.5, pv.z + dz * l], t: 0 });
+        this.tr.push({ a: [sx, sy, sz], b: [gp.x + dx * l, gp.y + dy * l, gp.z + dz * l], t: 0 });
         if (this.tr.length > TR_N) this.tr.shift();
         this.flashT = 0.05;
     }
@@ -146,9 +151,16 @@ export class Roof3D {
         if (pv) {
             this.gun.position.set(pv.x, pv.y, pv.z);
             let yaw, pitch;
-            if (R.manning()) { yaw = S.dir || 0; pitch = Math.max(-0.7, Math.min(0.6, +S.pitch || 0)); }
-            else { this.idle = (this.idle || 0) + dt * 0.4; yaw = (pv.out > 0 ? Math.PI / 2 : -Math.PI / 2) + Math.sin(this.idle) * 0.9; pitch = -0.2; }
+            if (R.manning()) {
+                // 1인칭 거치 기관총: 카메라 기준 아래쪽·앞(조준선 아래에 몸통, 총열이 화면 가운데로 뻗음)
+                yaw = S.dir || 0; pitch = +S.pitch || 0;
+                const cam = this.C.camera;
+                this._f = this._f || new THREE.Vector3(); this._u = this._u || new THREE.Vector3(); this._r = this._r || new THREE.Vector3();
+                this._f.set(0, 0, -1).applyQuaternion(cam.quaternion); this._u.set(0, 1, 0).applyQuaternion(cam.quaternion); this._r.set(1, 0, 0).applyQuaternion(cam.quaternion);
+                this.gun.position.copy(cam.position).addScaledVector(this._f, 0.34).addScaledVector(this._u, -0.27).addScaledVector(this._r, 0.06);
+            } else { this.idle = (this.idle || 0) + dt * 0.4; yaw = (pv.out > 0 ? Math.PI / 2 : -Math.PI / 2) + Math.sin(this.idle) * 0.9; pitch = -0.2; }
             this.gun.rotation.set(0, -yaw, pitch, 'YXZ');
+            this.post.visible = !R.manning();
             this.beam.visible = nightT > 0.3;
             this.beam.material.opacity = 0.09 * nightT * (R.manning() ? 1.3 : 0.8);
         }

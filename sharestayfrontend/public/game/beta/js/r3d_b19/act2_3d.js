@@ -475,21 +475,31 @@ export class SkyFx {
 
 // 자유 배치 유령 상자(js/place.js 세션, 어느 층이든: 지하 -1 · 실내 0~2 · 옥상) — 초록 = 됨, 빨강 = 안 됨
 let ghost = null, ghostT = 0;
+// 한 칸 테두리 상자(모서리 선 + 옅은 채움, 바닥 위 낮게): 가까워도 화면 아래를 덮지 않고, 카펫 위에서도 선이 보임
 export function placeGhost(world, dt) {
     const P = DD.Place && DD.Place.cur ? DD.Place.cur() : null;
     const on = !!(P && P.x >= 0 && (S.floor | 0) === P.fl);
     if (!on && !ghost) return;
     if (!ghost || ghost.parent !== world.root) {
-        if (ghost) { ghost.geometry.dispose(); ghost.material.dispose(); }
-        const mat = new THREE.MeshBasicMaterial({ color: 0x40ff60, transparent: true, opacity: 0.38, depthWrite: false });
-        ghost = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), mat);
-        ghost.renderOrder = 4; ghost.name = 'placeGhost';
+        if (ghost) ghost.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+        const H = 0.42, box = new THREE.BoxGeometry(0.92, H, 0.92);
+        box.translate(0, H / 2, 0);
+        ghost = new THREE.Group(); ghost.name = 'placeGhost';
+        const fill = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0x40ff60, transparent: true, opacity: 0.14, depthWrite: false, fog: false }));
+        const edge = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0x40ff60, fog: false }));
+        // 바닥에 닿는 네모(두 겹 선: 굵어 보이게)
+        const pad = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.84, 0.002, 0.84)), new THREE.LineBasicMaterial({ color: 0xffffff, fog: false }));
+        pad.position.y = 0.015;
+        fill.renderOrder = 4; edge.renderOrder = 5; pad.renderOrder = 5;
+        ghost.add(fill, edge, pad);
+        ghost.fill = fill; ghost.edge = edge;
         world.root.add(ghost);
     }
     ghost.visible = on;
     if (!on) return;
     ghostT += dt || 0;
-    ghost.position.set(P.x + 0.5, P.fl * FH + 0.45, P.y + 0.5);
-    ghost.material.color.setHex(P.ok ? 0x40ff60 : 0xff4040);
-    ghost.material.opacity = 0.3 + 0.12 * Math.sin(ghostT * 6);
+    ghost.position.set(P.x + 0.5, P.fl * FH + (P.fl === 3 && DD.Fort && DD.Fort.tier() >= 3 ? 0.1 : 0.01), P.y + 0.5);
+    const col = P.ok ? 0x40ff60 : 0xff4040;
+    ghost.fill.material.color.setHex(col); ghost.edge.material.color.setHex(col);
+    ghost.fill.material.opacity = 0.1 + 0.08 * (0.5 + 0.5 * Math.sin(ghostT * 6));
 }

@@ -334,6 +334,7 @@ export class Town {
             default: return 'grass';
         }
     }
+    nearB(x, y) { for (let dy = -3; dy <= 4; dy++) for (let dx = -3; dx <= 4; dx++) { const c = this.cell(x + dx, y + dy); if (c === 'B' || c === 'r') return true; } return false; }
     walk(x, y) { return !!WALK[this.cell(x, y)]; }
     // 뒷산 높이(바위 칸만): 걸을 수 있는 곳에서 멀수록 높다
     hillHeights() {
@@ -482,6 +483,7 @@ export class Town {
         // 건물(무너진 것은 잔해)
         for (const b of F.buildings) {
             if (!mine((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2)) continue;
+            if (b.hidden) continue;   // 다른 그림(3부 공장)이 그림
             if (b.ruined) this.rubble(hi, lo, b, R); else this.building(hi, lo, b, signs, R);
         }
         // 담(마을 안 빈 땅 '~' 가 길에 닿는 칸)·생울타리(h)·풀밭 경계(a)
@@ -928,6 +930,7 @@ export class Town {
                 if (R() > W0.d) continue;
                 const c = this.cell(x, y);
                 if (c !== '~' && c !== 'R') continue;
+                if (this.nearB(x, y)) continue;   // 건물(공장 등)에 붙은 나무는 안 심음
                 if (x >= -7 && y >= -7 && x <= 38 && y <= 38) continue;
                 trees.push({ x: x + 0.3 + R() * 1.4, y: y + 0.3 + R() * 1.4, s: 0.9 + R() * 0.9, z: c === 'R' ? this.hillAt(x, y) - 0.1 : 0 });
                 if (trees.length > 1400) break;

@@ -780,9 +780,7 @@
     DD.State.segments = newSegs;
 
     mounts = [];
-    if (DD.Act2 && DD.Act2.syncMounts) DD.Act2.syncMounts();   // 2부 지하 설치대를 단계 자료에 넣고 빼기
-    if (DD.Roof && DD.Roof.syncMounts) DD.Roof.syncMounts();   // 옥상 터렛 받침
-    if (DD.Indoor && DD.Indoor.syncMounts) DD.Indoor.syncMounts();   // 실내 설치대 자유 배치(옮긴 자리·더 놓은 곳)
+    syncStageMounts();
     var mts = stage.mounts || [];
     for (i = 0; i < mts.length; i++) {
       var m = mts[i];
@@ -826,6 +824,7 @@
     playerStart = stage.playerStart || [16, 16, 0];
     stageIndex = si;
     loaded = true;
+    loadedSig = mountSig(si);
     segBand = {};
     refreshFlow();
 
@@ -843,6 +842,23 @@
     DD.Bus.emit('map:loaded', { stage: si });
   }
 
+  // 단계 자료에 덧붙는 설치대(2부 지하 ib*·옥상 rp*·실내 ih*/ix*)를 지금 저장 상태로 맞춘다
+  function syncStageMounts() {
+    if (DD.Act2 && DD.Act2.syncMounts) DD.Act2.syncMounts();   // 2부 지하 설치대를 단계 자료에 넣고 빼기
+    if (DD.Roof && DD.Roof.syncMounts) DD.Roof.syncMounts();   // 옥상 터렛 받침
+    if (DD.Indoor && DD.Indoor.syncMounts) DD.Indoor.syncMounts();   // 실내 설치대 자유 배치(옮긴 자리·더 놓은 곳)
+  }
+  // 불러온 지도가 지금 저장 상태와 같은가(설치대 목록 + 옥상·지하 유무). 다르면 아침에 다시 불러온다 —
+  // 이어하기: 처음 화면에서 저장 전 상태로 지도를 읽어 두었다가 저장을 불러오면 옥상·실내 추가·지하 설치대가 지도에 없어서
+  // resyncTurrets 가 그 터렛을 버리던 문제.
+  var loadedSig = '';
+  function mountSig(si) {
+    var stg = DD.Maps && DD.Maps.stages && DD.Maps.stages[si];
+    var ms = (stg && stg.mounts) || [];
+    var k = ms.map(function (m) { return m.id + ':' + m.x + ',' + m.y + ',' + (m.fl | 0); }).join('|');
+    k += '|R' + (DD.Roof && DD.Roof.mapFor && DD.Roof.mapFor(si) ? 1 : 0);
+    return k;
+  }
   function setCh(fl, x, y, ch) {
     if (fl < -1) { if (b2grid) { var r2 = b2grid[y] || ''; b2grid[y] = r2.substring(0, x) + ch + r2.substring(x + 1); } return; }
     if (fl < 0) { if (bgrid) { var rb = bgrid[y] || ''; bgrid[y] = rb.substring(0, x) + ch + rb.substring(x + 1); } return; }
@@ -1012,7 +1028,8 @@
     });
     DD.Bus.on('day:start', function () {
       var current = DD.State.expansion || 0;
-      if (current !== stageIndex || (DD.Act2 && DD.Act2.needsReload && DD.Act2.needsReload())) {
+      syncStageMounts();
+      if (current !== stageIndex || (DD.Act2 && DD.Act2.needsReload && DD.Act2.needsReload()) || mountSig(current) !== loadedSig) {
         load(current);
       } else {
         resyncTurrets();

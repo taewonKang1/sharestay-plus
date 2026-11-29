@@ -50,7 +50,8 @@ body.touch #a2-goal{font-size:10.5px;max-width:min(210px,32vw);padding:3px 7px;}
 #dd-place .ddp-t{font-size:12.5px;font-weight:800;line-height:1.25;word-break:keep-all;flex:1 1 auto;min-width:0;}
 #dd-place .btn{padding:5px 12px;font-size:13px;min-height:34px;white-space:nowrap;}
 #dd-place .btn:disabled{opacity:.45;}
-body.touch #dd-place{bottom:calc(118px + env(safe-area-inset-bottom,0px));}
+/* 휴대폰: 아래쪽은 조이스틱·수리·설치·사격 단추와 겹침(667×375) → 위쪽 단추 줄 바로 밑 가운데, 미니맵 비켜서 */
+body.touch #dd-place{bottom:auto;top:calc(56px + env(safe-area-inset-top,0px));max-width:calc(100vw - 220px);}
 @media (max-height:430px){#dd-place .ddp-t{font-size:11px;} #dd-place .btn{padding:4px 9px;font-size:12px;min-height:32px;}}
 .a2mrow{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px;}
 .a2mrow .btn{padding:3px 8px;font-size:11.5px;min-height:28px;}

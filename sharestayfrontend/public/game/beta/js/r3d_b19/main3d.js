@@ -264,6 +264,7 @@ function lighting(isMenu) {
     C.scene.fog.color.copy(fogC);
     C.scene.fog.near = lerp(32, 10, n);
     C.scene.fog.far = lerp(120, 48, n);
+    S.fogFar = C.scene.fog.far;   // turrets.js: 안개 너머(안 보이는 곳) 좀비는 노리지 않음
     const u = skyMat.uniforms;
     u.top.value.copy(DAY.top).lerp(DUSK.top, dusk).lerp(NIGHT.top, n);
     u.mid.value.copy(DAY.mid).lerp(DUSK.mid, dusk).lerp(NIGHT.mid, n);

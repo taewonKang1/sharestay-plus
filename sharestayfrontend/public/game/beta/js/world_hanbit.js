@@ -138,6 +138,8 @@
     bld(50, 93, 53, 96, { style: 'booth', floors: 1, name: '경비실', color: 0xd8d8d0 });
     f(1, 99, 97, 99, 'h');
     c.gate('lab_gate', 38, 99, 47, 99, { style: 'factory', label: '한빛제약 정문 — 굳게 닫혔어요' });
+    // 한빛제약 본사 공장(강 건너, 3부 ICBM 표적). 그림은 act3_3d.js 가 그림(hidden), 칸만 막음. 미사일 피해 없음(armored)
+    bld(28, 101, 58, 110, { style: 'factory', floors: 6, name: '한빛제약 본사 공장', id: 'factory', hidden: true, armored: true, nest: false });
     prop('flag', 33, 97, { w: 1, h: 1 }); prop('flag', 52, 97, { w: 1, h: 1 });
     c.woods(0, 100, 111, 111, 0.05);
 
@@ -330,7 +332,7 @@
       parts: { ant1: [-55, 58], ant2: [-62, 74], ant3: [-48, 68] }, spawns: [[-55, 59], [-47, 75]],
       sleepers: [['z_hazmat', -60.5, 65.5], ['z_lab', -49.5, 70.5], ['z_slow', -55.5, 60.5]],
       rect: [-63, 62, -47, 75], reg: [-64, 56, -44, 76], district: 'w2' },
-    skyline: { factory: [42, 112], chimneys: [[30, 118], [52, 116], [64, 121]], highway: [[60, -90], [130, -60]], city: true },
+    skyline: { chimneys: [[30, 118], [52, 116], [64, 121]], highway: [[60, -90], [130, -60]], city: true },
     build: build
   });
 })();
