@@ -119,7 +119,7 @@
       // 방 안 상자·기록·잠든 좀비(정의 표에 한 번만 더함)
       var L = def.loot || (def.loot = []), N = def.notes || (def.notes = []);
       if (R.loot && d && !L.some(function (q) { return q.id === 'L_r_' + R.id; })) L.push(Object.assign({ id: 'L_r_' + R.id, district: d.id, x: x0, y: y0 }, R.loot));
-      if (R.prize && d && !L.some(function (q) { return q.id === 'L_p_' + R.id; })) L.push(Object.assign({ id: 'L_p_' + R.id, district: d.id, x: x1, y: y1 }, R.prize));   // 방 안 특별 상자(복권 등)
+      if (R.prize && d && !L.some(function (q) { return q.id === 'L_p_' + R.id; })) L.push(Object.assign({ id: 'L_p_' + R.id, district: d.id, x: cx, y: y0, hidden: 1 }, R.prize));   // 방 안 숨긴 보물(복권: 북쪽 벽 가운데 세탁기 안 — 상자 안 그림, 세탁기 앞에 서면 꺼냄)
       if (R.note && d && !N.some(function (q) { return q.id === 'w_r_' + R.id; })) N.push({ id: 'w_r_' + R.id, district: d.id, x: x1, y: y0, title: R.note.title, text: R.note.text });
     }
     var ls = def.links || [];
@@ -151,7 +151,7 @@
     var inX = Math.max(ix0, Math.min(ix1, dx)), inY = Math.max(iy0, Math.min(iy1, dy));   // 문 안쪽 칸
     function rv(x, y, r) { for (var a = -r; a <= r; a++) for (var b = -r; b <= r; b++) res[(x + a) + ',' + (y + b)] = 1; }
     rv(inX, inY, 1);
-    (def.loot || []).concat(def.notes || []).forEach(function (L) { if (L.x >= ix0 && L.x <= ix1 && L.y >= iy0 && L.y <= iy1) rv(L.x, L.y, 0); });
+    (def.loot || []).concat(def.notes || []).forEach(function (L) { if (!L.hidden && L.x >= ix0 && L.x <= ix1 && L.y >= iy0 && L.y <= iy1) rv(L.x, L.y, 0); });
     links.forEach(function (l) { if (l.room === rm.id) rv(l.top[0], l.top[1], 1); });
     rm.reserved = res;
     var items = rm.items;
@@ -798,7 +798,7 @@
     for (i = 0; i < L.length; i++) {
       var c = L[i];
       if (a.got[c.id] || !a.open[c.district]) continue;
-      if (Math.hypot(c.x + 0.5 - px, c.y + 0.5 - py) > 1.0) continue;
+      if (Math.hypot(c.x + 0.5 - px, c.y + 0.5 - py) > (c.hidden ? 1.4 : 1.0)) continue;   // 숨긴 보물(세탁기 안)은 앞에 서면
       a.got[c.id] = 1;
       parts = [];
       if (c.coins) { if (DD.Economy) DD.Economy.add(c.coins); parts.push('🪙 ' + fmt(c.coins)); }
@@ -1097,7 +1097,7 @@
     if (v.town) {
       // 보급(노랑)·기록(흰색)
       var L = lootList();
-      for (i = 0; i < L.length; i++) { var c = L[i]; if (a.got[c.id] || !a.open[c.district]) continue; p = P(c.x + 0.5, c.y + 0.5); x.fillStyle = '#ffd23f'; x.fillRect(p[0] - 2, p[1] - 2, 4, 4); }
+      for (i = 0; i < L.length; i++) { var c = L[i]; if (c.hidden || a.got[c.id] || !a.open[c.district]) continue; p = P(c.x + 0.5, c.y + 0.5); x.fillStyle = '#ffd23f'; x.fillRect(p[0] - 2, p[1] - 2, 4, 4); }
       var N = noteList();
       for (i = 0; i < N.length; i++) { var n = N[i]; if (a.got[n.id] || !a.open[n.district]) continue; p = P(n.x + 0.5, n.y + 0.5); x.fillStyle = '#ffffff'; x.fillRect(p[0] - 1.5, p[1] - 2, 3, 4); }
       var D = a.daily && a.daily.day === s.day ? a.daily.spots : [];
@@ -1213,7 +1213,7 @@
     }
     // 보급·기록
     var L = lootList();
-    for (i = 0; i < L.length; i++) if (!a.got[L[i].id] && a.open[L[i].district]) { g.fillStyle = '#ffd23f'; g.fillRect((L[i].x - X0) * K - 3, (L[i].y - Y0) * K - 3, 7, 7); }
+    for (i = 0; i < L.length; i++) if (!L[i].hidden && !a.got[L[i].id] && a.open[L[i].district]) { g.fillStyle = '#ffd23f'; g.fillRect((L[i].x - X0) * K - 3, (L[i].y - Y0) * K - 3, 7, 7); }
     var N = noteList();
     for (i = 0; i < N.length; i++) if (!a.got[N[i].id] && a.open[N[i].district]) { g.fillStyle = '#ffffff'; g.fillRect((N[i].x - X0) * K - 2, (N[i].y - Y0) * K - 3, 5, 7); }
     // 플레이어

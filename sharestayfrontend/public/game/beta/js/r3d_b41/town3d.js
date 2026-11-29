@@ -1049,7 +1049,7 @@ export class Town {
         }
         // 보급·기록·오늘의 보급
         const a = Wd.state(), list = [];
-        for (const L of Wd.loot()) if (!a.got[L.id] && a.open[L.district]) list.push({ x: L.x + 0.5, y: L.y + 0.5, k: 0 });
+        for (const L of Wd.loot()) if (!L.hidden && !a.got[L.id] && a.open[L.district]) list.push({ x: L.x + 0.5, y: L.y + 0.5, k: 0 });
         for (const N of Wd.notes()) if (!a.got[N.id] && a.open[N.district]) list.push({ x: N.x + 0.5, y: N.y + 0.5, k: 1 });
         const D = a.daily && a.daily.day === S.day ? a.daily.spots : [];
         for (const q of D) list.push({ x: q.x + 0.5, y: q.y + 0.5, k: 2 });
