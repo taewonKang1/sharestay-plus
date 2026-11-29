@@ -500,7 +500,7 @@
       // 좀비 발 기준 조준 높이(층 단위): 눈높이(연속 높이 pz — 계단·점프 반영) − 좀비 발 높이 + 시선 기울기.
       // 3D 렌더러는 한 층 높이가 가로 VS 칸이라 기울기로 오르는 높이를 층 단위로 바꿔 준다.
       var pzE = (typeof DD.State.pz === 'number' && isFinite(DD.State.pz)) ? DD.State.pz : vfl;
-      var aimZ = pzE + EYE_Z - ((z.fl | 0) + (z.climbZ || 0)) + tanP * depth / VS;
+      var aimZ = pzE + EYE_Z - ((z.fl | 0) + (z.climbZ || 0)) + tanP * Math.max(0, depth - (+DD.State.camLean || 0)) / VS;   // 창밖으로 몸 내밀기(main3d) 반영
       var tolV = Math.max(4 * pxToWorldAt1 * depth, extraR || 0);
       if (depth < 1.0 && tolV < 0.12) tolV = 0.12;
       if (aimZ < -tolV || aimZ > zh + tolV) continue; // 머리 위로 지나가거나 발밑 땅에 박힘
