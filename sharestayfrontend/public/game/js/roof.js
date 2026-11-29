@@ -107,9 +107,17 @@
     if (!st()) return null;
     var L = layout(si);
     if (!L) return null;
-    var h = L.hatch;
+    var h = L.hatch, rows = L.rows;
+    // 3부 옥상 발사대(js/act3.js launcherSpot: 레일 → 오른쪽 VLS → 왼쪽 ICBM 기립대): 그 칸은 물건(K) — 걸어 들어가 카메라가 발사관 속에 들어가던 것
+    var A3 = DD.Act3, a3 = A3 && A3.state ? A3.state() : null, sp = a3 && a3.rail && A3.launcherSpot ? A3.launcherSpot() : null, lk = '';
+    if (sp && (S().expansion || 0) === si) {
+      rows = rows.slice(0);
+      var put = function (x, y) { var r = rows[y]; if (r && r.charAt(x) === 'i') { rows[y] = r.substring(0, x) + 'K' + r.substring(x + 1); lk += x + ',' + y + ';'; } };
+      put(sp.x, sp.y); if (a3.rail >= 2) put(sp.x + 1, sp.y); if (a3.rail >= 3) put(sp.x - 1, sp.y);
+    }
     return {
-      grid: L.rows,
+      sig: lk,
+      grid: rows,
       ladder: [h.x, h.y],
       stairs: [{ fl: 2, x: h.x, y: h.y, to: ROOF, land: [h.lx, h.ly], ladder: true }, { fl: ROOF, x: h.x, y: h.y, to: 2, land: [h.lx, h.ly], ladder: true }]
     };
@@ -619,7 +627,7 @@
   init();
 
   DD.Roof = {
-    FLOOR: ROOF, P: P, sanitize: sanitize, layout: curLay, mapFor: mapFor, syncMounts: function () { syncMounts(); },
+    FLOOR: ROOF, P: P, sanitize: sanitize, layout: curLay, mapFor: mapFor, syncMounts: function () { syncMounts(); }, reloadMap: reloadMap,
     isOpen: function () { return !!st(); }, state: function () { return S().roof || null; }, onRoof: onRoof,
     act: act, renderTab: renderTab, uiKey: uiKey, ver: function () { return ver; },
     update: update, step: step, rappel: rappel, manning: manning, hold: hold, interactTarget: interactTarget, interact: interact,

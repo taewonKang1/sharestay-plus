@@ -284,6 +284,7 @@
     if (a.rail >= 2 && a.lab < 4) return { ok: false, reason: LAB[3].name + ' 먼저' };
     var p = price(R.price); if (!canPay(p)) return { ok: false, reason: '코인이 부족해요' };
     pay(p); a.rail++; bump(); saveSoon();
+    if (DD.Roof && DD.Roof.reloadMap) DD.Roof.reloadMap();   // 발사대 칸을 옥상 지도에서 막음(K)
     emit('act3:rail', { rail: a.rail });
     return { ok: true, msg: '🚀 ' + R.name + ' 완성! 옥상에서 E · 🚀 미사일 기지 › 발사' };
   }
