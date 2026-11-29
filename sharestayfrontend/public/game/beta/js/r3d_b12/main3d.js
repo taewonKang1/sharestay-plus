@@ -340,8 +340,39 @@ function placeCamera(isMenu, vm) {
     let ex = S.px, ey = (fz + EYE) * FH, ez = S.py;
     const shake = Math.max((vm && vm.shake) ? vm.shake : 0, Math.min(1, shakeT * 2.2));
     if (shake > 0) { ex += (Math.random() - 0.5) * shake * 0.05; ey += (Math.random() - 0.5) * shake * 0.05; }
+    // 위층 창가에서 내려다보면 몸을 창밖으로 내민다(카메라가 창 구멍을 지나 벽판 바깥까지) — 창턱·안벽에 마당이 가리지 않게
+    const lt = (S.floor | 0) > 0 && (st === 'day' || st === 'night') ? windowLean(S.px, S.py, v.dir, S.floor | 0) * clamp((-pitch - 0.2) / 0.25, 0, 1) : 0;
+    leanCur += (lt - leanCur) * Math.min(1, 0.25);
+    if (leanCur < 0.005) leanCur = 0;
+    S.camLean = leanCur;   // weapons.js traceShot: 조준 높이를 카메라 자리 기준으로
+    if (leanCur > 0) { ex += Math.cos(v.dir) * leanCur; ez += Math.sin(v.dir) * leanCur; }
     cam.position.set(ex, ey, ez);
     cam.rotation.set(pitch, -v.dir - Math.PI / 2, 0, 'YXZ');
+}
+let leanCur = 0;
+// 바라보는 쪽 1칸 안에 위층 창('O')이 있으면: 벽판 바깥면까지 거리 + 조금(없으면 0)
+function windowLean(x, y, dir, fl) {
+    const M = DD.Map;
+    if (!M || !M.cell) return 0;
+    const dx = Math.cos(dir), dy = Math.sin(dir);
+    for (let k = 0; k <= 1.0; k += 0.1) {
+        const cx = Math.floor(x + dx * k), cy = Math.floor(y + dy * k);
+        if (M.cell(cx, cy, fl) !== 'O') continue;
+        let tE = -1;
+        const bs = (M.thinBoxes && M.thinBoxes(cx, cy)) || [];
+        for (const b of bs) {
+            let t0 = -1e9, t1 = 1e9;
+            if (Math.abs(dx) > 1e-9) { let a = (b[0] - x) / dx, c = (b[2] - x) / dx; if (a > c) [a, c] = [c, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, c); } else if (x < b[0] || x > b[2]) continue;
+            if (Math.abs(dy) > 1e-9) { let a = (b[1] - y) / dy, c = (b[3] - y) / dy; if (a > c) [a, c] = [c, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, c); } else if (y < b[1] || y > b[3]) continue;
+            if (t1 >= Math.max(t0, 0)) tE = Math.max(tE, t1);
+        }
+        if (tE < 0) {   // 판 정보가 없으면 칸 끝까지
+            const ax = dx > 0 ? (cx + 1 - x) / dx : dx < 0 ? (cx - x) / dx : 1e9, ay = dy > 0 ? (cy + 1 - y) / dy : dy < 0 ? (cy - y) / dy : 1e9;
+            tE = Math.min(ax, ay);
+        }
+        return clamp(tE + 0.14, 0, 1.2);
+    }
+    return 0;
 }
 
 // ---------------------------------------------------------------- 화면마다

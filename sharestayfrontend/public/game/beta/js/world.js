@@ -829,6 +829,10 @@
     var lblR = function (g2, t, x, y, h) { var w = g2.measureText(t).width + 4 * FS; return [x - w / 2, y - h / 2, x + w / 2, y + h / 2]; };
     var lblHit = function (g2, t, x, y, h) { var r = lblR(g2, t, x, y, h); for (var q = 0; q < lbls.length; q++) { var o = lbls[q]; if (r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]) return true; } return false; };
     var lblBox = function (g2, t, x, y, h) { lbls.push(lblR(g2, t, x, y, h)); };
+    // 캔버스 밖으로 잘리지 않게(오른쪽 끝 '국도 …' 등)
+    var clampX = function (g2, t, x) { var hw = g2.measureText(t).width / 2 + 3 * FS; return Math.max(hw, Math.min(cv.width - hw, x)); };
+    var dNames = [];
+    var dupName = function (t) { var k = t.replace(/\s+/g, ''); for (var q = 0; q < dNames.length; q++) if (dNames[q] === k || dNames[q].indexOf(k) >= 0 || k.indexOf(dNames[q]) >= 0) return true; return false; };
     g.textAlign = 'center'; g.textBaseline = 'middle';
     // 구역 이름
     for (i = 0; i < districts.length; i++) {
@@ -838,9 +842,11 @@
       g.font = 'bold ' + Math.round((d.tier === 1 ? 14 : 13) * FS) + 'px sans-serif';
       g.lineWidth = 3 * FS; g.strokeStyle = 'rgba(0,0,0,0.75)';
       var t = (open ? '' : '🔒 ') + d.name;
+      dNames.push(d.name.replace(/\s+/g, ''));
+      lx = clampX(g, t, lx);
       lblBox(g, t, lx, ly, 14 * FS);
       g.strokeText(t, lx, ly); g.fillStyle = open ? '#fff6d8' : '#a8a8a8'; g.fillText(t, lx, ly);
-      if (!open) { g.font = Math.round(10.5 * FS) + 'px sans-serif'; var sub = d.day + '일차~ · 🪙' + fmt(costOf(d)) + (d.tool ? ' · ' + itemName(d.tool) : ''); g.strokeText(sub, lx, ly + 14 * FS); g.fillStyle = '#cfcfcf'; g.fillText(sub, lx, ly + 14 * FS); }
+      if (!open) { g.font = Math.round(10.5 * FS) + 'px sans-serif'; var sub = d.day + '일차~ · 🪙' + fmt(costOf(d)) + (d.tool ? ' · ' + itemName(d.tool) : ''); var sx = clampX(g, sub, lx); g.strokeText(sub, sx, ly + 14 * FS); g.fillStyle = '#cfcfcf'; g.fillText(sub, sx, ly + 14 * FS); }
     }
     // 장소
     var P = W.def.places || {};
@@ -850,10 +856,11 @@
       var x = (pl.x - X0) * K, y = (pl.y - Y0) * K;
       g.fillStyle = pl.exit ? '#ff6b6b' : '#7cc6ff'; g.beginPath(); g.arc(x, y, 3.5 * FS, 0, Math.PI * 2); g.fill();
       // 이름이 겹치면 점 아래로 옮겨 보고, 그래도 겹치면 이름은 생략(점만)
-      var ly2 = y - 9 * FS;
-      if (lblHit(g, pl.label, x, ly2, 12 * FS)) { ly2 = y + 10 * FS; if (lblHit(g, pl.label, x, ly2, 12 * FS)) continue; }
-      lblBox(g, pl.label, x, ly2, 12 * FS);
-      g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineWidth = 2.5 * FS; g.strokeText(pl.label, x, ly2); g.fillStyle = '#e8f4ff'; g.fillText(pl.label, x, ly2);
+      if (dupName(pl.label)) continue;   // 구역 이름과 같은 장소 이름(한빛초등학교·한빛천 다리)은 한 번만
+      var ly2 = y - 9 * FS, lx2 = clampX(g, pl.label, x);
+      if (lblHit(g, pl.label, lx2, ly2, 12 * FS)) { ly2 = y + 10 * FS; if (lblHit(g, pl.label, lx2, ly2, 12 * FS)) continue; }
+      lblBox(g, pl.label, lx2, ly2, 12 * FS);
+      g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineWidth = 2.5 * FS; g.strokeText(pl.label, lx2, ly2); g.fillStyle = '#e8f4ff'; g.fillText(pl.label, lx2, ly2);
     }
     // 보급·기록
     var L = lootList();
