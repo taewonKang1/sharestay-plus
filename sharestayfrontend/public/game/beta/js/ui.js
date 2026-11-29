@@ -150,9 +150,17 @@
     if (d < 50) d = d * 1000; // 초 단위로 보낸 경우
     return Math.max(1200, Math.min(3000, d));
   }
+  // 미사일 카메라 중(body.a3cam)엔 알림을 미뤘다가 카메라가 끝나면 차례로(최대 4개, 착탄 결과 우선)
+  var camQ = [];
+  function flushToasts() {
+    var q = camQ; camQ = [];
+    q.sort(function (a, b) { return (/명중|붕괴|잔해|발사/.test(b[0]) ? 1 : 0) - (/명중|붕괴|잔해|발사/.test(a[0]) ? 1 : 0); });
+    q.slice(0, 4).forEach(function (t, i) { setTimeout(function () { showToast(t[0], t[1], t[2]); }, 250 + i * 1500); });
+  }
   function showToast(text, duration, kind) {
     if (!text) return;
     text = String(text);
+    if (document.body.classList.contains('a3cam')) { if (!camQ.some(function (t) { return t[0] === text; })) camQ.push([text, duration, kind]); if (camQ.length > 12) camQ.shift(); return; }
     // 안내 카드가 같은 내용을 보여 주는 동안 '🚪 문 밖…' 류 토스트는 생략 (중복 방지)
     if (coachId && /^🚪|문 밖/.test(text)) return;
     if (overlayOpen()) { setFoot(text, kind === 'bad' || /부족|없어요|못|닫혀|열려요/.test(text) ? 'bad' : 'ok'); return; }
@@ -2080,6 +2088,7 @@
   UI.closeOverlay = closeOverlay;
   UI.togglePause = togglePause;
   UI.floatOpen = floatOpen;
+  UI.flushToasts = flushToasts;
   UI.pointerLock = pointerLock;
   UI.refreshPowerNote = refreshPowerNote;
   UI.showToast = showToast;
