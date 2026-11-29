@@ -187,7 +187,7 @@ export class ViewModel {
         this.scene.environment = C.scene.environment;
         this.scene.environmentIntensity = C.scene.environmentIntensity * 1.4;
         // 큰 장면 빛에 맞춤(밤엔 어둡게, 실내는 따뜻하게)
-        const n = C.nightT;
+        const n = C.nightLook == null ? C.nightT : C.nightLook;   // 폭발 빛 동안은 낮처럼
         this.hemi.intensity = (1.25 - n * 0.75) * (C.viewer.inside ? 0.85 : 1);
         this.dir.intensity = 1.6 - n * 1.2;
         this.hemi.color.setHSL(C.viewer.inside ? 0.09 : 0.6, C.viewer.inside ? 0.5 : 0.3, 0.85);

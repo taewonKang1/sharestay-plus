@@ -333,35 +333,37 @@ function applyBlast(isMenu, inside) {
         tmpV.set(16 + dx * 30, 26, 16 + dz * 30);
         sun.position.lerp(tmpV, k);
     }
-    cBl.copy(DAY.sun).lerp(col, 0.55).lerp(cW, ow * 0.6);
+    // 진짜 낮 값(DAY · 낮 세기)으로 섞음 — 색 입힌 빛이 아니라 건물이 낮 색·음영 그대로 보이게(폭발 색은 아주 조금만)
+    cBl.copy(DAY.sun).lerp(col, 0.08).lerp(cW, ow * 0.6);
     sun.color.lerp(cBl, k);
-    sun.intensity = lerp(sun.intensity, 2.8 * (inside ? 0.55 : 1), k) + over * 2.2;
-    cBl.copy(DAY.hs).lerp(col, 0.35).lerp(cW, ow * 0.7);
+    sun.intensity = lerp(sun.intensity, 2.7 * (inside ? 0.55 : 1), k) + over * 2.2;
+    cBl.copy(DAY.hs).lerp(cW, ow * 0.7);
     hemi.color.lerp(cBl, k);
-    cBl.copy(DAY.hg).lerp(col, 0.4).lerp(cW, ow * 0.4);
+    cBl.copy(DAY.hg).lerp(cW, ow * 0.4);
     hemi.groundColor.lerp(cBl, k);
-    hemi.intensity = lerp(hemi.intensity, 1.25 * (inside ? 0.7 : 1), k) + over * 1.4;
-    amb.intensity = Math.max(amb.intensity, k * 0.25 + over * 0.5);
+    hemi.intensity = lerp(hemi.intensity, 1.15 * (inside ? 0.7 : 1), k) + over * 1.4;
+    if (!inside) amb.intensity = lerp(amb.intensity, 0, k) + over * 0.5;
     const fog = C.scene.fog;
-    cBl.copy(DAY.fog).lerp(col, 0.45).lerp(cW, ow * 0.7);
+    cBl.copy(DAY.fog).lerp(col, 0.06).lerp(cW, ow * 0.7);
     fog.color.lerp(cBl, k);
-    fog.near = lerp(fog.near, 32, k); fog.far = lerp(fog.far, 120, k);   // S.fogFar(터렛 판정)는 위에서 이미 정함 — 그대로
+    // 안개를 낮보다도 멀리 밀어 먼 마을 건물까지 보이게(카메라 끝 220 안) — S.fogFar(터렛 판정)는 위에서 이미 정함, 그대로
+    fog.near = lerp(fog.near, 45, k); fog.far = lerp(fog.far, 175, k);
     const u = skyMat.uniforms;
-    cBl.copy(DAY.top).lerp(col, 0.25).lerp(cW, ow * 0.5);
-    u.top.value.lerp(cBl, k * 0.85);
-    cBl.copy(DAY.mid).lerp(col, 0.6).lerp(cW, ow * 0.6);
+    cBl.copy(DAY.top).lerp(cW, ow * 0.5);
+    u.top.value.lerp(cBl, k);
+    cBl.copy(DAY.mid).lerp(cW, ow * 0.6);
     u.mid.value.lerp(cBl, k);
     u.bot.value.copy(fog.color);
     u.stars.value *= 1 - k;
     C.moon.material.opacity *= 1 - k;
     flash.intensity *= 1 - k;
-    C.renderer.toneMappingExposure = lerp(C.renderer.toneMappingExposure, 1.05, k) + over * 0.55;
+    C.renderer.toneMappingExposure = lerp(C.renderer.toneMappingExposure, 1.0, k) + over * 0.55;
     C.scene.environmentIntensity = lerp(C.scene.environmentIntensity, 0.55 * (inside ? 0.6 : 1), k) + over * 0.3;
 }
 
 // 점광원 풀 배치: 총구(0), 효과(1,2), 가까운 등불(3)
 function placeLamps() {
-    const v = C.viewer, n = C.nightT, w = C.world;
+    const v = C.viewer, n = C.nightLook == null ? C.nightT : C.nightLook, w = C.world;
     const p3 = pool[3];
     if (C.under) return;     // 지하: underground() 가 천장등을 놓음
     let best = null, bd = 1e9;
@@ -493,10 +495,13 @@ function draw() {
     frustum.setFromProjectionMatrix(projM);
     sky.position.copy(C.camera.position);
     lighting(isMenu);
-    C.world.update(dt, C.nightT, isMenu ? null : C.viewer);
-    if (C.town) { try { C.town.update(dt, C.nightT, isMenu ? null : C.viewer); } catch (e) { console.warn("town3d", e); C.town.root.visible = false; C.town = null; } }
+    // 폭발 빛 동안은 밤 전용 어둡힘(먼 건물 어두운 색·창 불빛·가로등 빛)도 낮 쪽으로: 건물이 낮 색 그대로
+    const nLook = isMenu ? C.nightT : C.nightT * (1 - Math.min(1, C.blastK || 0));
+    C.nightLook = nLook;
+    C.world.update(dt, nLook, isMenu ? null : C.viewer);
+    if (C.town) { try { C.town.update(dt, nLook, isMenu ? null : C.viewer); } catch (e) { console.warn("town3d", e); C.town.root.visible = false; C.town = null; } }
     C.actors.update(dt, isMenu);
-    if (C.roof) { try { C.roof.update(dt, C.nightT); } catch (e) { console.warn('roof3d', e); C.roof.root.visible = false; C.roof = null; } }
+    if (C.roof) { try { C.roof.update(dt, nLook); } catch (e) { console.warn('roof3d', e); C.roof.root.visible = false; C.roof = null; } }
     if (C.act3) { try { C.act3.update(dt, C.nightT, isMenu); } catch (e) { console.warn('act3_3d', e); C.act3.root.visible = false; C.act3 = null; C.camOverride = null; } }
     C.fx.update(dt);
     placeLamps();

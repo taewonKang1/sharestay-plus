@@ -24,7 +24,7 @@ const BX = {
     cruise: { E: 5, k: 0.75, over: 0, dur: 1.2, rng: 55, li: 360, ld: 38, ll: 1.0, qa: 0.2, qt: 0.7, col: 0xffd8a0 },
     cluster: { E: 2.2, k: 0.22, over: 0, dur: 0.8, rng: 50, li: 140, ld: 22, ll: 0.6, qa: 0.08, qt: 0.4, col: 0xffe0b0 },
     bunker: { E: 5.5, k: 0.9, over: 0, dur: 1.6, rng: 75, li: 520, ld: 46, ll: 1.3, qa: 0.32, qt: 1.0, col: 0xffc890 },
-    thermo: { E: 12, k: 1.0, over: 0.3, dur: 2.1, rng: 120, li: 950, ld: 72, ll: 1.8, qa: 0.5, qt: 1.5, col: 0xffb070, floor: 0.35 },
+    thermo: { E: 12, k: 1.0, over: 0.3, dur: 2.2, rng: 160, li: 950, ld: 72, ll: 1.8, qa: 0.5, qt: 1.5, col: 0xffb070, floor: 0.9 },
     icbm: { E: 40, k: 1.0, over: 1.0, dur: 2.5, rng: 1e9, li: 3200, ld: 170, ll: 2.4, qa: 0.75, qt: 2.6, col: 0xfff2dc, floor: 1 }
 };
 // 발사(종류마다): s 크기 · tail 꼬리 자리 · fl/fw 불꽃 길이·굵기 · rate 꼬리 연기(초당) · ts/tg/tl 연기 크기·커짐·수명 · li 엔진 빛 · ign 점화(느리게 뜨는) 시간
