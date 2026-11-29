@@ -80,9 +80,9 @@
   var guns = {
     g_pistol: {
       name: '글록 17', real: '9×19mm 반자동 권총', kind: 'pistol', ammo: 'a_pistol', dmg: 10,
-      pellets: 1, rof: 4, rpm: 240, mag: 17, reload: 1.6, spread: 5, range: 8,
+      pellets: 1, rof: 4, rpm: 240, mag: 17, reload: 1.6, spread: 5, range: 12,
       acc: { base: 1.0, perShot: 0.45, max: 2.4, decay: 7, move: 0.6 },
-      falloff: { near: 8, far: 17, min: 0.45 },
+      falloff: { near: 12, far: 25, min: 0.45 },
       recoil: { pattern: [[0, 0.7], [0.15, 0.6], [-0.15, 0.6]], recover: 9 },
       price: 0, unlockDay: 1,
       desc: '시작 무기. 9mm 반자동, 10피해, 탄창 17, 무제한 탄약',
@@ -90,9 +90,9 @@
     },
     g_smg: {
       name: 'MP5', real: '9×19mm 기관단총 · 800RPM', kind: 'smg', ammo: 'a_rifle', dmg: 7.5,
-      pellets: 1, rof: 13, rpm: 780, mag: 30, reload: 2.2, spread: 12, range: 8,
+      pellets: 1, rof: 13, rpm: 780, mag: 30, reload: 2.2, spread: 12, range: 14,
       acc: { base: 1.6, perShot: 0.3, max: 5.6, decay: 9, move: 0.4 },
-      falloff: { near: 7, far: 15, min: 0.4 },
+      falloff: { near: 14, far: 28, min: 0.4 },
       recoil: { pattern: [[0, 0.35], [0.1, 0.3], [-0.12, 0.3], [0.12, 0.25], [-0.1, 0.25], [0.08, 0.2]], recover: 10 },
       price: 400, unlockDay: 2,
       desc: '기관단총. 7.5피해, 780발/분, 탄창 30, 400코인',
@@ -100,9 +100,9 @@
     },
     g_shotgun: {
       name: '레밍턴 870', real: '12게이지 펌프 산탄총 · 00벅 8알', kind: 'shotgun', ammo: 'a_shotgun', dmg: 6,
-      pellets: 8, rof: 1.25, rpm: 75, mag: 6, reload: 3.0, spread: 40, range: 4,
+      pellets: 8, rof: 1.25, rpm: 75, mag: 6, reload: 3.0, spread: 40, range: 6,
       acc: { base: 4.2, perShot: 0, max: 4.2, decay: 0, move: 0.2 },
-      falloff: { near: 4, far: 7.5, min: 0.3 },
+      falloff: { near: 6, far: 12, min: 0.3 },
       recoil: { pattern: [[0, 3.0]], recover: 6 },
       price: 600, unlockDay: 3,
       desc: '펌프 산탄총. 6x8피해, 75발/분, 한 발씩 장전, 600코인',
@@ -110,9 +110,9 @@
     },
     g_assault: {
       name: 'AK-47', real: '7.62×39mm 돌격소총 · 600RPM', kind: 'assault', ammo: 'a_rifle', dmg: 9,
-      pellets: 1, rof: 10, rpm: 600, mag: 30, reload: 2.4, spread: 10, range: 10,
+      pellets: 1, rof: 10, rpm: 600, mag: 30, reload: 2.4, spread: 10, range: 24,
       acc: { base: 1.3, perShot: 0.3, max: 4.8, decay: 7, move: 0.6 },
-      falloff: { near: 10, far: 22, min: 0.55 },
+      falloff: { near: 24, far: 48, min: 0.55 },
       recoil: { pattern: [[0, 0.55], [0.05, 0.6], [-0.05, 0.6], [0.1, 0.55], [0.2, 0.45], [0.3, 0.35], [-0.35, 0.3], [-0.3, 0.25], [0.35, 0.25]], recover: 8 },
       price: 1000, unlockDay: 4,
       desc: '돌격소총. 9피해, 600발/분, 탄창 30, 위로 튀는 반동, 1000코인',
@@ -120,9 +120,9 @@
     },
     g_sniper: {
       name: 'AWM', real: '.338 라푸아 매그넘 볼트액션 저격총', kind: 'sniper', ammo: 'a_sniper', dmg: 75,
-      pellets: 1, rof: 0.8, rpm: 48, mag: 5, reload: 3.3, spread: 1, range: 20,
+      pellets: 1, rof: 0.8, rpm: 48, mag: 5, reload: 3.3, spread: 1, range: 70,
       acc: { base: 0.15, perShot: 0, max: 0.15, decay: 0, move: 6 },
-      falloff: { near: 22, far: 26, min: 0.9 },
+      falloff: { near: 70, far: 100, min: 0.9 },
       recoil: { pattern: [[0, 3.5]], recover: 4 },
       price: 1800, unlockDay: 5,
       desc: '저격총. 75피해, 볼트액션 48발/분, 탄창 5, 2마리 관통, 1800코인',
@@ -130,7 +130,7 @@
     },
     g_rocket: {
       name: 'RPG-7', real: '대전차 로켓 발사기 (유도 개조)', kind: 'rocket', ammo: 'a_rocket', dmg: 40,
-      pellets: 1, rof: 0.5, mag: 4, reload: 3.5, spread: 0, range: 12,
+      pellets: 1, rof: 0.5, mag: 4, reload: 3.5, spread: 0, range: 30,
       price: 2500, unlockDay: 6,
       desc: '유도 로켓. 조준선 근처 좀비를 따라가 터짐, 40폭발피해, 탄창 4, 2500코인',
       icon: 'weapon_g_rocket'
@@ -360,9 +360,9 @@
   var LEGEND_GUNS = {
     g_minigun: {
       name: 'M134 미니건', real: '7.62×51mm 6연장 개틀링 · 2,400RPM (휴대 개조)', kind: 'minigun', ammo: 'a_belt', dmg: 11,
-      pellets: 1, rof: 40, rpm: 2400, mag: 500, reload: 5.0, spread: 8, range: 12,
+      pellets: 1, rof: 40, rpm: 2400, mag: 500, reload: 5.0, spread: 8, range: 30,
       acc: { base: 1.5, perShot: 0.03, max: 3.0, decay: 6, move: 0.5 },
-      falloff: { near: 12, far: 24, min: 0.6 },
+      falloff: { near: 30, far: 60, min: 0.6 },
       spinUp: 0.45, pierce: 2, pierceKeep: 0.8,
       price: 75000, unlockDay: 12, legend: true,
       fx: '총열이 0.45초 돌고 초당 40발 · 2마리 관통 · 탄띠 500발',
@@ -370,9 +370,9 @@
     },
     g_aa12: {
       name: 'AA-12 드래곤', real: '12게이지 자동 산탄총 · 32발 드럼 · 용의 숨결 소이탄', kind: 'aa12', ammo: 'a_dragon', dmg: 10,
-      pellets: 9, rof: 5, rpm: 300, mag: 32, reload: 3.2, spread: 34, range: 5,
+      pellets: 9, rof: 5, rpm: 300, mag: 32, reload: 3.2, spread: 34, range: 8,
       acc: { base: 3.6, perShot: 0, max: 3.6, decay: 0, move: 0.2 },
-      falloff: { near: 5, far: 9, min: 0.4 },
+      falloff: { near: 8, far: 14, min: 0.4 },
       recoil: { pattern: [[0, 1.1], [0.2, 0.9], [-0.2, 0.9]], recover: 9 },
       burn: { dps: 30, t: 3 },
       price: 90000, unlockDay: 13, legend: true,
@@ -381,9 +381,9 @@
     },
     g_barrett: {
       name: '바렛 M82A1', real: '.50 BMG 반자동 대물 저격총 · 10발', kind: 'barrett', ammo: 'a_50bmg', dmg: 300,
-      pellets: 1, rof: 1.6, rpm: 96, mag: 10, reload: 3.8, spread: 1, range: 26,
+      pellets: 1, rof: 1.6, rpm: 96, mag: 10, reload: 3.8, spread: 1, range: 110,
       acc: { base: 0.12, perShot: 0, max: 0.12, decay: 0, move: 5 },
-      falloff: { near: 26, far: 26, min: 1 },
+      falloff: { near: 110, far: 110, min: 1 },
       recoil: { pattern: [[0, 5.5]], recover: 3.5 },
       pierce: 99, pierceKeep: 0.9, wallPierce: true, noFalloff: true, scope: true,
       price: 105000, unlockDay: 14, legend: true,
@@ -392,7 +392,7 @@
     },
     g_m32: {
       name: 'M32 MGL', real: '40mm 6연발 회전식 유탄 발사기', kind: 'm32', ammo: 'a_40mm', dmg: 150,
-      pellets: 1, rof: 2.5, rpm: 150, mag: 6, reload: 4.2, spread: 0, range: 16,
+      pellets: 1, rof: 2.5, rpm: 150, mag: 6, reload: 4.2, spread: 0, range: 40,
       grenade: { r: 2.4 }, shellReload: true,
       price: 135000, unlockDay: 16, legend: true,
       fx: '곡사 고폭 유탄 150폭발피해 · 반경 2.4칸 · 6연발',
@@ -400,9 +400,9 @@
     },
     g_tesla: {
       name: 'TR-7 테슬라 레일건', real: '연구소 시제품 · 전자기 가속 + 고압 방전', kind: 'tesla', ammo: 'a_cell', dmg: 120,
-      pellets: 1, rof: 2.5, rpm: 150, mag: 24, reload: 3.0, spread: 1, range: 22,
+      pellets: 1, rof: 2.5, rpm: 150, mag: 24, reload: 3.0, spread: 1, range: 45,
       acc: { base: 0.3, perShot: 0, max: 0.3, decay: 0, move: 1 },
-      falloff: { near: 22, far: 22, min: 1 },
+      falloff: { near: 45, far: 45, min: 1 },
       pierce: 99, pierceKeep: 1, noFalloff: true,
       chain: { n: 6, r: 3.5, keep: 0.6 }, stun: 0.8,
       price: 150000, unlockDay: 18, legend: true,
@@ -439,42 +439,42 @@
 
   var turrets = {
     t_minigun: {
-      name: '미니건', range: 7, rof: 7, dmg: 6, pellets: 1, rotSpeed: 180,
+      name: '미니건', range: 12, rof: 7, dmg: 6, pellets: 1, rotSpeed: 180,
       targetRule: 'nearest', effect: null, chain: 0, pierce: 0, splash: 0,
       price: 300, unlockDay: 1,
       desc: '기관총. 6피해, 7발/초, 사거리 7, 300코인',
       icon: 'turret_t_minigun'
     },
     t_shotgun: {
-      name: '산탄 포', range: 5, rof: 1, dmg: 15, pellets: 5, rotSpeed: 90,
+      name: '산탄 포', range: 6, rof: 1, dmg: 15, pellets: 5, rotSpeed: 90,
       targetRule: 'nearest', effect: null, chain: 0, pierce: 0, splash: 0,
       price: 900, unlockDay: 3,
       desc: '산탄. 15x5피해, 1발/초, 사거리 5, 900코인',
       icon: 'turret_t_shotgun'
     },
     t_freeze: {
-      name: '빙결 터렛', range: 6, rof: 0.5, dmg: 7.5, pellets: 1, rotSpeed: 120,
+      name: '빙결 터렛', range: 8, rof: 0.5, dmg: 7.5, pellets: 1, rotSpeed: 120,
       targetRule: 'slowest', effect: { freeze: { t: 1 } }, chain: 0, pierce: 0, splash: 0,
       price: 1100, unlockDay: 5,
       desc: '빙결. 7.5피해+1초 정지, 0.5발/초, 1100코인',
       icon: 'turret_t_freeze'
     },
     t_rocket: {
-      name: '로켓 터렛', range: 10, rof: 0.3, dmg: 60, pellets: 1, rotSpeed: 60,
+      name: '로켓 터렛', range: 20, rof: 0.3, dmg: 60, pellets: 1, rotSpeed: 60,
       targetRule: 'strongest', effect: null, chain: 0, pierce: 0, splash: 30,
       price: 1600, unlockDay: 6,
       desc: '로켓. 60폭발피해, 0.3발/초, 1600코인',
       icon: 'turret_t_rocket'
     },
     t_tesla: {
-      name: '테슬라 터렛', range: 4, rof: 2, dmg: 12, pellets: 1, rotSpeed: 360,
+      name: '테슬라 터렛', range: 5, rof: 2, dmg: 12, pellets: 1, rotSpeed: 360,
       targetRule: 'nearest', effect: null, chain: 2, pierce: 0, splash: 0,
       price: 2000, unlockDay: 7,
       desc: '전기. 12체인피해, 2발/초, 2마리 추가, 2000코인',
       icon: 'turret_t_tesla'
     },
     t_sniper: {
-      name: '저격 터렛', range: 22, rof: 0.6, dmg: 180, pellets: 1, rotSpeed: 90,
+      name: '저격 터렛', range: 50, rof: 0.6, dmg: 180, pellets: 1, rotSpeed: 90,
       targetRule: 'sniper', effect: null, chain: 0, pierce: 3, splash: 0,
       lvDmgMul: 1.3, lvPierce: 1,
       price: 2400, unlockDay: 7,
@@ -482,7 +482,7 @@
       icon: 'turret_t_sniper'
     },
     t_sticky: {
-      name: '끈끈이 터렛', range: 6, rof: 1, dmg: 3, pellets: 1, rotSpeed: 180,
+      name: '끈끈이 터렛', range: 8, rof: 1, dmg: 3, pellets: 1, rotSpeed: 180,
       targetRule: 'fastest', effect: { slow: { mul: 0.5, t: 2 } }, chain: 0, pierce: 0, splash: 0,
       price: 600, unlockDay: 4,
       desc: '점액. 3피해+50% 슬로우, 1발/초, 600코인',
@@ -534,6 +534,14 @@
       bonus: { range: 5, dmgMul: 0.20, rofMul: 0, rotMul: 0 },
       price: 1000,
       desc: '사거리 +5, 피해 +20%, 1000코인',
+      icon: 'icon_mount'
+    },
+    // 옥상 터렛 받침(type m_rooftop, id rp0..rp3, fl 3 — js/roof.js 가 옥상을 열고 받침을 지으면 단계 자료에 넣음)
+    m_rooftop: {
+      name: '옥상 받침', slots: 4,
+      bonus: { range: 3, dmgMul: 0, rofMul: 0, rotMul: 0.1 },
+      price: 0,
+      desc: '지붕 위: 마당·헬기·옥상에 올라온 좀비를 쏨, 사거리 +3',
       icon: 'icon_mount'
     },
     // 2층 발코니 설치대(type m_indoor, id in0..in3): 4면 사격 발코니 끝 난간 위. 마당 + 2층(계단으로 올라온 좀비)을 함께 쏜다

@@ -226,6 +226,7 @@
     if (g.classList.contains('on') !== on) g.classList.toggle('on', on);
     if (!on) return;
     var a = X.state(), t = (a.lab >= 1 ? '🧪 ' + a.samples + ' · ' : '') + (a.vam > 0 && a.vOn ? '💉' + a.vam + ' · ' : '') + X.goal();
+    if (DD.Act3 && DD.Act3.active && DD.Act3.active()) t = (a.vam > 0 && a.vOn ? '💉' + a.vam + ' · ' : '') + DD.Act3.hud();   // 3부: 목표 줄은 3부가
     if (t !== lastGoal) { lastGoal = t; g.textContent = t; }
   }
   function popSample(p) {
@@ -234,42 +235,7 @@
     if (p && p.n >= 3 && DD.Bus) DD.Bus.emit('toast', { text: '🧪 샘플 +' + p.n + ' (보유 ' + p.total + ')', duration: 2200 });
   }
 
-  // ---------------------------------------------------------------- 지하 설치대 배치 막대(휴대폰·PC 같은 단추)
-  var placeEl = null, placeTxt = '';
-  function doPlace(what) {
-    var r = A() && A().act(what);
-    if (r && (r.msg || r.reason) && DD.Bus) DD.Bus.emit('toast', { text: (r.ok ? '✅ ' : '⚠ ') + (r.msg || r.reason), duration: 2200 });
-  }
-  function ensurePlace() {
-    if (placeEl) return placeEl;
-    placeEl = mk('div', ''); placeEl.id = 'a2-place';
-    var t = mk('div', 'a2p-t', ''), ok = mk('button', 'btn green a2p-ok', '✅ 설치'), no = mk('button', 'btn ghost a2p-no', '✖ 취소');
-    var bind = function (el, what) {
-      var fire = function (e) { e.preventDefault(); e.stopPropagation(); doPlace(what); };
-      el.addEventListener('click', fire);
-      el.addEventListener('touchend', fire);
-      el.addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true });
-      el.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
-    };
-    bind(ok, 'placeOk'); bind(no, 'placeNo');
-    placeEl.appendChild(t); placeEl.appendChild(ok); placeEl.appendChild(no);
-    (document.getElementById('game') || document.body).appendChild(placeEl);
-    return placeEl;
-  }
-  function tickPlace() {
-    var P = A() && A().placing ? A().placing() : null, el = ensurePlace();
-    el.classList.toggle('on', !!P);
-    if (!P) return;
-    var txt = P.ok ? '🟩 여기에 놓을 수 있어요' : '🟥 ' + (P.why || '바라보는 칸을 고르세요');
-    if (txt !== placeTxt) { placeTxt = txt; el.querySelector('.a2p-t').textContent = (P.id ? '📍 설치대 옮기기 · ' : '📍 지하 설치대 놓기 · ') + txt; }
-    el.querySelector('.a2p-ok').disabled = !P.ok;
-  }
-  document.addEventListener('keydown', function (e) {
-    var P = A() && A().placing ? A().placing() : null;
-    if (!P) return;
-    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); doPlace('placeOk'); }
-    else if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); doPlace('placeNo'); }
-  }, true);
+  // 지하 설치대 배치 막대·Enter/Esc 는 공용 js/place.js(DD.Place)로 옮김
 
   // ---------------------------------------------------------------- 2부 엔딩
   var endEl = null;
@@ -283,8 +249,8 @@
       p.appendChild(mk('div', 'sub a2e-sub', ''));
       p.appendChild(mk('div', 'stats a2e-stats', ''));
       var tz = mk('div', 'a2e-next');
-      tz.appendChild(mk('b', '', '🚚 3부 예고 — 「새벽을 실은 트럭」'));
-      tz.appendChild(mk('span', '', '강 건너 한빛시는 아직 아무도 못 자요. 냉동 트럭에 백신을 싣고, 다리를 건너 한빛제약 본사 공장으로. (준비 중)'));
+      tz.appendChild(mk('b', '', '☄ 3부 — 「새벽별 작전」'));
+      tz.appendChild(mk('span', '', '마을 큰 건물마다 좀비 「둥지」가 생겼어요. 지하 2층 미사일 연구소와 옥상 발사대로 둥지를 하나씩 무너뜨리고, 마지막엔 강 건너 공장에 대륙간 탄도미사일을!'));
       p.appendChild(tz);
       var b = mk('button', 'btn green', '무한 모드 계속');
       b.addEventListener('click', closeEnding);
@@ -322,7 +288,6 @@
   function init() {
     tweakAct1Ending();
     setInterval(tick, 400);
-    setInterval(tickPlace, 120);
     if (DD.Bus) {
       DD.Bus.on('act2:sample', popSample);
       DD.Bus.on('game:reset', function () { queue = []; hideCard(); });

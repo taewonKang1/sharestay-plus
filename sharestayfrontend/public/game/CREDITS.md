@@ -8,6 +8,7 @@
 |---|---|---|
 | `js/vendor/three/three.module.min.js` | three.js r170 (0.170.0), https://github.com/mrdoob/three.js | MIT (`js/vendor/three/LICENSE`) |
 | `js/vendor/three/GLTFLoader.js`, `SkeletonUtils.js`, `BufferGeometryUtils.js` | three.js r170 `examples/jsm` (import 경로만 `./three.module.min.js` 로 바꿈) | MIT |
+| `js/vendor/cannon-es.js` | cannon-es 0.20.0 (`dist/cannon-es.js`, 고치지 않음), https://github.com/pmndrs/cannon-es — 3부 건물 무너짐 파편만(js/r3d/act3_3d.js 가 처음 무너질 때 불러옴) | MIT (`js/vendor/cannon-es.LICENSE`) |
 
 ## 3D 모델 (`assets/3d/*.glb`)
 

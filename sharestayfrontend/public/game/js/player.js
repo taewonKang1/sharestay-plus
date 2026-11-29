@@ -103,7 +103,8 @@
     if (g) return { z: map.rampZ(g, x, y), fl: g.fl, ramp: g };
     var f = Math.round(refZ);
     var fmin = map && map.minFloor ? map.minFloor() : 0;   // 2부 지하층이 있으면 -1
-    if (f < fmin) f = fmin; else if (f > 2) f = 2;
+    var ftop = map && map.topFloor ? map.topFloor() : 2;
+    if (f < fmin) f = fmin; else if (f > ftop) f = ftop;
     if (map && map.cell) {
       var cx = Math.floor(x), cy = Math.floor(y);
       while (f > 0) { var c = map.cell(cx, cy, f); if (c !== ' ' && c !== 'V') break; f--; }
@@ -118,6 +119,7 @@
     if (g) return g.to + 1 - 0.04;
     var f = Math.floor(gz + 0.001);
     if (f < 0) return f + 1 - 0.04;   // 지하: 어디나 천장(1층 바닥 판)
+    if (f >= 3) return 99;            // 옥상: 하늘
     if (map && map.inFoot && map.inFoot(x, y) && !(map.isBooth && map.isBooth(Math.floor(x), Math.floor(y)))) return f + 1 - 0.04;
     return 99;
   }
@@ -142,8 +144,8 @@
   // ---------------------------------------------------------------- 층 이동(계단)
   var stairCellKey = '';
   var stairCd = 0;
-  var FLOOR_NAMES = ['1층', '2층', '3층'];
-  function floorName(f) { return f < 0 ? '지하' : (FLOOR_NAMES[f] || ((f + 1) + '층')); }
+  var FLOOR_NAMES = ['1층', '2층', '3층', '옥상'];
+  function floorName(f) { return f < -1 ? '지하 2층' : f < 0 ? '지하' : (FLOOR_NAMES[f] || ((f + 1) + '층')); }
   // st: Map 계단 {fl,x,y,to,land}
   function useStair(st, how) {
     if (!st || stairCd > 0) return false;
@@ -169,7 +171,7 @@
     unstick();
     DD.Bus.emit('floor:change', { floor: st.to, from: from, how: how || 'walk' });
     var hf = DD.Map && DD.Map.getHeartFloor ? DD.Map.getHeartFloor() : 2;
-    var tip = st.to === hf ? ' — 💰 금고가 있는 층' : (st.to > 0 ? ' — 발코니로 나가 아래 마당 좀비를 쏠 수 있어요' : st.to < 0 ? ' — 🧪 지하 연구소' : '');
+    var tip = st.to === hf ? ' — 💰 금고가 있는 층' : st.to === 3 ? ' — 🏙️ 기관총 진지·보급 상자·넓은 미니맵' : (st.to > 0 ? ' — 발코니로 나가 아래 마당 좀비를 쏠 수 있어요' : st.to < -1 ? ' — 🚀 미사일 연구소' : st.to < 0 ? ' — 🧪 지하 연구소' : '');
     DD.Bus.emit('toast', { text: (st.to > from ? '⬆ ' : '⬇ ') + floorName(st.to) + tip, duration: 1800 });
     if (DD.Audio && DD.Audio.play) { try { DD.Audio.play('ui'); } catch (e) { } }
     return true;
@@ -182,7 +184,8 @@
     // 경사로 계단: 디딘 높이가 층을 정한다(경사로 아래 절반 = 아래층, 위 절반 = 위층)
     var nf = grounded ? Math.round(curGround) : Math.floor(DD.State.pz + 0.3);   // 공중: 발 높이로(발코니에서 뛰어내리면 반쯤 떨어졌을 때 1층)
     var nfMin = map.minFloor ? map.minFloor() : 0;
-    if (nf < nfMin) nf = nfMin; else if (nf > 2) nf = 2;
+    var nfTop = map.topFloor ? map.topFloor() : 2;
+    if (nf < nfMin) nf = nfMin; else if (nf > nfTop) nf = nfTop;
     nf = nf | 0;   // Math.round(-0.3) = -0 → 0 (지하에서 올라온 뒤 -0 이 남지 않게)
     var from = DD.State.floor | 0;
     if (nf !== from) {
@@ -688,6 +691,12 @@
     // 지상 마을 바리케이드(js/world.js)
     var wt = DD.World && DD.World.interactTarget ? DD.World.interactTarget(px, py) : null;
     if (wt && (!best || wt.d < bestD)) best = wt;
+    // 옥상 기관총 진지(js/roof.js): 잡고 있으면 E 는 늘 내리기
+    var rt = DD.Roof && DD.Roof.interactTarget ? DD.Roof.interactTarget(px, py) : null;
+    if (rt && (!best || rt.d < bestD || rt.what === 'unman')) best = rt;
+    // 3부(js/act3.js): 지하 2층 조립대 · 옥상 미사일 발사대
+    var a3 = DD.Act3 && DD.Act3.interactTarget ? DD.Act3.interactTarget(px, py) : null;
+    if (a3 && (!best || a3.d < bestD)) best = a3;
     return best;
   }
 
@@ -705,6 +714,10 @@
       if (target) {
         if (target.kind === 'stair') {
           useStair(target.st, 'key');
+        } else if (target.kind === 'roof') {
+          DD.Roof.interact(target);
+        } else if (target.kind === 'act3') {
+          DD.Act3.interact(target);
         } else if (target.kind === 'world') {
           DD.World.interact(target);
         } else if (target.kind === 'mount') {
@@ -757,6 +770,7 @@
     syncHeight();
     unstick();
     updateMovement(dt);
+    if (DD.Roof && DD.Roof.manning && DD.Roof.manning()) DD.Roof.hold();   // 옥상 기관총을 잡고 있으면 그 자리에 고정
     updateStairs(dt);
     updateVertical(dt);
     updateDash(dt);

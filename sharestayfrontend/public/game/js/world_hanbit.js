@@ -138,6 +138,8 @@
     bld(50, 93, 53, 96, { style: 'booth', floors: 1, name: '경비실', color: 0xd8d8d0 });
     f(1, 99, 97, 99, 'h');
     c.gate('lab_gate', 38, 99, 47, 99, { style: 'factory', label: '한빛제약 정문 — 굳게 닫혔어요' });
+    // 한빛제약 본사 공장(강 건너, 3부 ICBM 표적). 그림은 act3_3d.js 가 그림(hidden), 칸만 막음. 미사일 피해 없음(armored)
+    bld(28, 101, 58, 110, { style: 'factory', floors: 6, name: '한빛제약 본사 공장', id: 'factory', hidden: true, armored: true, nest: false });
     prop('flag', 33, 97, { w: 1, h: 1 }); prop('flag', 52, 97, { w: 1, h: 1 });
     c.woods(0, 100, 111, 111, 0.05);
 
@@ -149,6 +151,7 @@
     prop('slide', -31, 6, { w: 2, h: 1 }); prop('swing', -29, 10, { w: 2, h: 1 }); prop('jungle', -33, 8, { w: 1, h: 2 });
     prop('bench', -19, 14, { w: 2, h: 1 }); prop('bench', -17, 18, { w: 2, h: 1 }); prop('bench', -30, 17, { w: 2, h: 1 });
     bld(-35, 21, -30, 27, { style: 'house', floors: 1, name: '한빛 경로당', sign: '경로당', color: 0xe8dcc8, roof: 0x3a5a3a });
+    f(-33, 29, -33, 29, 'd');   // 경로당 앞 큰길로 나가는 샛길
     tree(-15, 5); tree(-17, 25); tree(-34, 19); tree(-22, 24); tree(-14, 27); tree(-20, 8); tree(-28, 20); tree(-15, 12); tree(-34, 14); tree(-21, 4);
     f(-39, 30, -12, 33, '_');
     c.barricade('bW2', -39, 30, -39, 33, { district: 'w2', style: 'gate', under: 'd' });
@@ -301,12 +304,35 @@
       exit_bridge: { x: 104, y: 75, district: 's2', label: '국도 다리', gate: 'exit_bridge', exit: true }
     },
     // 원경(그림만): 마을 밖 멀리 보이는 것
+    // 들어갈 수 있는 1층(world.js buildRooms): rect 는 bld 와 같은 칸. 문은 길 쪽 벽 가운데(face 먼저)
+    rooms: [
+      { id: 'neighbor', kind: 'house', rect: [2, -20, 8, -16], name: '박 할머니네', face: 's', loot: { coins: 300 },
+        note: { title: '박 할머니의 메모', text: '지하실 보일러실 문은 옆집 하수 통로랑 이어져 있단다. 밤엔 꼭 잠가라. 냄새나는 손님이 올라온다니까.' } },
+      { id: 'laundry', kind: 'laundry', rect: [25, -21, 30, -13], name: '깨끗 세탁소', loot: { coins: 250 }, sleepers: [['z_slow', 1, 1]] },
+      { id: 'shed', kind: 'shed', rect: [25, -51, 29, -46], name: '관리실', loot: { ammo: { a_rifle: 40 } } },
+      { id: 'conv', kind: 'conv', rect: [43, -3, 48, 3], name: '잠깨24', face: 'w', loot: { coins: 350 },
+        note: { title: '편의점 알바 일지', text: '「NIGHT ON」 또 다 팔림. 사장님 말로는 한빛제약 트럭이 새벽마다 채워 준대. 근데 마신 손님들 눈이 왜 다 빨갛지?' } },
+      { id: 'mart', kind: 'mart', rect: [53, 3, 71, 27], name: '한빛마트', face: 'w', loot: { coins: 600, ammo: { a_shotgun: 16 } }, sleepers: [['z_slow', -3, 4], ['z_runner', 5, -6]] },
+      { id: 'clinic', kind: 'clinic', rect: [61, -25, 71, -17], name: '우리동네 의원', loot: { coins: 500 } },
+      { id: 'hardware', kind: 'hardware', rect: [1, 43, 12, 47], name: '한빛철물', face: 'n', loot: { coins: 400, ammo: { a_rifle: 40 } } },
+      { id: 'logi', kind: 'logi', rect: [50, 59, 70, 69], name: '한빛제약 물류센터', loot: { coins: 800 }, sleepers: [['z_hazmat', 3, 1], ['z_slow', -4, -2]],
+        note: { title: '물류센터 화물 승강기 안내', text: '화물 승강기 B3 → 연구동 직통. 「관계자 외 탑승 금지」 아래에 누가 크레용으로 「진짜 금지」라고 써 놨다.' } },
+      { id: 'senior', kind: 'senior', rect: [-35, 21, -30, 27], name: '한빛 경로당', loot: { coins: 300 } },
+      { id: 'tower', kind: 'tower', rect: [-57, 67, -53, 71], name: '새벽 방송 탑 송출실', face: 's' }
+    ],
+    // 지하(2부 32×32 지하 격자) 통로 끝 ↔ 지상 건물 안. under = 지하 격자 칸, room = 위 rooms id. 3부는 여기 줄을 더하면 됨
+    links: [
+      { id: 'lk_n', tun: 'n', under: [15, 2], room: 'neighbor', name: '박 할머니네 지하실 계단' },
+      { id: 'lk_e', tun: 'e', under: [29, 12], room: 'mart', name: '한빛마트 창고 사다리' },
+      { id: 'lk_s', tun: 's', under: [18, 30], room: 'logi', name: '한빛제약 화물 승강기' },
+      { id: 'lk_w', tun: 'w', under: [2, 7], room: 'tower', name: '방송 탑 지하 계단' }
+    ],
     // 2부 방송탑 원정을 지상 탑 광장(w2)으로 옮긴다: DD.Act2.setTowerSite(이 표). 송신 제어반 = 탑 서쪽 벽(막힌 칸)
     act2Tower: { fl: 0, name: '새벽 방송 탑', console: { x: -57, y: 69, r: 1.35 },
       parts: { ant1: [-55, 58], ant2: [-62, 74], ant3: [-48, 68] }, spawns: [[-55, 59], [-47, 75]],
       sleepers: [['z_hazmat', -60.5, 65.5], ['z_lab', -49.5, 70.5], ['z_slow', -55.5, 60.5]],
       rect: [-63, 62, -47, 75], reg: [-64, 56, -44, 76], district: 'w2' },
-    skyline: { factory: [42, 112], chimneys: [[30, 118], [52, 116], [64, 121]], highway: [[60, -90], [130, -60]], city: true },
+    skyline: { chimneys: [[30, 118], [52, 116], [64, 121]], highway: [[60, -90], [130, -60]], city: true },
     build: build
   });
 })();

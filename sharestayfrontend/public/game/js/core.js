@@ -400,6 +400,14 @@
         if (gv && typeof gv.hp === 'number') s.indoor.gates[gk] = { hp: Math.max(0, gv.hp) };
       }
       if (typeof p.indoor.vault === 'number') s.indoor.vault = Math.max(0, Math.min(3, p.indoor.vault | 0));
+      // 자유 배치(js/indoor.js): 옮긴 기본 설치대 자리 pos{ih0~2} · 더 놓은 설치대 extra[ix*] (층마다 3곳까지)
+      var okXY = function (q) { return q && (q.x | 0) >= 1 && (q.x | 0) <= 30 && (q.y | 0) >= 1 && (q.y | 0) <= 30; };
+      if (p.indoor.pos && typeof p.indoor.pos === 'object') { s.indoor.pos = {}; for (var pk in p.indoor.pos) if (/^ih[0-2]$/.test(pk) && okXY(p.indoor.pos[pk])) s.indoor.pos[pk] = { x: p.indoor.pos[pk].x | 0, y: p.indoor.pos[pk].y | 0 }; }
+      if (Array.isArray(p.indoor.extra)) {
+        var exSeen = {}, exN = [0, 0, 0];
+        s.indoor.extra = p.indoor.extra.filter(function (q) { var f = q ? q.fl | 0 : -1; var ok = q && /^ix\d+$/.test(q.id) && !exSeen[q.id] && f >= 0 && f <= 2 && exN[f] < 3 && okXY(q); if (ok) { exSeen[q.id] = 1; exN[f]++; } return ok; })
+          .map(function (q) { var o = { id: q.id, fl: q.fl | 0, x: q.x | 0, y: q.y | 0 }; if (q.paid > 0) o.paid = q.paid | 0; return o; });
+      }
     }
     if (p.mission) s.mission = p.mission;
     if (typeof p.totalKills === 'number') s.totalKills = p.totalKills;

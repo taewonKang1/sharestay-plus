@@ -386,7 +386,8 @@
     return best;
   }
 
-  function bulletWallDist(x, y, angle, maxDist, fl) {
+  // opt(터렛): overFence = 마당 울타리(F) 위로 쏨, high = 옥상 높이(마을에서 건물만 막음)
+  function bulletWallDist(x, y, angle, maxDist, fl, opt) {
     fl = fl | 0;
     var dirX = Math.cos(angle);
     var dirY = Math.sin(angle);
@@ -403,7 +404,7 @@
     var stepX, stepY, sideX, sideY;
     if (dirX < 0) { stepX = -1; sideX = (x - mapX) * deltaX; } else { stepX = 1; sideX = (mapX + 1 - x) * deltaX; }
     if (dirY < 0) { stepY = -1; sideY = (y - mapY) * deltaY; } else { stepY = 1; sideY = (mapY + 1 - y) * deltaY; }
-    for (var guard = 0; guard < 128; guard++) {
+    for (var guard = 0; guard < 192; guard++) {
       var d;
       if (sideX < sideY) { d = sideX; sideX += deltaX; mapX += stepX; }
       else { d = sideY; sideY += deltaY; mapY += stepY; }
@@ -413,9 +414,10 @@
         // 위층(발코니·창)에서 쏘면 낮은 것(차·담·자판기)은 넘어가고 건물·나무·바위만 막힘
         var TW = fl >= 0 && DD.World && DD.World.ready ? DD.World : null;
         if (!TW || !TW.inTown(mapX, mapY)) return d;
-        if (fl === 0 ? !TW.bulletPass(mapX, mapY) : 'BtRG'.indexOf(TW.cell(mapX, mapY)) >= 0) return d;
+        if (fl === 0 ? !TW.bulletPass(mapX, mapY) : (opt && opt.high ? TW.cell(mapX, mapY) === 'B' : 'BtRG'.indexOf(TW.cell(mapX, mapY)) >= 0)) return d;
         continue;
       }
+      if (opt && opt.overFence && fl === 0 && DD.Map.cell(mapX, mapY) === 'F') continue;
       if (!bulletPassable(mapX, mapY, fl)) {
         var tb = TB ? TB(mapX, mapY) : null;
         if (!tb) return d;
@@ -514,11 +516,11 @@
   }
 
   // 공개 API(터렛 등): 예전과 같은 반환(좀비 id 배열, 가까운 순)
-  function hitScan(x, y, angle, range, pierce, fl) {
+  function hitScan(x, y, angle, range, pierce, fl, opt) {
     var hits = [];
     fl = fl | 0;
     var Mp = DD.Map;
-    var wallD = bulletWallDist(x, y, angle, range, fl);
+    var wallD = bulletWallDist(x, y, angle, range, fl, opt);
     var zs = DD.State.zombies || [];
     var cs = Math.cos(angle);
     var sn = Math.sin(angle);
@@ -637,7 +639,7 @@
     ux /= l; uy /= l; uz /= l;
     var ez = fl + EYE_Z - 0.12;
     var M = DD.Missiles;
-    var tgt = M ? M.pickForPlayer(px, py, ez, ux, uy, uz, st.range * 1.6, fl) : null;
+    var tgt = M ? M.pickForPlayer(px, py, ez, ux, uy, uz, Math.min(st.range * 1.6, 40), fl) : null;
     var p = M ? M.launch({
       type: 'banana', owner: 'player',
       // 문/창문 칸 안에서 쏘면 바로 터지지 않게 살짝 앞에서 출발
@@ -655,7 +657,7 @@
     if (st.twin && M) {
       var side = Math.random() < 0.5 ? -1 : 1, off = 0.14 * side;
       var ux2 = Math.cos(dir + off), uy2 = Math.sin(dir + off);
-      var tgt2 = pickOther(px, py, ez, ux2, uy2, uz, st.range * 1.6, fl, tgt ? tgt.id : -1);
+      var tgt2 = pickOther(px, py, ez, ux2, uy2, uz, Math.min(st.range * 1.6, 40), fl, tgt ? tgt.id : -1);
       var p2 = M.launch({
         type: 'banana', owner: 'player',
         x: px + ux2 * 0.3, y: py + uy2 * 0.3, z: ez + uz * 0.3,
@@ -854,7 +856,7 @@
       var pellets = st.pellets || 1;
       var pierce = feel.pierce + (specialId === 'a_piercing' ? 2 : 0) + (st.pierceAdd || 0);
       var keep = st.pierceKeep || 0.7;
-      var maxRange = st.falloff ? Math.min(st.falloff.far, 26) : Math.min(st.range * feel.falloff, 26);
+      var maxRange = st.falloff ? Math.min(st.falloff.far, 130) : Math.min(st.range * feel.falloff, 130); // 유효거리: 실제 제원 비례(시야 안개 끝 약 110칸)
       var acc = {};
       var order = [];
       for (var p = 0; p < pellets; p++) {
@@ -879,6 +881,7 @@
           var dmg = st.dmg * cfgv('playerDamage') * fall * (h === 0 ? 1 : keep);
           if (hits[h].head) dmg *= headMul(z, pellets > 1);
           if (st.bossMul && z.boss) dmg *= st.bossMul;
+          if (DD.Roof && isScopeGun(curGid())) dmg *= DD.Roof.sniperMul();   // 옥상 저격 +25%
           if (!acc[z.id]) { acc[z.id] = { z: z, dmg: 0, head: false }; order.push(z.id); }
           acc[z.id].dmg += dmg;
           if (hits[h].head) acc[z.id].head = true;
@@ -1221,7 +1224,7 @@
     var busy = W.reloading || W.switchT > 0 || !gameplay || (S.hp <= 0);
     var want = isScopeGun(gid) && !!(I && I.zoomWanted && I.zoomWanted());
     if (busy && I && I.clearZoom && (want || (S.zoom || 1) > 1)) I.clearZoom();
-    S.zoom = (want && !busy) ? SCOPE_ZOOM : 1;
+    S.zoom = (want && !busy) ? SCOPE_ZOOM * (DD.Roof ? DD.Roof.zoomMul() : 1) : 1;   // 옥상: 배율 +30%
   }
 
   function update(dt) {
@@ -1277,7 +1280,7 @@
       return;
     }
 
-    var down = DD.State.hp <= 0;
+    var down = DD.State.hp <= 0 || !!(DD.Roof && DD.Roof.manning && DD.Roof.manning());   // 옥상 기관총을 잡은 동안은 내 총을 안 쏨
     var firing = !down && DD.Input && typeof DD.Input.isFiring === 'function' && DD.Input.isFiring();
 
     if (W.reloading && W.spinOn) { W.spinOn = false; W.spin = 0; emit('weapon:spin', { gid: gid, on: false }); }

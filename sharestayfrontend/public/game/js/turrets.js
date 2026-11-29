@@ -156,6 +156,19 @@
         return current + (diff > 0 ? maxDelta : -maxDelta);
     }
 
+    // 조준·사격이 같은 판정을 쓰게: 총알 벽 거리(weapons.bulletWallDist)로 시야를 본다.
+    // 바깥 터렛은 마당 울타리 위로 쏘고, 옥상(fl 3) 받침은 마을에서 건물만 막힌다.
+    function shotOpt(t) {
+        var md = getMountData(mountTypeOf(t.mountId));
+        if (md && md.inner) return null;
+        return { overFence: true, high: (t.fl | 0) >= 3 };
+    }
+    function shotClear(t, z, dist) {
+        var W = DD.Weapons;
+        if (!W || !W.bulletWallDist) return hasLineOfSight(t.x, t.y, z.x, z.y, t.fl);
+        var wd = W.bulletWallDist(t.x, t.y, DD.Utils.angleTo(t.x, t.y, z.x, z.y), dist + 0.5, t.fl | 0, shotOpt(t));
+        return dist <= wd + 0.25;
+    }
     function hasLineOfSight(x1, y1, x2, y2, fl) {
         var dist = DD.Utils.dist(x1, y1, x2, y2);
         if (dist < 0.01) return true;
@@ -177,6 +190,9 @@
         // 실내 설치대(m_inner): 자기 층 좀비만(창밖 마당·발코니는 안 봄)
         var md = getMountData(mountTypeOf(t.mountId));
         var innerFl = md && md.inner ? (t.fl | 0) : -1;
+        // 사거리는 밤 안개 끝(보이는 곳)까지만 — 저격 터렛 50칸 > 밤 안개 48칸: 안 보이는 좀비를 쏘지 않게. 안개 끝 기준은 플레이어 눈이라 2칸 여유
+        var fogR = DD.State.fogFar > 0 ? DD.State.fogFar - 2 : Infinity;
+        var maxR = Math.min(stats.range, fogR);
 
         for (var i = 0; i < zombies.length; i++) {
             var z = zombies[i];
@@ -188,11 +204,11 @@
             if (innerFl >= 0 && ((z.fl | 0) !== innerFl || !(DD.Map.isInside && DD.Map.isInside(z.x, z.y, innerFl)))) continue;
 
             var dist = DD.Utils.dist(t.x, t.y, z.x, z.y);
-            if (dist > stats.range) continue;
+            if (dist > maxR) continue;
 
             // 하늘의 헬기(z.fly, 지붕 위 높이)는 땅·층 벽 시야로 따지지 않는다 — 바깥 터렛(지붕·창가·마당)이면 사거리 안이면 보임
             var flyer = !!z.fly && innerFl < 0;
-            if (!flyer && !hasLineOfSight(t.x, t.y, z.x, z.y, t.fl)) continue;
+            if (!flyer && !shotClear(t, z, dist)) continue;
 
             var score = 0;
             if (rule === 'nearest') {
@@ -271,7 +287,7 @@
         }
 
         if (tid === 't_minigun') {
-            var hits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl);
+            var hits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl, shotOpt(t));
             if (hits.length > 0) {
                 var firstHit = zById(hits[0]);
                 if (firstHit) {
@@ -284,7 +300,7 @@
             t.cooldown = 1.0 / stats.rof;
         } else if (tid === 't_sniper') {
             var np = stats.pierce || SNIPER_PIERCE;
-            var pierceHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, np, t.fl);
+            var pierceHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, np, t.fl, shotOpt(t));
             for (var i = 0; i < pierceHits.length && i < np; i++) {
                 var z = zById(pierceHits[i]);
                 if (z) {
@@ -298,7 +314,7 @@
         } else if (tid === 't_shotgun') {
             for (var p = 0; p < SHOTGUN_PELLETS; p++) {
                 var spreadAngle = angle + (DD.Utils.randFloat(-1, 1) * SHOTGUN_SPREAD);
-                var pelletHits = DD.Weapons.hitScan(t.x, t.y, spreadAngle, stats.range, 0, t.fl);
+                var pelletHits = DD.Weapons.hitScan(t.x, t.y, spreadAngle, stats.range, 0, t.fl, shotOpt(t));
                 if (pelletHits.length > 0) {
                     var pz = zById(pelletHits[0]);
                     if (pz) {
@@ -311,7 +327,7 @@
             }
             t.cooldown = 1.0 / stats.rof;
         } else if (tid === 't_freeze') {
-            var freezeHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl);
+            var freezeHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl, shotOpt(t));
             if (freezeHits.length > 0) {
                 var fz = zById(freezeHits[0]);
                 if (fz) {
@@ -339,7 +355,7 @@
             }
             t.cooldown = 1.0 / stats.rof;
         } else if (tid === 't_tesla') {
-            var teslaHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl);
+            var teslaHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl, shotOpt(t));
             if (teslaHits.length > 0) {
                 var mainZ = zById(teslaHits[0]);
                 if (mainZ) {
@@ -372,7 +388,7 @@
             }
             t.cooldown = 1.0 / stats.rof;
         } else if (tid === 't_sticky') {
-            var stickyHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl);
+            var stickyHits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl, shotOpt(t));
             if (stickyHits.length > 0) {
                 var sz = zById(stickyHits[0]);
                 if (sz) {

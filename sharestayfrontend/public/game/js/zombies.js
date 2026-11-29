@@ -555,6 +555,7 @@
   function updateZombie(z, dt) {
     var d = zdef(z.type) || {};
     if (z.hitFlash > 0) { z.hitFlash -= dt; }
+    if (z.roofer && DD.Roof && DD.Roof.step(z, dt)) { return; }   // 벽 타는 좀비·옥상 좀비(js/roof.js)
     if (z.fly && DD.Act2 && DD.Act2.flyStep) { DD.Act2.flyStep(z, dt); return; }   // 2부 회수반 헬기(하늘)
     if (z.slowT > 0) { z.slowT -= dt; if (z.slowT <= 0) { z.slowMul = 1.0; } }
     if (z.freezeT > 0) { z.freezeT -= dt; }
@@ -789,7 +790,7 @@
     var best = null, bd = 1e9;
     for (var i = 0; i < sts.length; i++) {
       var st = sts[i];
-      if (st.fl !== fl || !(st.to > fl)) { continue; }
+      if (st.fl !== fl || !(st.to > fl) || st.ladder) { continue; }
       var dd = dist(x, y, st.x + 0.5, st.y + 0.5);
       if (dd < bd) { bd = dd; best = st; }
     }
@@ -1105,6 +1106,7 @@
     spawnAt: spawnAt,
     clear: clear,
     damage: damage,
+    findById: findById,
     damageArea: damageArea,
     applyEffect: applyEffect,
     getAliveCount: getAliveCount,
