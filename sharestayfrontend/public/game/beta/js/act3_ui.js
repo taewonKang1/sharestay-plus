@@ -14,6 +14,12 @@
     el.addEventListener('click', function (e) { e.stopPropagation(); if (Date.now() - t0 > 400) fn(e); });
   }
   function say(r) { if (!r) return; DD.Bus.emit('toast', { text: r.ok ? '✅ ' + (r.msg || '완료') : '⚠ ' + (r.reason || '할 수 없어요'), duration: 2200 }); if (r.ok) snd('ok'); else snd('no'); }
+  // 창에 닿은 터치·마우스는 창 안 단추가 먼저 받고, 창 밖(게임 조작)으로는 안 넘어감
+  function guard(el) {
+    ['touchstart', 'touchmove', 'touchend', 'mousedown', 'mouseup', 'pointerdown', 'wheel'].forEach(function (ev) {
+      el.addEventListener(ev, function (e) { e.stopPropagation(); }, ev === 'touchmove' ? { passive: true } : false);
+    });
+  }
   function unlock() { if (document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) { } } }
 
   // ---------------------------------------------------------------- 🚀 미사일 기지 창
@@ -22,7 +28,7 @@
     if (panel) return panel;
     panel = mk('div', ''); panel.id = 'a3-panel';
     panel.innerHTML = '<div class="a3-card"><div class="a3-hd"><b>🚀 미사일 기지</b><span class="a3-coins"></span><span class="a3-tabs"></span><button class="btn a3-x" type="button">닫기</button></div><div class="a3-goal"></div><div class="a3-body"></div></div>';
-    document.body.appendChild(panel);
+    document.body.appendChild(panel); guard(panel);
     tapOn(panel.querySelector('.a3-x'), close);
     panel.addEventListener('click', function (e) { if (e.target === panel) close(); });
     var tabs = panel.querySelector('.a3-tabs');
@@ -115,18 +121,24 @@
     tp = mk('div', ''); tp.id = 'a3-target';
     tp.innerHTML = '<div class="a3t-card"><div class="a3t-hd"><b>🎯 표적 지도</b><span class="a3t-cd"></span><button class="btn a3t-x" type="button">닫기</button></div>' +
       '<div class="a3t-body"><div class="a3t-cvw"><canvas class="a3t-cv"></canvas></div><div class="a3t-side"><div class="a3t-sel">건물을 누르세요</div><div class="a3t-mis"></div><button class="btn red a3t-go" type="button">🚀 발사</button></div></div></div>';
-    document.body.appendChild(tp);
+    document.body.appendChild(tp); guard(tp);
+    tp.addEventListener('click', function (e) { if (e.target === tp) closeTarget(); });
     tapOn(tp.querySelector('.a3t-x'), closeTarget);
     tapOn(tp.querySelector('.a3t-go'), fireSel);
     var cv = tp.querySelector('.a3t-cv');
     var pick = function (cx, cy) {
       var r = cv.getBoundingClientRect(), b = bounds(); if (!b) return;
       var x = b.x0 + (cx - r.left) / r.width * b.w, y = b.y0 + (cy - r.top) / r.height * b.h;
-      choose(x, y); draw();
+      try { choose(x, y); } catch (er) { sel = null; if (window.console) console.warn('act3 표적 고르기', er); }
+      if (sel) snd('pick');
+      sideUI(true); draw();
     };
     cv.addEventListener('click', function (e) { pick(e.clientX, e.clientY); });
     cv.addEventListener('touchend', function (e) { if (e.changedTouches && e.changedTouches.length === 1) { e.preventDefault(); pick(e.changedTouches[0].clientX, e.changedTouches[0].clientY); } }, { passive: false });
-    tp.querySelector('.a3t-mis').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-m]') : null; if (b) { pickM = b.getAttribute('data-m'); sideUI(); draw(); } });
+    var misBox = tp.querySelector('.a3t-mis'), misT = 0;
+    var misPick = function (e) { var b = e.target && e.target.closest ? e.target.closest('[data-m]') : null; if (b) { pickM = b.getAttribute('data-m'); snd('pick'); sideUI(true); draw(); } };
+    misBox.addEventListener('touchend', function (e) { misT = Date.now(); e.preventDefault(); misPick(e); });
+    misBox.addEventListener('click', function (e) { if (Date.now() - misT > 400) misPick(e); });
     return tp;
   }
   function bounds() { var w = DD.World; return w && w.ready && w.bounds ? w.bounds() : null; }
@@ -148,23 +160,27 @@
     sideUI(); draw();
   }
   function closeTarget() { if (tp) tp.classList.remove('on'); }
-  function sideUI() {
+  var misKey = '';
+  function sideUI(force) {
     var A = X(), a = A.state(), box = tp.querySelector('.a3t-mis');
-    box.innerHTML = '';
+    var mk2 = pickM + '|' + a.rail + '|' + A.MIS.map(function (M) { return a.mis[M.id] || 0; }).join(',');
+    if (force || mk2 !== misKey || !box.children.length) { misKey = mk2; box.innerHTML = '';
     A.MIS.forEach(function (M) {
       if (!a.mis[M.id]) return;
       var b = mk('button', 'btn a3t-m' + (pickM === M.id ? ' on' : '') + (a.rail < M.rail ? ' lock' : ''), M.icon + ' ' + M.name.replace(/ 「.*/, '') + ' ×' + a.mis[M.id]);
       b.setAttribute('data-m', M.id); box.appendChild(b);
     });
     if (!box.children.length) box.appendChild(mk('div', 'a3t-empty', '조립된 미사일이 없어요 — 지하 2층 조립대'));
+    }
     var why = pickM ? A.fireCheck(pickM, sel) : '미사일을 고르세요';
     tp.querySelector('.a3t-sel').textContent = sel ? '🎯 ' + sel.label + (pickM === 'icbm' && !sel.factory && sel.district && DD.World.district ? ' → 구역 「' + (DD.World.district(sel.district) || {}).name + '」 통째로' : '') : '건물을 누르세요 (빨강 = 둥지)';
     var go = tp.querySelector('.a3t-go');
-    go.disabled = !!why; go.textContent = why ? '⚠ ' + why : '🚀 발사!';
+    go.classList.toggle('no', !!why); var gt = why ? '⚠ ' + why : '🚀 발사!'; if (go.textContent !== gt) go.textContent = gt;
     tp.querySelector('.a3t-cd').textContent = a.cd > 0 ? ' · 재장전 ' + Math.ceil(a.cd) + '초' : '';
   }
   function fireSel() {
-    if (!pickM || !sel) return;
+    if (!pickM) { say({ ok: false, reason: '오른쪽에서 미사일을 고르세요' }); return; }
+    if (!sel) { say({ ok: false, reason: '지도에서 건물을 먼저 누르세요' }); return; }
     var r = X().fire(pickM, sel);
     say(r);
     if (r && r.ok) { closeTarget(); snd('launch', pickM); }
@@ -230,7 +246,7 @@
   }
   function ensureHud() {
     if (hudBtn) return hudBtn;
-    hudBtn = mk('button', 'a3-hudbtn', '🚀'); hudBtn.id = 'btn-act3'; hudBtn.title = '미사일 기지 (B)';
+    hudBtn = mk('button', 'a3-hudbtn', '🚀'); hudBtn.id = 'btn-act3'; hudBtn.title = '미사일 기지 (V)';
     tapOn(hudBtn, function () { if (isOpen()) close(); else open(); });
     document.body.appendChild(hudBtn);   // 위 막대에 넣으면 가로 폰에서 날짜 상자가 ⏸ 뒤로 밀림 → 오른쪽 단추 무리 옆(계단 단추 왼쪽)
     return hudBtn;
@@ -238,7 +254,7 @@
   function tick() {
     var on = !!(X() && X().active()), st = S().state, play = st === 'day' || st === 'night';
     var hb = ensureHud();
-    hb.style.display = on && (play || st === 'shop' || st === 'house') ? '' : 'none';
+    hb.style.display = on && play ? '' : 'none';   // 상점·집 관리 화면 위에는 안 띄움(겹침)
     var gl = document.getElementById('a2-goal'); if (gl && gl.classList.contains('a3') !== on) gl.classList.toggle('a3', on);
     if (!on) { close(); closeTarget(); return; }
     if (!play) { close(); closeTarget(); }
@@ -309,7 +325,7 @@
     B.on('act3:pick', function () { snd('pick'); });
     B.on('game:reset', function () { close(); closeTarget(); onCam({ on: false }); });
     window.addEventListener('keydown', function (e) {
-      if (e.code === 'KeyB' && !e.repeat && X() && X().active()) { var st = S().state; if (st === 'day' || st === 'night') { if (isOpen()) close(); else open(); } }
+      if (e.code === 'KeyV' && !e.repeat && X() && X().active()) { var st = S().state; if (st === 'day' || st === 'night') { if (isOpen()) close(); else open(); } }
       if (e.code === 'Escape') { close(); closeTarget(); }
     });
   }

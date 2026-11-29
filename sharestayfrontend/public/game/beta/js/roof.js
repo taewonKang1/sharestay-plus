@@ -21,7 +21,7 @@
     nest: [{ price: 1500, day: 4, dmg: 14, heat: 0.05 }, { price: 3200, day: 8, dmg: 23, heat: 0.038 }],
     tank: { price: 900, day: 3 },
     flare: { price: 220, day: 3, max: 3 },
-    nestRof: 10, nestRange: 28, heliMul: 2.2, cool: 0.4, overRelease: 0.3,
+    nestRof: 10, nestRange: 40, plungeCone: 0.06, heliMul: 2.2, cool: 0.4, overRelease: 0.3,
     sniperMul: 1.25, sniperZoom: 1.3,
     climbDay: 6
   };
@@ -255,6 +255,7 @@
     if (heat >= 1) { heat = 1; over = true; toast('🔥 과열! 잠깐 식혀요', 1200); if (DD.Audio && DD.Audio.play) DD.Audio.play('empty'); }
     var a = s.dir + (Math.random() - 0.5) * 0.035;
     var hits = DD.Weapons && DD.Weapons.traceShot ? DD.Weapons.traceShot(a, P.nestRange) : [];
+    if (!hits.length) hits = plunge(a);   // 높은 받침대: 옆(좌우)만 맞으면 아래 마당·거리 좀비로 내리꽂힘
     var cfgD = DD.Cfg ? DD.Cfg.get('playerDamage') : 1;
     var len = P.nestRange * 0.6;
     for (var i = 0; i < Math.min(2, hits.length); i++) {
@@ -264,8 +265,35 @@
       if (DD.Zombies && DD.Zombies.damage) DD.Zombies.damage(h.id, dmg, 'player');
       emit('weapon:hit', { zid: h.id, dmg: dmg, kill: !!(z && (z.hp <= 0 || z.state === 'dying')), x: z ? z.x : 0, y: z ? z.y : 0, gid: 'roof_mg', head: !!h.head });
     }
-    emit('roof:mgfire', { a: a, len: len });
+    var dz = null;
+    if (hits.length && hits[0].k != null) { var hz = DD.Zombies && DD.Zombies.findById ? DD.Zombies.findById(hits[0].id) : null; if (hz) dz = { x: hz.x, y: hz.y, fl: hz.fl | 0 }; }
+    emit('roof:mgfire', { a: a, len: len, to: dz });
     if (DD.Audio && DD.Audio.play) DD.Audio.play('shoot', 'g_assault');
+  }
+
+  // 높이 올린 기관총의 내리꽂는 사격: 바라보는 쪽 좁은 부채꼴(±plungeCone) 안 바닥 좀비 중
+  // 내려다보는 각도가 가리키는 거리에 가장 가까운 놈(안 내려다보면 가장 가까운 놈) + 그 뒤 한 놈 관통
+  function plunge(a) {
+    var s = S(), zs = s.zombies || [], Mp = DD.Map, vfl = s.floor | 0, out = [];
+    var cs = Math.cos(a), sn = Math.sin(a);
+    var R = DD.Render, VS = R && R.floorH ? R.floorH() : 1;
+    var hgt = ((typeof s.pz === 'number' && isFinite(s.pz)) ? s.pz : vfl) + 0.52 + 0.4;   // 눈 + 받침대 높이(층 단위)
+    var tp = Math.tan(Math.max(-1.2, Math.min(0, +s.pitch || 0)));
+    var want = tp < -0.04 ? hgt * VS / -tp : 0;
+    for (var i = 0; i < zs.length; i++) {
+      var z = zs[i];
+      if (!z || z.state === 'dying' || z.state === 'spawn' || z.hp <= 0) continue;
+      if ((z.fl | 0) >= 3 && !z.fly) continue;
+      if (Mp && Mp.zVisible && !Mp.zVisible(vfl, z)) continue;
+      var dx = z.x - s.px, dy = z.y - s.py, depth = dx * cs + dy * sn;
+      if (depth < 1.2 || depth > P.nestRange) continue;
+      var lat = Math.abs(-dx * sn + dy * cs);
+      if (lat > Math.max(0.6, depth * P.plungeCone)) continue;
+      out.push({ id: z.id, d: depth, head: false, k: want ? Math.abs(depth - want) : depth });
+    }
+    out.sort(function (p, q) { return p.k - q.k; });
+    if (out.length > 1) { var f = out[0]; out = [f].concat(out.slice(1).filter(function (h) { return h.d > f.d; }).sort(function (p, q) { return p.d - q.d; })); }
+    return out;
   }
 
   // ---------------------------------------------------------------- 보급 상자 · 조명탄

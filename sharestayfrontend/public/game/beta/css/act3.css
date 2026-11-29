@@ -39,7 +39,7 @@
 .a3t-m.lock{opacity:.5;}
 .a3t-empty{font-size:12px;color:#aab4cc;}
 .a3t-go{min-height:44px;font-size:15px;font-weight:900;}
-.a3t-go:disabled{opacity:.7;font-size:12px;}
+.a3t-go.no{opacity:.75;font-size:12px;background:#5a3040;}
 .a3t-cd{color:#FFD23F;font-size:13px;}
 #a3-cam{position:fixed;right:12px;top:50%;transform:translateY(-50%);z-index:61;display:none;min-height:44px;font-size:15px;padding:6px 16px;}
 #a3-cam.on{display:block;}

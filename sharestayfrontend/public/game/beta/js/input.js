@@ -275,6 +275,7 @@
         if (recentTouch()) return;
         if (e.button === 2) { if (isGameplay()) zoomRmb = true; return; }
         if (e.button !== 0) return;
+        if (isOverUi(e.target) || isOverButton(e.target)) return;
         mouse.down = true;
         mouse.x = e.clientX;
         mouse.y = e.clientY;
@@ -496,10 +497,12 @@
         updateJoystickKnob(0, 0);
     }
 
+    // 화면 위 창(3부 미사일 기지·표적 지도, 마을 지도, 2부 카드, 자리 고르기): 여기 닿은 손가락·클릭은 게임 조작(이동·시점·사격)으로 안 넘김
+    var UI_IDS = { 'a3-panel': 1, 'a3-target': 1, 'a3-ending': 1, 'world-map': 1, 'a2-card': 1, 'dd-place': 1, 'a3-cam': 1, 'btn-act3': 1 };
     function isOverUi(target) {
         var node = target;
         while (node && node.nodeType === 1) {
-            if (node.id === 'top-center' || node.id === 'm-topbar' || (node.classList && (node.classList.contains('overlay') || node.classList.contains('screen')))) {
+            if (node.id === 'top-center' || node.id === 'm-topbar' || UI_IDS[node.id] || (node.classList && (node.classList.contains('overlay') || node.classList.contains('screen')))) {
                 return true;
             }
             node = node.parentNode;
