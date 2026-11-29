@@ -7,6 +7,7 @@ import * as SkeletonUtils from '../vendor/three/SkeletonUtils.js';
 import { mergeGeometries } from '../vendor/three/BufferGeometryUtils.js';
 import { FH, RAIL, zH, boxGeo, cylGeo, sphGeo, paint } from './geo3d.js';
 import * as T from './tex3d.js';
+import { SkyFx } from './act2_3d.js';   // 2부: 회수반 헬기(나는 보스)·백신탄 Zzz
 
 const DD = window.DD;
 const S = DD.State;
@@ -24,7 +25,11 @@ const TYPES = {
     z_sparkle: { src: 'woman', anim: 'human', walk: 'run', pal: ['#b4bc94', '#e266c2', '#7a3a8a', '#e8d060', '#c040a0', '#ffffff', '#ddd', '#ffd0f0'], arms: 0.4, sparkle: true },
     z_boss_grant: { src: 'zombie', anim: 'zombie', walk: 'walk', tint: '#6e7a62', boss: true },
     z_boss_demon: { src: 'man_casual', anim: 'human', walk: 'run', pal: ['#a8301e', '#1a1010', '#2a0c0c', '#120606', '#0c0c0c', '#ffd000', '#222', '#ff5a1a'], sx: 1.05, horns: true, boss: true, arms: 0.3 },
-    z_boss_hybrid: { src: 'man_suit', anim: 'human', walk: 'walk', pal: ['#6a5a8c', '#3a5a2a', '#4a2a5a', '#1c1426', '#141414', '#ff3a3a', '#444', '#9a3ad0'], sx: 1.5, spikes: true, boss: true, arms: 1.0 }
+    z_boss_hybrid: { src: 'man_suit', anim: 'human', walk: 'walk', pal: ['#6a5a8c', '#3a5a2a', '#4a2a5a', '#1c1426', '#141414', '#ff3a3a', '#444', '#9a3ad0'], sx: 1.5, spikes: true, boss: true, arms: 1.0 },
+    // 2부(js/act2.js): 탈출 실험체(하늘색 환자복) · 회수반(노란 방호복) · 0번 환자 최 부장(낡은 회색 정장·빨간 넥타이)
+    z_lab: { src: 'man_shirt', anim: 'human', walk: 'run', pal: ['#a8c094', '#a8d4e4', '#a8d4e4', '#3a3a34', '#d8d8d0', '#ff9a3a', '#d8d8d0', '#f4f4f0'], arms: 0.5 },
+    z_hazmat: { src: 'man_long', anim: 'human', walk: 'walk', pal: ['#9aa880', '#f0c418', '#e8b810', '#202020', '#2a2a2a', '#40e0ff', '#2a2a2a', '#1a1a1a'], sx: 1.15, arms: 0.8 },
+    z_boss_choi: { src: 'man_suit', anim: 'human', walk: 'walk', pal: ['#8a9a6e', '#5a5e68', '#44484f', '#2a2a2a', '#111111', '#ffcc00', '#333', '#c02020'], sx: 1.6, boss: true, arms: 1.0 }
 };
 const FILES = ['man_casual', 'man_suit', 'man_long', 'man_shirt', 'woman', 'zombie'];
 
@@ -152,6 +157,7 @@ export class Actors {
 
     headFrac(z) { const t = this.tpl[z && z.type]; return t ? t.headFrac : 0.2; }
     halfWidth(z) {
+        if (z && z.fly) return 0.95;           // 2부 헬기 몸통
         const h = zH(z) * FH, t = this.tpl[z && z.type];
         const sx = t && t.def.sx ? t.def.sx : 1;
         // 몸통 반폭(어깨 너비의 0.75): 사람 키의 약 0.13 × 가로 배율
@@ -255,7 +261,9 @@ export class Actors {
         const zs = isMenu ? this.menuZombies(dt) : (S.zombies || []);
         const seen = new Set();
         const cam = C.camera.position;
+        if (!isMenu) { if (!this.a2sky) this.a2sky = new SkyFx(this.root); this.a2sky.update(dt, C); }
         for (const z of zs) {
+            if (z.fly) continue;               // 2부 헬기는 SkyFx 가 그림
             seen.add(z.id);
             let it = this.inst.get(z.id);
             if (it && it.placeholder && this.loaded) { this.dispose(it); it = null; }
@@ -314,6 +322,8 @@ export class Actors {
         _sphere.center.set(x, feet + hgt / 2, y); _sphere.radius = hgt;
         const inView = C.frustum.intersectsSphere(_sphere);
         obj.visible = inView || dist < 3;
+        // 2부 지하: 땅 위·아래가 다르면 숨김(계단 근처만 보임)
+        if (obj.visible && ((feet < -0.6 * FH) !== (C.viewer.fl < 0)) && dist > 4) obj.visible = false;
         // 상태 → 동작
         const st = z.state;
         let want2 = 'walk', ts = 1;

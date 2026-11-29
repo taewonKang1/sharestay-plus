@@ -6,10 +6,12 @@ import * as THREE from '../vendor/three/three.module.min.js';
 import { FH, EYE, zH } from './geo3d.js';
 import * as T from './tex3d.js';
 import { World } from './world3d.js';
+import { Town } from './town3d.js';
 import { Actors } from './actors3d.js';
 import { Effects } from './fx3d.js';
 import { ViewModel } from './view3d.js';
 import { Hud } from './hud2d.js';
+import { underground, restoreAmb } from './act2_3d.js';
 
 const DD = window.DD;
 const S = DD.State;
@@ -277,12 +279,16 @@ function lighting(isMenu) {
     flash.intensity = isMenu ? 0 : n * 24;
     C.renderer.toneMappingExposure = lerp(1.0, 1.25, n);
     C.scene.environmentIntensity = lerp(0.55, 0.08, n) * (inside ? 0.6 : 1);
+    // 2부 지하(땅속): 해·하늘빛 끄고 형광등
+    C.under = !isMenu && C.viewer.fl < 0;
+    if (C.under) underground(C, { sun, hemi, amb, flash }); else restoreAmb({ amb });
 }
 
 // 점광원 풀 배치: 총구(0), 효과(1,2), 가까운 등불(3)
 function placeLamps() {
     const v = C.viewer, n = C.nightT, w = C.world;
     const p3 = pool[3];
+    if (C.under) return;     // 지하: underground() 가 천장등을 놓음
     let best = null, bd = 1e9;
     if (n > 0.05 && w) {
         const fl = v.inside ? v.fl : -1;
@@ -291,6 +297,7 @@ function placeLamps() {
             const d = (L.x - v.x) * (L.x - v.x) + (L.y - v.y) * (L.y - v.y);
             if (d < bd) { bd = d; best = L; }
         }
+        if (fl < 0 && C.town && C.town.root.visible) { const t = C.town.nearestLamp(v.x, v.y); if (t && t.d < bd) { bd = t.d; best = t.L; } }
     }
     if (best && C.Q.lights >= 2) {
         p3.position.set(best.x, best.z, best.y);
@@ -317,13 +324,13 @@ function placeCamera(isMenu, vm) {
         const o = C.camOverride;
         cam.position.set(o.x, o.h, o.y);
         cam.rotation.set(o.pitch || 0, -o.dir - Math.PI / 2, 0, 'YXZ');
-        v.x = o.x; v.y = o.y; v.z = o.h / FH; v.fl = clamp(Math.floor(o.h / FH), 0, 2); v.dir = o.dir;
+        v.x = o.x; v.y = o.y; v.z = o.h / FH; v.fl = clamp(Math.floor(o.h / FH), -1, 2); v.dir = o.dir;
         v.inside = !!(C.world && C.world.insideRect(o.x, o.y)) && o.h < 3 * FH;
         setZoom(1);
         return;
     }
     const fz = feetZ();
-    v.x = S.px; v.y = S.py; v.z = fz; v.fl = clamp(S.floor | 0, 0, 2); v.dir = S.dir || 0;
+    v.x = S.px; v.y = S.py; v.z = fz; v.fl = clamp(S.floor | 0, -1, 2); v.dir = S.dir || 0;
     v.inside = !!(DD.Map && DD.Map.inFoot && DD.Map.inFoot(S.px, S.py)) && C.world && C.world.insideRect(S.px, S.py);
     const st = S.state;
     const zm = (st !== 'day' && st !== 'night') ? 1 : Math.max(1, +S.zoom || 1);
@@ -370,6 +377,7 @@ function draw() {
     sky.position.copy(C.camera.position);
     lighting(isMenu);
     C.world.update(dt, C.nightT, isMenu ? null : C.viewer);
+    if (C.town) { try { C.town.update(dt, C.nightT, isMenu ? null : C.viewer); } catch (e) { console.warn("town3d", e); C.town.root.visible = false; C.town = null; } }
     C.actors.update(dt, isMenu);
     C.fx.update(dt);
     placeLamps();
@@ -397,6 +405,7 @@ function init() {
     hudCanvas = document.getElementById('hud-canvas');
     C.hud = new Hud(C, hudCanvas);
     C.world = new World(C);
+    try { C.town = new Town(C); } catch (e) { console.warn('town3d', e); C.town = null; }
     C.fx = new Effects(C);
     C.actors = new Actors(C);
     C.view = new ViewModel(C);

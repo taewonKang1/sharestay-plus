@@ -4,13 +4,13 @@
     var DD = window.DD = window.DD || {};
     var S = DD.State;
     var INIT_ORDER = [
-        'Map', 'Input', 'Audio', 'Player', 'Weapons', 'Zombies',
+        'World', 'Map', 'Input', 'Audio', 'Player', 'Weapons', 'Zombies',
         'Turrets', 'House', 'Economy', 'DayNight', 'AI', 'Render', 'UI'
     ];
     var UPD = {
         menu:     ['Input', 'Render', 'UI'],
-        day:      ['Input', 'Player', 'Weapons', 'DayNight', 'Turrets', 'House', 'FX', 'Render', 'UI'],
-        night:    ['Input', 'Player', 'Weapons', 'DayNight', 'Zombies', 'Turrets', 'House', 'AI', 'FX', 'Render', 'UI'],
+        day:      ['Input', 'Player', 'Weapons', 'Act2', 'World', 'DayNight', 'Turrets', 'House', 'FX', 'Render', 'UI'],
+        night:    ['Input', 'Player', 'Weapons', 'DayNight', 'Zombies', 'Act2', 'World', 'Turrets', 'House', 'AI', 'FX', 'Render', 'UI'],
         shop:     ['Input', 'DayNight', 'FX', 'Render', 'UI'],
         house:    ['Input', 'DayNight', 'FX', 'Render', 'UI'],
         paused:   ['Input', 'Render', 'UI'],

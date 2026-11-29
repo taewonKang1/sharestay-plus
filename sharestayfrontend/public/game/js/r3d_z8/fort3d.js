@@ -349,8 +349,11 @@ export class Fort {
             return;
         }
         // 3·4단계: 강철 셔터 + 가로 총안(눈높이 0.44–0.60층, 창 폭의 70%) — 위층 창은 예전처럼 총알이 지나감
-        const s0 = Math.max(oy0 + 0.02, yb + 0.44 * FH), s1 = Math.min(oy1 - 0.02, yb + 0.60 * FH);
-        const half = w / 2 + 0.05, sw = w * 0.35;
+        // 위층(2층·3층·다락) 창: 마당을 내려다보며 쏘게 총안을 눈높이(0.52층) 위아래로 넓게 — 아래 판은 낮은 턱만
+        //  (창가에서 시점 -0.85 까지 내려다봐도 강판에 가리지 않음. 총알 판정은 칸('O')이라 그림과 상관없이 지나감)
+        const s0 = ground ? Math.max(oy0 + 0.02, yb + 0.44 * FH) : Math.max(oy0 + 0.02, yb + 0.33 * FH);
+        const s1 = ground ? Math.min(oy1 - 0.02, yb + 0.60 * FH) : Math.min(oy1 - 0.02, yb + 0.66 * FH);
+        const half = w / 2 + 0.05, sw = ground ? w * 0.35 : w * 0.42;
         const P = set.get(t >= 4 ? 'f_steelD' : 'f_steel'), B = set.get('f_steelD');
         const pry = lvl >= 2 ? 0.035 : 0;   // 많이 상하면 셔터가 들뜸
         wbox(P, info, c - half, c + half, oy0 - 0.04, s0, 0.006 + pry, 0.04 + pry, 0.5);

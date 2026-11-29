@@ -703,10 +703,12 @@
         var keys = [];
         var zombies = ['z_slow', 'z_runner', 'z_tank', 'z_splatter', 'z_remote', 'z_sparkle'];
         var bosses = ['z_boss_grant', 'z_boss_demon', 'z_boss_hybrid'];
-        var guns = ['g_pistol', 'g_smg', 'g_shotgun', 'g_assault', 'g_sniper', 'g_rocket'];
+        // 총 그림(weapon_g_*)은 상점·HUD 가 <img> 로 그때 불러온다(3D 모델을 렌더한 작은 아이콘). 예전 2D 1인칭 그림(_fire 포함)은 지움 → 미리 받지 않음
+        var guns = [];
         var turrets = ['t_minigun', 't_shotgun', 't_freeze', 't_rocket', 't_tesla', 't_sniper', 't_sticky'];
         var icons = [
-            'a_pistol', 'a_rifle', 'a_shotgun', 'a_sniper', 'a_rocket', 'a_sticky', 'a_freeze', 'a_piercing',
+            'a_rifle', 'a_shotgun', 'a_sniper', 'a_rocket', 'a_sticky', 'a_freeze', 'a_piercing',
+            'a_belt', 'a_dragon', 'a_50bmg', 'a_40mm', 'a_cell',
             'm_ext_mag', 'm_drum_mag', 'm_adv_mag',
             'p_scope', 'p_laser', 'p_grip', 'p_stock', 'p_muzzle', 'p_fast_reload',
             'tr_sticky', 'tr_electric', 'tr_popcorn',

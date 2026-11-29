@@ -555,6 +555,7 @@
   function updateZombie(z, dt) {
     var d = zdef(z.type) || {};
     if (z.hitFlash > 0) { z.hitFlash -= dt; }
+    if (z.fly && DD.Act2 && DD.Act2.flyStep) { DD.Act2.flyStep(z, dt); return; }   // 2부 회수반 헬기(하늘)
     if (z.slowT > 0) { z.slowT -= dt; if (z.slowT <= 0) { z.slowMul = 1.0; } }
     if (z.freezeT > 0) { z.freezeT -= dt; }
     if (z.attackCd > 0) { z.attackCd -= dt; }
@@ -582,6 +583,7 @@
     if (updateAbilities(z, dt, d)) { return; }
 
     var speed = z.speed * z.slowMul;
+    if (z.buffT > 0) { z.buffT -= dt; speed *= z.buffMul || 1; }   // 2부 보스 '야근 명령'
     if (z.blinkT > 0 && d.blink) { speed *= d.blink.speedMul; }
     if (z.dashT > 0 && d.dash) { speed *= d.dash.speedMul; }
 
@@ -653,6 +655,8 @@
       return;
     }
 
+    // 2부 탐사 구역의 잠든 좀비(낮): 플레이어를 보기 전엔 제자리
+    if (z.guard) { z.state = 'queue'; z.frame = 0; return; }
     // 3) 집으로: 흐름장을 따라가다 막힌 구간을 부수고, 계단을 오르고, 금고로
     setMode(z, 'house');
     // 리모컨 리: 금고 층에서 금고가 가까우면 멈춰 서서 금고에 침을 뱉는다
@@ -666,6 +670,8 @@
         return;
       }
     }
+    // 마을 거리(집 지도 밖)를 걸어오는 동안은 빠르게(js/world.js) — 길이 길어져도 도착 시각은 예전과 비슷
+    if (!fl && DD.World && DD.World.ready) { speed *= DD.World.streetMul(z); }
     var ns = map && map.nextStep ? map.nextStep(z.x, z.y, z.bias, fl, z.side) : null;
     // 계단(경사로): 발치 칸에 오면 오르기 시작(계단이 차 있으면 발치에서 줄 서기). 경사로가 없는 옛 계단은 예전처럼 계단 칸에서.
     var stW = null;
@@ -932,10 +938,10 @@
     var n = zs.length;
     for (var i = 0; i < n; i++) {
       var a = zs[i];
-      if (a.state === 'dying' || a.climb) { continue; }
+      if (a.state === 'dying' || a.climb || a.fly) { continue; }
       for (var j = i + 1; j < n; j++) {
         var b = zs[j];
-        if (b.state === 'dying' || b.climb) { continue; }
+        if (b.state === 'dying' || b.climb || b.fly) { continue; }
         if ((a.fl | 0) !== (b.fl | 0)) { continue; }
         var r = SEP_R * Math.max(1, (a.size + b.size) * 0.5);
         var dx = b.x - a.x, dy = b.y - a.y;
@@ -943,7 +949,9 @@
         var d = Math.sqrt(dx * dx + dy * dy);
         if (d >= r) { continue; }
         if (d < 0.001) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d = Math.sqrt(dx * dx + dy * dy) || 1; }
-        var push = (r - d) * 0.35;
+        // 계단 아래 줄처럼 멈춰 서 있는 무리는 걸어오는 힘이 없으니 더 세게 떼어 놓는다(겹쳐 보이지 않게)
+        var still = (a.state === 'queue' || a.state === 'attack') && (b.state === 'queue' || b.state === 'attack');
+        var push = (r - d) * (still ? 0.8 : 0.35);
         var nx = dx / d, ny = dy / d;
         // 보스·탱커는 덜 밀린다
         var wa = b.boss ? 0.9 : (a.boss ? 0.1 : 0.5);
@@ -956,7 +964,7 @@
 
   // ---------------------------------------------------------------- 메인 루프
   function update(dt) {
-    if (S().state !== 'night') { return; }
+    if (S().state !== 'night' && !(Z.dayRun && S().state === 'day')) { return; }   // dayRun: 2부 낮 탐사(js/act2.js)
     Z._time += dt;
     // 1층 흐름장: 벽 비용이 바뀌었을 때만 다시 계산(위층은 불러올 때 한 번)
     if (DD.Map && DD.Map.tick) { DD.Map.tick(dt); }
@@ -1043,6 +1051,8 @@
     if (z.state === 'dying' || z.state === 'spawn') { return; }
     var d = zdef(z.type) || {};
     if (z.blinkT > 0 && d.blink) { n *= d.blink.dmgTaken; }
+    // 2부(js/act2.js): 연구 피해 보너스·방호복 등
+    if (DD.Act2 && DD.Act2.dmgMul) { n *= DD.Act2.dmgMul(z, source); z._hitT = Z._time; }
     if (!(n > 0)) { return; }
     z.hp -= n;
     z.hitFlash = 0.12;
@@ -1070,6 +1080,8 @@
     var d = zdef(z.type) || {};
     var resist = d.slowResist || 0;
     if (z.boss) { resist = Math.max(resist, 0.5); }
+    if (DD.Act2 && DD.Act2.resist) { resist = Math.max(resist, DD.Act2.resist(z)); }
+    if (resist >= 1) { return; }
     if (effect === 'slow') {
       z.slowT = duration;
       z.slowMul = 0.5 + 0.5 * resist;
@@ -1103,6 +1115,7 @@
     stairBusyUntil: function (i) { return Z._stairBusy[i] || 0; },
     time: function () { return Z._time; },
     UPPER_CAP: UPPER_CAP,
-    getRemoteReloadBonus: function () { return 0; }
+    getRemoteReloadBonus: function () { return 0; },
+    setDayRun: function (on) { Z.dayRun = !!on; }
   };
 })();

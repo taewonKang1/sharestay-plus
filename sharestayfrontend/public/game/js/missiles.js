@@ -24,7 +24,11 @@
   // 종류별 성능
   var TYPES = {
     banana:        { v0: 6, vmax: 11, accel: 22, turn: 4.2, nav: 4, life: 2.4, fuse: 0.5, seekCone: 75, seekRange: 8, arm: 0.12 },
-    turret_rocket: { v0: 6, vmax: 10, accel: 18, turn: 3.6, nav: 4, life: 2.6, fuse: 0.5, seekCone: 70, seekRange: 9, arm: 0.15 }
+    turret_rocket: { v0: 6, vmax: 10, accel: 18, turn: 3.6, nav: 4, life: 2.6, fuse: 0.5, seekCone: 70, seekRange: 9, arm: 0.15 },
+    // ⭐ M32 40mm 유탄: 유도 없이 곡사(중력 grav 층/초²), 닿으면 터짐
+    m32:           { v0: 13, vmax: 99, accel: 0, turn: 0, nav: 0, life: 3.0, fuse: 0.5, seekCone: 0, seekRange: 0, arm: 99, ballistic: true, grav: 1.3 },
+    // ⭐ 스마트 유도 유탄(M32 전설 파츠): 중력 없이 좀비를 쫓아감
+    m32h:          { v0: 11, vmax: 15, accel: 10, turn: 5, nav: 4, life: 3.0, fuse: 0.5, seekCone: 70, seekRange: 10, arm: 0.1 }
   };
   var STEP = 0.1;           // 한 걸음 최대 이동(칸) — 얇은 벽(0.2)도 못 뚫게
   var BODY_R = 0.3;         // 좀비 몸통 반지름(크기 배수)
@@ -44,7 +48,7 @@
   function zFeet(z) { return (z.fl | 0) + (z.climbZ || 0); }
   function zRad(z) { return BODY_R * Math.min(1.4, z.size || 1); }
   function valid(z) { return z && z.state !== 'dying' && z.state !== 'spawn' && z.hp > 0; }
-  function floorOf(zz) { return clamp(Math.floor(zz), 0, 2); }
+  function floorOf(zz) { return clamp(Math.floor(zz), DD.Map && DD.Map.minFloor ? DD.Map.minFloor() : 0, 2); }
 
   function findZ(id) {
     var zs = S().zombies || [];
@@ -55,12 +59,18 @@
   // 이 높이(z)에서 칸 (x,y) 를 지나갈 수 있나. 1층 높이는 총알 규칙(문·창·부서진 곳 통과, 얇은 벽은 판만 막음).
   function passAt(x, y, zz) {
     var Mp = DD.Map;
-    if (x < 0 || y < 0 || x >= 32 || y >= 32) return false;
+    if (x < 0 || y < 0 || x >= 32 || y >= 32) {
+      // 지상 마을: 건물 위(2.4층)보다 높으면 하늘, 아니면 마을 칸 규칙
+      var TW = DD.World && DD.World.ready ? DD.World : null;
+      if (!TW || !TW.inTown(Math.floor(x), Math.floor(y))) return false;
+      return zz >= 2.4 || TW.bulletPass(Math.floor(x), Math.floor(y));
+    }
     if (zz >= 3) return true;                 // 지붕 위 하늘
     if (!Mp || !Mp.cell) return true;
     var cx = Math.floor(x), cy = Math.floor(y), fl = floorOf(zz);
     var Wp = DD.Weapons;
     var ok;
+    if (fl < 0) return !Mp.isSolid(cx, cy, 'projectile', fl);   // 2부 지하층
     if (fl > 0) {
       var u = Mp.cell(cx, cy, fl);
       ok = u === 'i' || u === 'O' || u === ' ' || u === 'B' || u === 'G' || u === 'V';
@@ -213,8 +223,9 @@
     p.age = (p.age || 0) + dt;
     p.life -= dt;
     if (p.life <= 0) return explode(p, null);           // 수명 끝: 공중 폭발
+    if (T.ballistic) p.vz -= T.grav * dt;               // 곡사(유탄): 중력만, 아래 유도·탐색은 건너뜀
 
-    var sp = p.speed || Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz) || T.v0;
+    var sp = (T.ballistic ? 0 : p.speed) || Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz) || T.v0;
     var ux = p.vx / sp, uy = p.vy / sp, uz = p.vz / sp;
 
     // 목표 유지·다시 찾기
@@ -223,7 +234,7 @@
       tz = null;
       if (p.targetId !== -1) { p.targetId = -1; p.tpx = NaN; }
       p.seekT -= dt;
-      if (p.seekT <= 0) {
+      if (p.seekT <= 0 && !T.ballistic) {
         p.seekT = 0.12;
         tz = acquire(p, T.seekCone, T.seekRange, ux, uy, uz);
         if (tz) { p.targetId = tz.id; p.tpx = NaN; p.lastD = 1e9; }
@@ -282,7 +293,11 @@
     for (var s = 0; s < n; s++) {
       var ox0 = p.x, oy0 = p.y, oz0 = p.z;
       var nx = ox0 + sx, ny = oy0 + sy, nz = oz0 + sz;
-      if (nz <= 0.02) { p.x = nx; p.y = ny; p.z = 0.02; return explode(p, null); }       // 땅
+      // 땅(1층 바닥 높이). 2부 지하: 지하에서는 지하 바닥·천장(높이 0 판), 지하 계단 구멍 위는 아래로 지나감
+      var under = oz0 < -0.01, hole = DD.Map && DD.Map.slabZeroAt ? !DD.Map.slabZeroAt(nx, ny) : false;
+      var gz = (under || hole) ? -0.98 : 0.02;
+      if (nz <= gz) { p.x = nx; p.y = ny; p.z = gz; return explode(p, null); }
+      if (under && !hole && nz >= -0.03) { p.x = nx; p.y = ny; p.z = -0.03; return explode(p, null); }
       // 바닥·천장 판(정수 높이)을 넘는가
       var k0 = Math.floor(oz0), k1 = Math.floor(nz);
       if (k0 !== k1) {

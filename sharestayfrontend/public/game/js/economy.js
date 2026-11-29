@@ -337,6 +337,29 @@
     return { ok: true, msg: d.name + ' +' + n + '발' };
   }
 
+  // 탄약 대량 구매: packs 묶음(또는 'max' = 살 수 있는 만큼, 최대 999묶음)을 한 번에
+  function buyAmmoBulk(id, packs) {
+    var S = DD().State;
+    if (S.phase === 'night') return { ok: false, reason: '밤에는 상점이 닫혀요' };
+    if (id === 'a_vaccine' && DD().Act2) return DD().Act2.act('vam', packs === 'max' ? 20 : packs);   // 2부 백신탄
+    var d = DD().Data.ammo && DD().Data.ammo[id];
+    if (!d) return { ok: false, reason: '없는 상품이에요' };
+    if (id === 'a_pistol') return { ok: false, reason: '권총탄은 무제한이에요' };
+    if (unlockOf(id, d) > (S.day || 1)) return { ok: false, reason: unlockOf(id, d) + '일차에 열려요' };
+    var price = d.price || 0;
+    var n = packs === 'max' ? (price > 0 ? Math.floor((S.coins || 0) / price) : 999) : Math.max(1, packs | 0);
+    n = Math.min(999, n);
+    if (n < 1 || !canAfford(price * n)) return { ok: false, reason: '코인이 부족해요' };
+    spend(price * n);
+    var rounds = (d.packSize || 10) * n;
+    if (isSpecialAmmo(id)) { addSpecial(id, rounds); autoLoadSpecial(id); }
+    else giveAmmo(id, rounds);
+    emitInv();
+    try { DD().Bus.emit('purchase', { id: id, type: 'ammo', price: price * n }); } catch (e) {}
+    toast(d.name + ' +' + rounds + '발');
+    return { ok: true, msg: d.name + ' +' + rounds + '발 (' + n + '묶음, ' + fmt(price * n) + '코인)' };
+  }
+
   function buyMag(id) {
     var g = inv();
     if (g.magsOwned.indexOf(id) !== -1) return { ok: false, reason: '이미 가졌어요' };
@@ -672,6 +695,7 @@
     if (S.phase === 'night') return { ok: false, reason: '밤에는 상점이 닫혀요' };
     var dd = dataOf(id);
     if (dd && unlockOf(id, dd) > (S.day || 1)) return { ok: false, reason: unlockOf(id, dd) + '일차에 열려요' };
+    if (id === 'a_vaccine' && DD().Act2) return DD().Act2.act('vam', 1);   // 2부 백신탄
     if (id.indexOf('g_') === 0) return buyGun(id);
     if (id.indexOf('a_') === 0) return buyAmmo(id);
     if (id.indexOf('m_') === 0) return buyMag(id);
@@ -685,7 +709,8 @@
     return { ok: false, reason: '이미 가졌어요' };
   }
 
-  var KIND_KO = { pistol: '권총', smg: '기관단총', shotgun: '샷건', assault: '돌격소총', sniper: '저격총', rocket: '로켓 발사기' };
+  var KIND_KO = { pistol: '권총', smg: '기관단총', shotgun: '샷건', assault: '돌격소총', sniper: '저격총', rocket: '로켓 발사기',
+    minigun: '미니건', aa12: '자동 산탄총', barrett: '대물 저격총', m32: '유탄 발사기', tesla: '레일건' };
   var SLOT_KO = { optic: '조준', grip: '손잡이', stock: '개머리판', muzzle: '총구', mech: '장전' };
 
   function makeItem(id, tab, price, locked, owned, canBuy, reason, name, desc, unlockDay, icon) {
@@ -719,6 +744,14 @@
       var owned = g.guns.indexOf(id) !== -1;
       var canBuy = !locked && !owned && canAfford(price);
       var reason = locked ? unlockDay + '일차에 열려요' : (owned ? '이미 가졌어요' : (canAfford(price) ? '' : '코인이 부족해요'));
+      if (d.legend) {
+        // ⭐ 전설 무기: 금색 카드(.op — '전설' 띠), 실제 총 한 줄 + 효과 한 줄
+        var lit = makeItem(id, 'guns', price, locked, owned, canBuy, reason, d.name,
+          d.fx + ' · 탄창 ' + d.mag + ' · 전용탄 ' + ((DD().Data.ammo[d.ammo] || {}).name || ''), unlockDay);
+        lit.op = true; lit.legend = true; lit.real = d.real; lit.badge = '⭐ 전설 무기';
+        out.push(lit);
+        continue;
+      }
       out.push(makeItem(id, 'guns', price, locked, owned, canBuy, reason, d.name,
         (d.real ? d.real + ' · ' : '') + '피해 ' + d.dmg + (d.pellets > 1 ? 'x' + d.pellets : '') + ' · ' + (d.rpm ? d.rpm + '발/분' : '연사 ' + d.rof) + ' · 탄창 ' + d.mag + ' · 장전 ' + d.reload + '초', unlockDay));
     }
@@ -764,8 +797,12 @@
       if (have > 0 && have !== Infinity) desc += ' · 보유 ' + fmt(have) + '발';
       var it = makeItem(id, 'ammo', price, locked, false, canBuy, reason, d.name, desc, unlockDay);
       it.consumable = true;
+      if (d.legend) { it.op = true; it.badge = '⭐ 전설 탄'; }
       out.push(it);
     }
+    // 2부 백신탄(js/act2.js): 백신 연구를 마치면 전설 탄 옆에 나온다(모든 총에 덧씌우는 탄, 샘플 + 코인)
+    var vx = DD().Act2 && DD().Act2.shopItem ? DD().Act2.shopItem(makeItem, canAfford) : null;
+    if (vx) out.push(vx);
     return out;
   }
 
@@ -822,6 +859,7 @@
       it.op = true;
       it.real = d.real;
       it.gun = d.gun;
+      if (d.ultra) { it.ultra = true; it.badge = '💎 초고가'; }
       out.push(it);
     }
     return out;
@@ -1093,6 +1131,7 @@
     mountName: mountName,
     dataOf: dataOf,
     buy: buy,
+    buyAmmoBulk: buyAmmoBulk,
     getInventory: getInventory,
     equipWeapon: equipWeapon,
     equipPart: equipPart,

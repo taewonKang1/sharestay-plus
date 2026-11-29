@@ -190,7 +190,9 @@
             var dist = DD.Utils.dist(t.x, t.y, z.x, z.y);
             if (dist > stats.range) continue;
 
-            if (!hasLineOfSight(t.x, t.y, z.x, z.y, t.fl)) continue;
+            // 하늘의 헬기(z.fly, 지붕 위 높이)는 땅·층 벽 시야로 따지지 않는다 — 바깥 터렛(지붕·창가·마당)이면 사거리 안이면 보임
+            var flyer = !!z.fly && innerFl < 0;
+            if (!flyer && !hasLineOfSight(t.x, t.y, z.x, z.y, t.fl)) continue;
 
             var score = 0;
             if (rule === 'nearest') {
@@ -207,6 +209,9 @@
                 var dh = DD.Utils.dist(hx, hy, z.x, z.y);
                 score = Math.min(z.hp, stats.dmg * 2) + Math.max(0, 14 - dh) * 18 + (z.boss ? 400 : 0);
             }
+
+            // 회수반 헬기(2부 보스): 사거리·시야 안이면 어떤 규칙의 터렛이든 먼저 쏜다(무시되지 않게)
+            if (z.type === 'z_heli') score = 1e12 - dist;
 
             if (score > bestScore) {
                 bestScore = score;
@@ -254,6 +259,16 @@
         var tid = t.tid;
 
         DD.Bus.emit('turret:fired', { tid: tid, targetId: target.id, mountId: t.mountId || null, fl: t.fl | 0 });
+
+        // 헬기(하늘): 총알 판정(hitScan)은 땅 높이 벽·앞의 좀비에 막히므로 바로 맞힌다(로켓은 아래 유도탄 그대로)
+        if (target.fly && tid !== 't_rocket') {
+            var fd = stats.dmg * (tid === 't_shotgun' ? SHOTGUN_PELLETS * 0.5 : 1);
+            DD.Zombies.damage(target.id, fd, 'turret');
+            if (tid === 't_freeze') applyEffectToZombie(target, stats.effect, stats);
+            if (target.hp <= 0) t.kills++;
+            t.cooldown = 1.0 / stats.rof;
+            return;
+        }
 
         if (tid === 't_minigun') {
             var hits = DD.Weapons.hitScan(t.x, t.y, angle, stats.range, 0, t.fl);

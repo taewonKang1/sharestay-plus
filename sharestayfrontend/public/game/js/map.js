@@ -21,6 +21,7 @@
   var NFL = 3;
   var fgrid = [null, [], []];          // 위층 격자(문자열 행)
   var flows = [flow, new Int16Array(W * H), new Int16Array(W * H)];
+  flows[-1] = new Int16Array(W * H);
   // 방향별 1층 흐름장(2026-11): 좀비는 자기가 나온 쪽(n/e/s/w)의 흐름장을 따른다 → 그 쪽에서 곧장 금고로 가며 길을 막는 벽·창·문을 부순다.
   // 예전엔 흐름장이 하나뿐이라 모든 좀비가 HP 가 가장 낮은 창문 한 곳(또는 처음 뚫린 구멍)으로 몰려 늘 한쪽 벽만 맞았다.
   //  - 바깥 바닥 4, 집 안 바닥 1: 바깥에서 멀리 돌아가지 않고 자기 쪽 가장 가까운 벽으로(안에서 계단까지 거리는 덜 따짐)
@@ -46,6 +47,10 @@
   var STAIR_RUN = 1.5;                 // 경사로 길이(칸): 발치 가장자리에서 U 칸 가운데까지 → 한 층(높이 1)
   var stairGeo = [];                   // {fl,to,x,y,ex,ey,fx,fy,dx,dy,x0,y0,x1,y1,st}
   var stairRect = [null, null, null];  // 층별 Uint8Array: 그 층에서 경사로가 차지한 칸(U, E)
+  // 2부 지하층(fl = -1, js/act2.js): 땅속 32×32 격자 한 장. 없으면 null(15일차 전·지하 공사 전 = 예전과 똑같음)
+  var bgrid = null;
+  var MINF = 0;                        // 가장 낮은 층(지하가 있으면 -1)
+  var BFLOOR = { i: 1, t: 1, a: 1, m: 1, h: 1 };   // 지하 바닥 글자: 연구실·통로·옆집·마트·한빛 연구동
 
   function idx(x, y) {
     return y * W + x;
@@ -55,8 +60,16 @@
     return x >= 0 && y >= 0 && x < W && y < H;
   }
 
+  // 지상 마을(js/world.js): 집 지도 밖 1층 칸은 마을 격자가 맡는다(없으면 예전처럼 '#')
+  function town() { var w = DD.World; return w && w.ready ? w : null; }
   function cell(x, y, fl) {
-    if (!inBounds(x, y)) return '#';
+    if (!inBounds(x, y)) { var tw = !fl && town(); return tw ? tw.cellOut(x, y) : '#'; }
+    if (fl < 0) {
+      var br = bgrid && bgrid[y];
+      if (!br) return '#';
+      var bc = br.charAt(x);
+      return bc === '' ? '#' : bc;
+    }
     if (fl > 0) {
       var ur = fgrid[fl] && fgrid[fl][y];
       if (!ur) return ' ';
@@ -141,12 +154,20 @@
   function isSolid(x, y, who, fl) {
     var cx = Math.floor(x);
     var cy = Math.floor(y);
-    if (!inBounds(cx, cy)) return true;
     fl = fl | 0;
+    if (!inBounds(cx, cy)) { var tw = !fl && town(); return tw ? tw.solid(cx, cy, who) : true; }
     var c = cell(cx, cy, fl);
     // 계단(경사로) 칸: 아래층의 계단 두 칸(U 와 그 앞 칸)은 플레이어·총알만 지나간다(좀비는 줄 서서 경사로를 오른다 — zombies.js).
     // 위층의 계단 구멍(V)은 난간: 사람·좀비는 막히고 총알·시야는 통과. 계단 꼭대기(L)는 플레이어만.
     if (stairRect[fl] && stairRect[fl][idx(cx, cy)]) return who === 'zombie';
+    if (fl < 0) {
+      // 지하: 바닥 글자만 지나감. 터렛 칸은 사람·좀비가 못 지나감. 무너진 통로(X)·장비(K)·바위(#)는 모두 막힘
+      if (BFLOOR[c]) return (who === 'player' || who === 'zombie') && !!turretAt(cx, cy, fl);
+      return true;
+    }
+    // 1층의 지하 계단 구멍(V: 난간, 총알·시야는 통과)과 계단 꼭대기(L)
+    if (fl === 0 && c === 'V') return who === 'player' || who === 'zombie';
+    if (fl === 0 && c === 'L') return who === 'zombie';
     if (fl > 0) {
       // 위층 바닥·발코니: 터렛이 놓인 칸은 사람·좀비가 못 지나감(3D 에서 터렛 속을 걸어 들어가 화면이 터렛으로 가득 찼다)
       if (c === 'i' || c === 'B' || c === 'G') return (who === 'player' || who === 'zombie') && !!turretAt(cx, cy, fl);
@@ -295,6 +316,7 @@
     if (!inBounds(x, y)) return -1;
     if (stairRect[fl] && stairRect[fl][idx(x, y)]) return -1;
     var c = cell(x, y, fl);
+    if (fl < 0) return BFLOOR[c] && !turretAt(x, y, fl) ? 1 : -1;
     if (fl > 0) return (c === 'i' || c === 'U' || c === 'G' || c === 'B') && !turretAt(x, y, fl) ? 1 : -1;
     if (c === 'U') return 1;
     if (isFloorChar(c)) {
@@ -446,6 +468,14 @@
     groundUrgent = false;
     groundSince = 0;
     refreshCount.ground++;
+    refreshBasement();
+  }
+  // 지하: 지하 계단 발치에서 퍼짐. 시작 비용 = 1층 도착 칸 비용 + 계단(1층 흐름장이 바뀔 때마다 같이)
+  function refreshBasement() {
+    if (!bgrid) return;
+    var st = stairUp(-1);
+    if (!st) { flows[-1].fill(FLOW_INF); return; }
+    flowFloor(-1, [[stairSeedIdx(st), upSeed(-1)]]);
   }
   function band(seg) {
     if (!seg || seg.broken) return -1;
@@ -474,6 +504,7 @@
     var flow = (fl === 0 && sideOn && side && sideFlows[side]) ? sideFlows[side] : flows[fl];
     var cx = Math.floor(x);
     var cy = Math.floor(y);
+    if (!inBounds(cx, cy)) { var tw = fl === 0 && town(); return tw ? tw.nextStep(x, y, bias, side) : null; }
     var best = FLOW_INF;
     var bx = cx;
     var by = cy;
@@ -521,7 +552,7 @@
       if (!inBounds(nx, ny)) continue;
       var c = cell(nx, ny, fl);
       if (c === 'H' && fl === heartFl) return { kind: 'heart', id: 'heart', x: nx, y: ny };
-      if (fl > 0) continue;
+      if (fl !== 0) continue;
       var id = segMap[idx(nx, ny)];
       if (id) {
         var seg = findSegment(id);
@@ -534,6 +565,7 @@
   // 집 안(실내 i 칸)인지
   function isInside(x, y, fl) {
     var cx = Math.floor(x), cy = Math.floor(y);
+    if (fl < 0) return true;   // 지하는 모두 '안'
     if (fl > 0) return inFoot(cx, cy) || isBooth(cx, cy);
     // 바깥벽 칸(얇은 벽) 안쪽 절반에 선 경우
     if (isEdgeCell(cx, cy)) return inThinRect(x, y);
@@ -574,6 +606,7 @@
     viewFl = viewFl | 0;
     if (zf === viewFl) return true;
     if (z.climb) return viewFl === z.climb.from || viewFl === z.climb.to;
+    if (zf < 0 || viewFl < 0) return false;   // 땅속과 땅 위는 서로 안 보임
     if (inThinRect(z.x, z.y)) return false;
     if (zf === 0 && viewFl > 0) {
       var zc = cell(Math.floor(z.x), Math.floor(z.y), 1);
@@ -585,6 +618,8 @@
   // 스폰 지점의 방향 이름(북/남/동/서)
   function spawnSide(s) {
     var x = s[0], y = s[1];
+    if (s.length > 2 && s[2]) return s[2];                 // 마을 거리 스폰 [x, y, side]
+    if (!inBounds(x, y) && town()) { var ts = town().sideAt(x, y); if (ts) return ts; }
     if (y === 0) return 'n';
     if (y === H - 1) return 's';
     if (x === 0) return 'w';
@@ -626,7 +661,7 @@
     var cellX = mapX;
     var cellY = mapY;
     var ch = cell(mapX, mapY, fl);
-    var segId = fl ? null : (segMap[idx(mapX, mapY)] || null);
+    var segId = fl || !inBounds(mapX, mapY) ? null : (segMap[idx(mapX, mapY)] || null);
     var texU = 0;
     var guard = 0;
     while (guard++ < 256) {
@@ -639,7 +674,7 @@
         mapY += stepY;
         side = 1;
       }
-      if (!inBounds(mapX, mapY)) break;
+      if (!inBounds(mapX, mapY) && !(fl === 0 && town() && town().inTown(mapX, mapY))) break;
       var c = cell(mapX, mapY, fl);
       if (isSolid(mapX, mapY, 'ray', fl)) {
         if (side === 0) {
@@ -653,7 +688,7 @@
         cellX = mapX;
         cellY = mapY;
         ch = c;
-        segId = fl ? null : (segMap[idx(mapX, mapY)] || null);
+        segId = fl || !inBounds(mapX, mapY) ? null : (segMap[idx(mapX, mapY)] || null);
         break;
       }
       if (sideDistX > maxDist && sideDistY > maxDist) break;
@@ -740,6 +775,7 @@
     DD.State.segments = newSegs;
 
     mounts = [];
+    if (DD.Act2 && DD.Act2.syncMounts) DD.Act2.syncMounts();   // 2부 지하 설치대를 단계 자료에 넣고 빼기
     var mts = stage.mounts || [];
     for (i = 0; i < mts.length; i++) {
       var m = mts[i];
@@ -753,6 +789,16 @@
     for (i = 0; i < fls.length && i < NFL - 1; i++) fgrid[i + 1] = fls[i].slice(0);
     stairs = (stage.stairs || []).map(function (q) { return { fl: q.fl, x: q.x, y: q.y, to: q.to, land: q.land.slice(0) }; });
     foot = stage.footprint ? stage.footprint.slice(0) : [0, 0, -1, -1];
+    // 2부 지하층(js/act2.js): 지하 격자·지하 계단(1층 남서쪽 구석)·지하 설치대를 이 단계에 덧붙인다
+    bgrid = null; MINF = 0;
+    var ax = DD.Act2 && DD.Act2.basementFor ? DD.Act2.basementFor(si, stage) : null;
+    if (ax && ax.grid) {
+      bgrid = ax.grid.slice(0);
+      MINF = -1;
+      for (i = 0; i < (ax.stairs || []).length; i++) { var q2 = ax.stairs[i]; stairs.push({ fl: q2.fl, x: q2.x, y: q2.y, to: q2.to, land: q2.land.slice(0), dir: q2.dir || null }); }
+      for (i = 0; i < (ax.top || []).length; i++) setCh(0, ax.top[i][0], ax.top[i][1], ax.top[i][2]);
+      for (i = 0; i < (ax.mounts || []).length; i++) { var am = ax.mounts[i]; mounts.push({ id: am.id, type: am.type, x: am.x, y: am.y, fl: am.fl, side: null }); }
+    }
     buildStairGeo();
     spawns = stage.spawns || [];
     playerStart = stage.playerStart || [16, 16, 0];
@@ -776,19 +822,21 @@
   }
 
   function setCh(fl, x, y, ch) {
+    if (fl < 0) { if (bgrid) { var rb = bgrid[y] || ''; bgrid[y] = rb.substring(0, x) + ch + rb.substring(x + 1); } return; }
     if (fl > 0) { var r = fgrid[fl][y] || ''; fgrid[fl][y] = r.substring(0, x) + ch + r.substring(x + 1); }
     else { var r0 = grid[y] || ''; grid[y] = r0.substring(0, x) + ch + r0.substring(x + 1); }
   }
-  function walkableCh(c, fl) { return fl > 0 ? c === 'i' : (c === 'i' || c === 'P'); }
+  function walkableCh(c, fl) { return fl < 0 ? !!BFLOOR[c] : fl > 0 ? c === 'i' : (c === 'i' || c === 'P'); }
   // 오름 계단마다 경사로를 만든다: 도착 칸 방향과 직각인 쪽으로 '앞 칸(E)'과 '발치(foot)'가 아래층 바닥이어야 한다.
   function buildStairGeo() {
     stairGeo = [];
     stairRect = [new Uint8Array(W * H), new Uint8Array(W * H), new Uint8Array(W * H)];
+    stairRect[-1] = new Uint8Array(W * H);
     for (var i = 0; i < stairs.length; i++) {
       var st = stairs[i];
       if (!(st.to > st.fl)) continue;
       var lx = Math.sign(st.land[0] - st.x), ly = Math.sign(st.land[1] - st.y);
-      var cands = lx ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
+      var cands = st.dir ? [st.dir] : lx ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
       var pick = null;
       for (var c = 0; c < cands.length && !pick; c++) {
         var dx = cands[c][0], dy = cands[c][1];
@@ -941,7 +989,7 @@
     });
     DD.Bus.on('day:start', function () {
       var current = DD.State.expansion || 0;
-      if (current !== stageIndex) {
+      if (current !== stageIndex || (DD.Act2 && DD.Act2.needsReload && DD.Act2.needsReload())) {
         load(current);
       } else {
         resyncTurrets();
@@ -991,12 +1039,34 @@
   Map.isEdgeCell = isEdgeCell;
   Map.THIN = THIN;
   Map.floors = function () { return NFL; };
+  // 2부 지하층
+  Map.minFloor = function () { return MINF; };
+  Map.hasBasement = function () { return !!bgrid; };
+  Map.basementRows = function () { return bgrid; };
+  // 지하 칸 바꾸기(통로 개척: 무너진 칸 X → 바닥). 길찾기를 다시 하고 알린다
+  Map.setBasementCell = function (x, y, ch) {
+    if (!bgrid || !inBounds(x, y)) return;
+    setCh(-1, x, y, ch);
+    refreshBasement();
+    DD.Bus.emit('map:basement', { x: x, y: y, ch: ch });
+  };
+  // 높이 0 의 판(1층 바닥·땅)이 (x,y) 에 있나 — 지하 계단 구멍만 뚫림(미사일)
+  Map.slabZeroAt = function (x, y) {
+    var cx = Math.floor(x), cy = Math.floor(y);
+    if (!bgrid) return true;
+    var c = cell(cx, cy, 0);
+    if (c === 'V' || c === 'L') return false;
+    return true;
+  };
   Map.getMounts = function () {
     return mounts;
   };
   Map.getSpawns = function () {
-    return spawns;
+    // 열린 마을 구역이 있는 방향은 그 거리에서 나온다(js/world.js)
+    var tw = town();
+    return tw ? tw.spawnList(spawns) : spawns;
   };
+  Map.inBounds = inBounds;
   Map.spawnSide = spawnSide;
   Map.segSide = function (id) { var sg = findSegment(id); return sg ? segSideOf(sg) : '?'; };
   Map.sideFlowOn = function () { return sideOn; };

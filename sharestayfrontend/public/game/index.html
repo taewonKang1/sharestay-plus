@@ -7,6 +7,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>좀비 하우스 | ShareStay+</title>
 <link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="css/act2.css?v=1130z8">
+<link rel="stylesheet" href="css/world.css">
 <style>
   :root{
     --bg:#1b2238; --bg2:#141a2e; --ink:#eef2ff; --dim:#9aa6c8;
@@ -191,6 +193,19 @@
   .card.op{border-color:#b98a2e;background:linear-gradient(135deg,#2a2010 0%,var(--card) 55%);}
   .card.op:after{content:"전설 OP";position:absolute;top:-8px;right:8px;background:linear-gradient(90deg,#ffcf4a,#ff7a2f);color:#3a1a00;font-size:11px;font-weight:900;border-radius:6px;padding:1px 6px;letter-spacing:.5px;}
   .card.op .nm{color:#ffd770;}
+  .card.op[data-badge]:after{content:attr(data-badge);}
+  .card .ic img.r3d{image-rendering:auto;}
+  #weapon-chip img.r3d{image-rendering:auto;}
+  .card.ultra{border-color:#7fd8ff;background:linear-gradient(135deg,#102838 0%,#2a2010 45%,var(--card) 80%);box-shadow:0 0 0 1px #3fa8d8 inset;}
+  .card.op.ultra[data-badge]:after{background:linear-gradient(90deg,#9ef0ff,#c79bff);color:#10203a;}
+  .card .pr.ultra-pr{font-size:17px;background:linear-gradient(90deg,#9ef0ff,#ffd770);-webkit-background-clip:text;background-clip:text;color:transparent;letter-spacing:.3px;}
+  body.touch .card .pr.ultra-pr{font-size:15px;}
+  .opchips{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 8px;position:sticky;top:0;z-index:2;background:var(--bg2);-webkit-overflow-scrolling:touch;scrollbar-width:none;}
+  .opchips::-webkit-scrollbar{display:none;}
+  .opchip{flex:0 0 auto;border:1px solid #6b5420;background:#1c1810;color:#e8d8a8;border-radius:16px;padding:5px 11px;font-size:13px;font-weight:800;white-space:nowrap;}
+  @media (max-width:900px){.opchips{flex-wrap:wrap;overflow-x:visible;gap:5px 5px;}}
+  .opchip.on{background:linear-gradient(90deg,#ffcf4a,#ff9a2f);color:#3a1a00;border-color:#ffcf4a;}
+  body.touch .opchip{padding:6px 10px;font-size:12px;}
   .card .rl{font-size:11px;color:#c9a560;line-height:1.25;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .card.flash{animation:flash .6s ease;}
   @keyframes flash{0%{box-shadow:0 0 0 4px var(--green);background:#2f5a2a}100%{box-shadow:none}}
@@ -203,6 +218,8 @@
   .card .why{font-size:12px;font-weight:800;color:#ffb36b;margin-top:2px;}
   .card .act{flex:0 0 auto;display:flex;flex-direction:column;gap:6px;align-items:stretch;}
   .card .act .btn{font-size:14px;padding:8px 12px;min-width:84px;}
+  .card .act .bulk{display:flex;gap:4px;}
+  .card .act .bulk .btn{flex:1;min-width:0;font-size:12px;padding:6px 4px;}
   .card .mini{height:8px;margin-top:5px;border-width:1px;}
   .sec{font-weight:900;color:var(--dim);font-size:13px;margin:10px 2px 6px;}
   .sec:first-child{margin-top:2px;}
@@ -313,6 +330,7 @@
     #m-topbar{gap:4px;left:44%;}
     #m-topbar .m-top{height:34px;padding:0 8px;font-size:12px;border-radius:17px;}
     .card .pr{white-space:normal;}
+    .card .rl{white-space:normal;}
   }
 
   /* ===== 터치(모바일) 배치 ===== */
@@ -429,6 +447,7 @@
     </div>
     <div id="coin-pop"></div>
     <div class="chip" id="weapon-chip">
+      <img id="w-img" class="r3d" alt="">
       <div><span class="wn" id="w-name"></span><span class="wa" id="w-ammo"></span> <span class="ws" id="w-sub"></span></div>
     </div>
     <div id="crosshair"></div>
@@ -566,27 +585,32 @@
 
   <div id="toast-container"></div>
 
-  <script src="js/core.js?v=1129z7"></script>
-  <script src="js/config.js?v=1129z7"></script>
-  <script src="js/data.js?v=1129z7"></script>
-  <script src="js/maps.js?v=1129z7"></script>
-  <script src="js/assets.js?v=1129z7"></script>
-  <script src="js/map.js?v=1129z7"></script>
-  <script src="js/input.js?v=1129z7"></script>
-  <script src="js/audio.js?v=1129z7"></script>
-  <script src="js/player.js?v=1129z7"></script>
-  <script src="js/weapons.js?v=1129z7"></script>
-  <script src="js/zombies.js?v=1129z7"></script>
-  <script src="js/missiles.js?v=1129z7"></script>
-  <script src="js/turrets.js?v=1129z7"></script>
-  <script src="js/indoor.js?v=1129z7"></script>
-  <script src="js/house.js?v=1129z7"></script>
-  <script src="js/economy.js?v=1129z7"></script>
-  <script src="js/daynight.js?v=1129z7"></script>
-  <script src="js/ai.js?v=1129z7"></script>
-  <script src="js/gfx.js?v=1129z7"></script>
-  <script src="js/ui.js?v=1129z7"></script>
-  <script src="js/main.js?v=1129z7"></script>
-  <script type="module" src="js/r3d_z7/main3d.js"></script>
+  <script src="js/core.js?v=1130z8"></script>
+  <script src="js/config.js?v=1130z8"></script>
+  <script src="js/data.js?v=1130z8"></script>
+  <script src="js/maps.js?v=1130z8"></script>
+  <script src="js/assets.js?v=1130z8"></script>
+  <script src="js/map.js?v=1130z8"></script>
+  <script src="js/input.js?v=1130z8"></script>
+  <script src="js/audio.js?v=1130z8"></script>
+  <script src="js/player.js?v=1130z8"></script>
+  <script src="js/weapons.js?v=1130z8"></script>
+  <script src="js/zombies.js?v=1130z8"></script>
+  <script src="js/missiles.js?v=1130z8"></script>
+  <script src="js/turrets.js?v=1130z8"></script>
+  <script src="js/indoor.js?v=1130z8"></script>
+  <script src="js/house.js?v=1130z8"></script>
+  <script src="js/economy.js?v=1130z8"></script>
+  <script src="js/daynight.js?v=1130z8"></script>
+  <script src="js/act2.js?v=1130z8"></script>
+  <script src="js/world.js?v=1130z8"></script>
+  <script src="js/world_hanbit.js?v=1130z8"></script>
+  <script src="js/ai.js?v=1130z8"></script>
+  <script src="js/gfx.js?v=1130z8"></script>
+  <script src="js/ui.js?v=1130z8"></script>
+  <script src="js/act2_ui.js?v=1130z8"></script>
+  <script src="js/act2_audio.js?v=1130z8"></script>
+  <script src="js/main.js?v=1130z8"></script>
+  <script type="module" src="js/r3d_z8/main3d.js"></script>
 </body>
 </html>

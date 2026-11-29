@@ -136,7 +136,10 @@ export class Effects {
         for (let i = 0; i < 4; i++) { const f = boxGeo(0.004, 0.06, 0.05, 0, 0.035, -0.12, 0x3a3a34); f.rotateZ(i * Math.PI / 2 + 0.4); ban.push(f); }
         const sl = [sphGeo(0.07, 0, 0, 0, 0x8fe04a, 10, 8)];
         const gr = [sphGeo(0.06, 0, 0, 0, 0x3d4a2a, 10, 8), cylGeo(0.02, 0.02, 0.04, 6, 0, 0.065, 0, 0x888888)];
-        return { rocket: mergeGeometries(rk), banana: mergeGeometries(ban), slime: mergeGeometries(sl), grenade: mergeGeometries(gr) };
+        // ⭐ M32 40mm 유탄: 황동 탄피 바닥 + 올리브색 둥근 탄두(+Z 가 앞)
+        const g40 = [cylGeo(0.034, 0.034, 0.05, 12, 0, 0, -0.03, 0xb8963a, Math.PI / 2), cylGeo(0.036, 0.036, 0.012, 12, 0, 0, -0.06, 0x8a6e2a, Math.PI / 2),
+            cylGeo(0.034, 0.034, 0.04, 12, 0, 0, 0.015, 0x5a6438, Math.PI / 2), sphGeo(0.034, 0, 0, 0.035, 0x5a6438, 12, 8), cylGeo(0.036, 0.036, 0.008, 12, 0, 0, 0.0, 0xd8c040, Math.PI / 2)];
+        return { rocket: mergeGeometries(rk), banana: mergeGeometries(ban), slime: mergeGeometries(sl), grenade: mergeGeometries(gr), g40: mergeGeometries(g40) };
     }
 
     // ---------------------------------------------------------------- 사건 → 효과
@@ -195,6 +198,12 @@ export class Effects {
         B.on('gate:hit', (p) => { if (p) this.burst(p.x, p.y, 0.4, 4, [200, 200, 210], 1.4, 0.04, false, p.fl | 0); });
         B.on('gate:broken', (p) => { if (p) this.burst(p.x, p.y, 0.4, 18, [120, 125, 135], 2.2, 0.06, false, p.fl | 0); });
         B.on('day:start', () => { this.decals.length = 0; });
+        // ⭐ 전설 무기: 테슬라 연쇄 번개, AA-12 불붙은 좀비
+        B.on('weapon:chain', (p) => { if (p && p.segs) for (const q of p.segs) { this.bolt(q[0], q[1], q[2], q[3], q[4], q[5]); this.burst(q[3], q[4], q[5] - Math.floor(q[5]), 4, [150, 200, 255], 1.4, 0.04, false, Math.floor(q[5])); } });
+        B.on('zombie:burn', (p) => { if (p) this.flame(p.x, p.y, (p.fl | 0) + (p.z || 0), 3); });
+        // ⭐ 전설 파츠: 고폭탄 작은 폭발, 옮겨 붙는 불길
+        B.on('weapon:pop', (p) => { if (!p) return; if (p.r >= 1.5) this.boom(p.x, p.y, (p.fl | 0) + (p.z || 0) * 0.5, p.r * 0.7); else { this.burst(p.x, p.y, p.z || 0.4, 6, [255, 170, 60], 2.2, 0.06, false, p.fl | 0); this.parts.push({ x: p.x, y: p.y, z: ((p.fl | 0) + (p.z || 0.4)) * FH, vx: 0, vy: 0, vz: 0.2, floor: -99, life: 0.2, t: 0, r: 1, g: 0.7, b: 0.3, size: 0.7 * p.r, puff: true, add: true, grow: 2 }); } });
+        B.on('weapon:chain', (p) => { if (p && p.fire) { const f = p.fire; for (let i = 0; i <= 4; i++) this.flame(f[0] + (f[2] - f[0]) * i / 4, f[1] + (f[3] - f[1]) * i / 4, f[4], 1); } });
     }
     seg(p) { if (!p) return null; for (const s of (S.segments || [])) if (s.id === p.id) return s; return null; }
     segCell(p) {
@@ -207,7 +216,8 @@ export class Effects {
     // 플레이어 총알 궤적: 총구에서 조준 방향으로(맞은 곳 또는 사거리)
     playerShot(p) {
         const gid = p && p.gid;
-        if (gid === 'g_rocket') return;
+        if (gid === 'g_rocket' || gid === 'g_m32') return;
+        if (gid === 'g_tesla' || gid === 'g_aa12' || gid === 'g_barrett' || gid === 'g_minigun') { this.legendShot(gid, (p && p.len) || 12); return; }
         const C = this.C, cam = C.camera;
         const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
         const start = cam.position.clone().addScaledVector(dir, 0.5);
@@ -222,6 +232,62 @@ export class Effects {
             const end = start.clone().addScaledVector(d, len);
             this.tracers.push({ a: start.clone().addScaledVector(d, 0.6 + rr()), b: end, t: 0, life: 0.06, r: 1, g: 0.85, bl: 0.5 });
         }
+    }
+
+    // ⭐ 전설 무기 총알 그림: 미니건 붉은 예광탄, 바렛 굵고 긴 궤적 + 총구 폭풍, AA-12 불꽃 원뿔, 테슬라 파란 빔 + 방전
+    legendShot(gid, len) {
+        const C = this.C, cam = C.camera;
+        const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+        const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+        const start = cam.position.clone().addScaledVector(dir, 0.5).addScaledVector(right, 0.1);
+        start.y -= 0.12;
+        const L = Math.max(1, Math.min(26, len));
+        if (gid === 'g_minigun') {
+            const d = dir.clone(); d.x += (rr() - 0.5) * 0.03; d.y += (rr() - 0.5) * 0.03; d.z += (rr() - 0.5) * 0.03; d.normalize();
+            const a = start.clone().addScaledVector(d, 0.4 + rr() * 2);
+            this.tracers.push({ a, b: a.clone().addScaledVector(d, 2.5 + rr() * 2), t: 0, life: 0.05, r: 1, g: 0.45, bl: 0.2 });
+        } else if (gid === 'g_barrett') {
+            const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+            for (let i = 0; i < 3; i++) {
+                const o = (i - 1) * 0.012;
+                const a = start.clone().addScaledVector(right, o).addScaledVector(up, o * 0.5).addScaledVector(dir, 0.3);
+                this.tracers.push({ a, b: cam.position.clone().addScaledVector(dir, L), t: 0, life: 0.18, r: 1, g: 0.95, bl: 0.8 });
+            }
+            const m = start.clone().addScaledVector(dir, 0.6);
+            this.parts.push({ x: m.x, y: m.z, z: m.y, vx: 0, vy: 0, vz: 0, floor: -99, life: 0.12, t: 0, r: 1, g: 0.8, b: 0.45, size: 0.9, puff: true, add: true, grow: 3 });
+            for (let i = 0; i < 6; i++) { const a = rr() * TAU; this.parts.push({ x: m.x + right.x * Math.cos(a) * 0.2, y: m.z + right.z * Math.cos(a) * 0.2, z: m.y + Math.sin(a) * 0.15, vx: right.x * Math.cos(a) * 1.2, vy: right.z * Math.cos(a) * 1.2, vz: Math.sin(a) * 0.8, floor: -99, life: 0.7, t: 0, r: 0.75, g: 0.73, b: 0.7, size: 0.35, puff: true, add: false }); }
+        } else if (gid === 'g_aa12') {
+            for (let i = 0; i < 12; i++) {
+                const d = dir.clone(); d.x += (rr() - 0.5) * 0.16; d.y += (rr() - 0.5) * 0.1; d.z += (rr() - 0.5) * 0.16; d.normalize();
+                const sp = 6 + rr() * 6, a = start.clone().addScaledVector(d, 0.3);
+                this.parts.push({ x: a.x, y: a.z, z: a.y, vx: d.x * sp, vy: d.z * sp, vz: d.y * sp + 0.3, floor: -99, life: 0.25 + rr() * 0.25, t: 0,
+                    r: 1, g: 0.45 + rr() * 0.3, b: 0.12, size: 0.22 + rr() * 0.2, puff: true, add: true, grow: 2.2 });
+            }
+            for (let i = 0; i < 5; i++) {
+                const d = dir.clone(); d.x += (rr() - 0.5) * 0.1; d.y += (rr() - 0.5) * 0.07; d.z += (rr() - 0.5) * 0.1; d.normalize();
+                const a = start.clone().addScaledVector(d, 0.5 + rr());
+                this.tracers.push({ a, b: a.clone().addScaledVector(d, 3 + rr() * 4), t: 0, life: 0.08, r: 1, g: 0.55, bl: 0.15 });
+            }
+        } else if (gid === 'g_tesla') {
+            const end = cam.position.clone().addScaledVector(dir, L);
+            for (let i = 0; i < 3; i++) this.tracers.push({ a: start.clone().addScaledVector(dir, 0.3), b: end.clone().addScaledVector(right, (rr() - 0.5) * 0.05), t: 0, life: 0.14, r: 0.45, g: 0.75, bl: 1 });
+            // 빔을 따라 지글거리는 번개(세계 좌표: x, 높이/FH, y)
+            const N = Math.max(1, Math.min(4, Math.round(L / 5)));
+            for (let i = 0; i < N; i++) {
+                const a = start.clone().lerp(end, i / N), b = start.clone().lerp(end, (i + 1) / N);
+                this.bolt(a.x, a.z, a.y / FH, b.x, b.z, b.y / FH);
+            }
+            this.flashLight(end.x, end.y, end.z, 0x80b0ff, 14, 6, 0.15);
+        }
+    }
+    // 불꽃(AA-12 용의 숨결에 탄 좀비): 위로 오르는 주황 불꽃 몇 개
+    flame(x, y, zf, n) {
+        if (this.parts.length > 700) return;
+        for (let i = 0; i < n; i++) {
+            this.parts.push({ x: x + (rr() - 0.5) * 0.35, y: y + (rr() - 0.5) * 0.35, z: (zf + 0.15 + rr() * 0.45) * FH, vx: (rr() - 0.5) * 0.2, vy: (rr() - 0.5) * 0.2, vz: 0.9 + rr() * 0.6,
+                floor: -99, life: 0.35 + rr() * 0.3, t: 0, r: 1, g: 0.42 + rr() * 0.3, b: 0.1, size: 0.18 + rr() * 0.14, puff: true, add: true, grow: 0.6 });
+        }
+        if (rr() < 0.4) this.parts.push({ x, y, z: (zf + 0.6) * FH, vx: 0, vy: 0, vz: 0.6, floor: -99, life: 0.8, t: 0, r: 0.25, g: 0.23, b: 0.22, size: 0.25, puff: true, add: false });
     }
 
     // ---------------------------------------------------------------- 공개
@@ -441,7 +507,7 @@ export class Effects {
         for (const p of (S.projectiles || [])) {
             seen.add(p.id);
             let m = this.projMeshes.get(p.id);
-            const kind = p.kind === 'slime' ? 'slime' : (p.type === 'banana' ? 'banana' : (p.kind === 'rocket' || p.homing) ? 'rocket' : 'grenade');
+            const kind = p.kind === 'slime' ? 'slime' : (p.type === 'banana' ? 'banana' : (p.type === 'm32' || p.type === 'm32h') ? 'g40' : (p.kind === 'rocket' || p.homing) ? 'rocket' : 'grenade');
             if (!m || m.userData.kind !== kind) {
                 if (m) scene.remove(m);
                 m = new THREE.Mesh(this.projGeo[kind], this.projMat);

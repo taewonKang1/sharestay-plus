@@ -825,6 +825,10 @@
     g.fillStyle = '#3a2a1a'; g.fillRect((0 - X0) * K, (0 - Y0) * K, 32 * K, 32 * K);
     g.fillStyle = '#e8d9b8'; g.fillRect((12 - X0) * K, (12 - Y0) * K, 8 * K, 8 * K);
     var a = st(), s = S(), i;
+    var lbls = [];
+    var lblR = function (g2, t, x, y, h) { var w = g2.measureText(t).width + 4 * FS; return [x - w / 2, y - h / 2, x + w / 2, y + h / 2]; };
+    var lblHit = function (g2, t, x, y, h) { var r = lblR(g2, t, x, y, h); for (var q = 0; q < lbls.length; q++) { var o = lbls[q]; if (r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]) return true; } return false; };
+    var lblBox = function (g2, t, x, y, h) { lbls.push(lblR(g2, t, x, y, h)); };
     g.textAlign = 'center'; g.textBaseline = 'middle';
     // 구역 이름
     for (i = 0; i < districts.length; i++) {
@@ -834,6 +838,7 @@
       g.font = 'bold ' + Math.round((d.tier === 1 ? 14 : 13) * FS) + 'px sans-serif';
       g.lineWidth = 3 * FS; g.strokeStyle = 'rgba(0,0,0,0.75)';
       var t = (open ? '' : '🔒 ') + d.name;
+      lblBox(g, t, lx, ly, 14 * FS);
       g.strokeText(t, lx, ly); g.fillStyle = open ? '#fff6d8' : '#a8a8a8'; g.fillText(t, lx, ly);
       if (!open) { g.font = Math.round(10.5 * FS) + 'px sans-serif'; var sub = d.day + '일차~ · 🪙' + fmt(costOf(d)) + (d.tool ? ' · ' + itemName(d.tool) : ''); g.strokeText(sub, lx, ly + 14 * FS); g.fillStyle = '#cfcfcf'; g.fillText(sub, lx, ly + 14 * FS); }
     }
@@ -844,7 +849,11 @@
       var pl = P[pk]; if (!pl.label) continue;
       var x = (pl.x - X0) * K, y = (pl.y - Y0) * K;
       g.fillStyle = pl.exit ? '#ff6b6b' : '#7cc6ff'; g.beginPath(); g.arc(x, y, 3.5 * FS, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineWidth = 2.5 * FS; g.strokeText(pl.label, x, y - 9 * FS); g.fillStyle = '#e8f4ff'; g.fillText(pl.label, x, y - 9 * FS);
+      // 이름이 겹치면 점 아래로 옮겨 보고, 그래도 겹치면 이름은 생략(점만)
+      var ly2 = y - 9 * FS;
+      if (lblHit(g, pl.label, x, ly2, 12 * FS)) { ly2 = y + 10 * FS; if (lblHit(g, pl.label, x, ly2, 12 * FS)) continue; }
+      lblBox(g, pl.label, x, ly2, 12 * FS);
+      g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineWidth = 2.5 * FS; g.strokeText(pl.label, x, ly2); g.fillStyle = '#e8f4ff'; g.fillText(pl.label, x, ly2);
     }
     // 보급·기록
     var L = lootList();

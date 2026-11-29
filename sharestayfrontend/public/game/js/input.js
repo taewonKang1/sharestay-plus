@@ -249,6 +249,12 @@
         if (code === 'Digit4') weaponQueued = 4;
         if (code === 'Digit5') weaponQueued = 5;
         if (code === 'Digit6') weaponQueued = 6;
+        // 전설 무기까지 총이 최대 11정: 7·8·9·0(10번)·-(11번)
+        if (code === 'Digit7') weaponQueued = 7;
+        if (code === 'Digit8') weaponQueued = 8;
+        if (code === 'Digit9') weaponQueued = 9;
+        if (code === 'Digit0') weaponQueued = 10;
+        if (code === 'Minus') weaponQueued = 11;
     }
 
     function onKeyUp(e) {

@@ -70,6 +70,7 @@
       var img = new Image();
       img.alt = '';
       img.onerror = function () { box.textContent = fallbackEmoji(id); };
+      if (/^weapon_|^icon_a_/.test(key)) img.className = 'r3d';   // 3D 모델을 렌더한 그림: 부드럽게 줄임
       if (/^weapon_/.test(key)) {
         // 1인칭 무기 그림은 화면 오른쪽 아래에 작게 그려져 있어 그대로 넣으면 빈 칸처럼 보인다 → 그림 영역만 잘라 쓴다
         img.onload = function () { cropIcon(img, key); };
@@ -254,9 +255,13 @@
   }
 
   // ---------------------------------------------------------------- AI 관리인 카드
-  var aiTimer = null;
+  var aiTimer = null, aiPending = null;
+  function aiOpen() { var c = $('ai-card'); return !!(c && c.classList.contains('on')); }
+  function flushAI() { if (aiPending && !aiOpen()) { var p = aiPending; aiPending = null; showAI(p); } }
   function showAI(card) {
     if (!card) return;
+    // 한 번에 한 장: 2부 라디오·쪽지 카드가 떠 있으면 그게 닫힌 뒤에(새 카드가 옛 카드를 대신)
+    if (State.state !== 'gameover' && DD.Act2UI && DD.Act2UI.cardOpen && DD.Act2UI.cardOpen()) { aiPending = card; return; }
     if (State.state === 'gameover') {
       var g = $('gameover-ai');
       if (g) g.textContent = [card.message, card.tip].filter(Boolean).join(' ');
@@ -293,6 +298,7 @@
     if (c) c.classList.remove('on');
     document.body.classList.remove('ai-on');
     clearTimeout(aiTimer);
+    if (DD.Act2UI && DD.Act2UI.flush) setTimeout(function () { DD.Act2UI.flush(); }, 250);
   }
 
   // ---------------------------------------------------------------- HUD
@@ -346,6 +352,7 @@
 
     var night = State.phase === 'night';
     var dayLbl = State.day > 15 ? '무한 ' + State.day + '일' : State.day + '일차';
+    if (State.day > 15 && DD.Act2 && DD.Act2.dayLabel) dayLbl = DD.Act2.dayLabel(State.day) || dayLbl;   // 2부 진행 중: 「2부 16일차」
     var sc = $('status-chip');
     if (sc && sc.classList.contains('night') !== night) sc.classList.toggle('night', night);
     var wv = '';
@@ -396,7 +403,17 @@
     var guns = (State.inv && State.inv.guns) || [];
     var oneGun = guns.length <= 1;
     if (hudCache.oneGun !== oneGun) { hudCache.oneGun = oneGun; document.body.classList.toggle('one-gun', oneGun); }
-    setText('w-sub', empty ? '탄 없음 · 상점에서 구매' : (guns.length > 1 && !isTouch() ? (guns.indexOf(State.weapon) + 1) + '/' + guns.length + ' (1-' + guns.length + '·휠)' : ''));
+    var keyRange = guns.length <= 9 ? '1-' + guns.length : (guns.length === 10 ? '1-9·0' : '1-9·0·-');
+    setText('w-sub', empty ? '탄 없음 · 상점에서 구매' : (guns.length > 1 && !isTouch() ? (guns.indexOf(State.weapon) + 1) + '/' + guns.length + ' (' + keyRange + '·휠)' : ''));
+    // 들고 있는 총 그림(3D 모델을 렌더한 아이콘)
+    var wimg = $('w-img');
+    if (wimg && hudCache.wImg !== State.weapon) {
+      hudCache.wImg = State.weapon;
+      var ik = gd.icon || ('weapon_' + State.weapon);
+      wimg.onerror = function () { wimg.style.display = 'none'; };
+      wimg.style.display = '';
+      wimg.src = 'assets/' + ik + '.png';
+    }
 
     // 밤 시작 버튼
     var nb = $('btn-night'), mnb = $('btn-mnight'), bs = $('btn-shop'), bh = $('btn-house');
@@ -429,7 +446,7 @@
     if (hudCache.fl !== fl) {
       hudCache.fl = fl;
       var fc = $('floor-chip');
-      if (fc) { fc.textContent = (fl + 1) + '층'; fc.classList.toggle('up', fl > 0); }
+      if (fc) { fc.textContent = flLabel(fl); fc.classList.toggle('up', fl > 0); fc.classList.toggle('under', fl < 0); }
     }
     var sn = null;
     if ((st === 'day' || st === 'night') && DD.Player && DD.Player.stairNearby && !(State.hp <= 0)) { try { sn = DD.Player.stairNearby(); } catch (e) { sn = null; } }
@@ -438,9 +455,9 @@
       hudCache.stair = skey;
       var arrow = sn ? (sn.to > sn.fl ? '⬆' : '⬇') : '';
       var sh = $('stair-hint');
-      if (sh) { sh.classList.toggle('on', !!sn); sh.innerHTML = sn ? '<b>E</b> 또는 계단으로 걸어가기 — ' + arrow + ' ' + (sn.to + 1) + '층' : ''; }
+      if (sh) { sh.classList.toggle('on', !!sn); sh.innerHTML = sn ? '<b>E</b> 또는 계단으로 걸어가기 — ' + arrow + ' ' + flLabel(sn.to) : ''; }
       var sb = $('btn-stairs');
-      if (sb) { sb.classList.toggle('show', !!sn); sb.innerHTML = sn ? arrow + '<br><small>' + (sn.to + 1) + '층</small>' : ''; }
+      if (sb) { sb.classList.toggle('show', !!sn); sb.innerHTML = sn ? arrow + '<br><small>' + flLabel(sn.to) + '</small>' : ''; }
     }
     // 저격총이면 모바일 조준경 버튼
     var scope = (st === 'day' || st === 'night') && DD.Weapons && DD.Weapons.isScopeGun && DD.Weapons.isScopeGun();
@@ -458,8 +475,10 @@
     var st = DD.Maps && DD.Maps.stages && DD.Maps.stages[State.expansion || 0];
     return (st && st.mounts) || [];
   }
+  // 층 이름(2부 지하층 = -1)
+  function flLabel(f) { return f < 0 ? '지하' : (f + 1) + '층'; }
   function nearMount() {
-    var ms = stageMounts();
+    var ms = DD.Map && DD.Map.getMounts ? DD.Map.getMounts() : stageMounts();
     for (var i = 0; i < ms.length; i++) {
       if ((ms[i].fl | 0) !== (State.floor | 0)) continue;
       var dx = ms[i].x + 0.5 - State.px, dy = ms[i].y + 0.5 - State.py;
@@ -472,7 +491,7 @@
   var mmCtx = null, mmBase = null, mmBaseKey = '', mmTimer = 0;
   var MAPN = 32;
   function mapBaseKey() {
-    var segs = State.segments || [], k = (State.expansion || 0) + ':' + (State.floor | 0) + ':';
+    var segs = State.segments || [], k = (State.expansion || 0) + ':' + (State.floor | 0) + ':' + (DD.Act2 && DD.Act2.mapVer ? DD.Act2.mapVer() : '') + ':';
     for (var i = 0; i < segs.length; i++) k += segs[i].broken ? 'b' : (segs[i].hp < segs[i].maxHp * 0.5 ? 'h' : 'o');
     return k;
   }
@@ -491,6 +510,12 @@
     for (var cy = 0; cy < MAPN; cy++) {
       for (var cx = 0; cx < MAPN; cx++) {
         var ch = DD.Map.cell(cx, cy), col = null;
+        if (vfl < 0) {
+          // 2부 지하: 지하 격자(연구실·통로·새 구역), 땅 위는 그리지 않음
+          col = DD.Act2 && DD.Act2.minimapColor ? DD.Act2.minimapColor(DD.Map.cell(cx, cy, -1), cx, cy) : null;
+          if (col) { x.fillStyle = col; x.fillRect(cx, cy, 1, 1); }
+          continue;
+        }
         if (vfl > 0) {
           // 위층: 집 밖은 마당을 어둡게, 집 안은 위층 칸
           var uc = DD.Map.cell(cx, cy, vfl);
@@ -528,16 +553,24 @@
     if (!mmCtx) { mmCtx = cv.getContext('2d'); }
     var key = mapBaseKey();
     if (key !== mmBaseKey || !mmBase) { mmBase = buildMapBase(); mmBaseKey = key; }
-    var W = cv.width, sc = W / MAPN;
+    var W = cv.width;
+    // 보기 범위: 집 지도 안이면 예전처럼 32칸, 지상 마을(js/world.js)에 나가 있으면 플레이어 중심 64칸
+    var TW = DD.World && DD.World.ready ? DD.World : null;
+    var vw = TW ? TW.minimapView(State.px, State.py, State.floor | 0) : { x0: 0, y0: 0, n: MAPN, town: false };
+    var sc = W / vw.n, ox = vw.x0, oy = vw.y0;
     var x = mmCtx;
     x.clearRect(0, 0, W, W);
     x.imageSmoothingEnabled = false;
-    if (mmBase) x.drawImage(mmBase, 0, 0, W, W);
+    if (vw.town) {
+      var tb = TW.minimapBase(), bb = TW.bounds();
+      if (tb) x.drawImage(tb, ox - bb.x0, oy - bb.y0, vw.n, vw.n, 0, 0, W, W);
+    }
+    if (mmBase) x.drawImage(mmBase, -ox * sc, -oy * sc, MAPN * sc, MAPN * sc);
     var ts = State.turrets || [];
     var vf = State.floor | 0;
     for (var i = 0; i < ts.length; i++) {
       x.fillStyle = (ts[i].fl | 0) === vf ? '#5aa9ff' : 'rgba(90,169,255,0.45)';
-      x.fillRect(ts[i].x * sc - 3, ts[i].y * sc - 3, 6, 6);
+      x.fillRect((ts[i].x - ox) * sc - 3, (ts[i].y - oy) * sc - 3, 6, 6);
     }
     var zs = State.zombies || [];
     var MP = DD.Map;
@@ -549,10 +582,10 @@
       var vis = !MP || !MP.zVisible || MP.zVisible(vf, z);
       if (vis) {
         x.fillStyle = boss ? '#ff00ff' : '#ff3030';
-        x.beginPath(); x.arc(z.x * sc, z.y * sc, boss ? 4.5 : 2.6, 0, Math.PI * 2); x.fill();
+        x.beginPath(); x.arc((z.x - ox) * sc, (z.y - oy) * sc, boss ? 4.5 : 2.6, 0, Math.PI * 2); x.fill();
       } else {
         x.strokeStyle = boss ? 'rgba(255,0,255,0.8)' : 'rgba(255,90,90,0.8)'; x.lineWidth = 1.2;
-        x.beginPath(); x.arc(z.x * sc, z.y * sc, boss ? 4 : 2.4, 0, Math.PI * 2); x.stroke();
+        x.beginPath(); x.arc((z.x - ox) * sc, (z.y - oy) * sc, boss ? 4 : 2.4, 0, Math.PI * 2); x.stroke();
       }
     }
     // 좀비가 들어온·올라온 곳: 주황 고리(2초). 다른 층이면 점선
@@ -562,21 +595,22 @@
       if (age > 2000 || State.state !== 'night') continue;
       x.strokeStyle = 'rgba(255,150,40,' + (1 - age / 2000).toFixed(2) + ')'; x.lineWidth = 2;
       if (x.setLineDash) x.setLineDash(al.fl === vf ? [] : [3, 2]);
-      x.beginPath(); x.arc(al.x * sc, al.y * sc, 4 + (age / 2000) * 7, 0, Math.PI * 2); x.stroke();
+      x.beginPath(); x.arc((al.x - ox) * sc, (al.y - oy) * sc, 4 + (age / 2000) * 7, 0, Math.PI * 2); x.stroke();
       if (x.setLineDash) x.setLineDash([]);
     }
     if (State.state === 'night' && now() - heartHitAt < 1600) {
       var hpp = heartPos();
       x.strokeStyle = '#ff2a2a'; x.lineWidth = 2.5;
-      x.beginPath(); x.arc(hpp.x * sc, hpp.y * sc, 6 + (Math.sin(now() / 90) + 1) * 3, 0, Math.PI * 2); x.stroke();
+      x.beginPath(); x.arc((hpp.x - ox) * sc, (hpp.y - oy) * sc, 6 + (Math.sin(now() / 90) + 1) * 3, 0, Math.PI * 2); x.stroke();
     }
     var g = State.guideTarget;
     if (g) {
       x.strokeStyle = '#ffd23f'; x.lineWidth = 2;
-      x.beginPath(); x.arc(g.x * sc, g.y * sc, 5 + (Math.sin(now() / 150) + 1) * 1.5, 0, Math.PI * 2); x.stroke();
+      x.beginPath(); x.arc((g.x - ox) * sc, (g.y - oy) * sc, 5 + (Math.sin(now() / 150) + 1) * 1.5, 0, Math.PI * 2); x.stroke();
     }
+    if (TW && TW.drawMinimapOver) { try { TW.drawMinimapOver(x, vw, W, now()); } catch (e) { } }
     x.save();
-    x.translate(State.px * sc, State.py * sc);
+    x.translate((State.px - ox) * sc, (State.py - oy) * sc);
     x.rotate(State.dir || 0);
     x.fillStyle = '#ffffff'; x.strokeStyle = '#000'; x.lineWidth = 1.5;
     x.beginPath(); x.moveTo(7, 0); x.lineTo(-4.5, -4.5); x.lineTo(-2, 0); x.lineTo(-4.5, 4.5); x.closePath();
@@ -652,7 +686,7 @@
     if (st === 'day' || st === 'night') {
       var t = now();
       var g = State.guideTarget;
-      if (g && st === 'night') {
+      if (g && (st === 'night' || g.world)) {   // g.world: 지상 마을에서 집으로 안내(낮 끝 무렵에도)
         var d = Math.sqrt((g.x - State.px) * (g.x - State.px) + (g.y - State.py) * (g.y - State.py));
         if (d > 0.8) {
           var e0 = edgeEl(n++, 'guide');
@@ -888,7 +922,7 @@
   function renderShop() {
     var box = $('shop-items');
     if (!box) return;
-    var key = shopTab + '|' + State.day + '|' + State.coins + '|' + invVer + '|' + State.expansion + '|' + (State.turrets || []).length + '|' + (shopRec ? shopRec.id : '');
+    var key = shopTab + '|' + State.day + '|' + State.coins + '|' + invVer + '|' + State.expansion + '|' + (State.turrets || []).length + '|' + (shopRec ? shopRec.id : '') + '|' + opFilter;
     setText('shop-coins', fmt(State.coins));
     if (key === shopKey) return;
     shopKey = key;
@@ -896,18 +930,59 @@
     try { items = (DD.Economy && DD.Economy.getShopItems(shopTab)) || []; } catch (e) { items = []; }
     var st = box.scrollTop;
     box.innerHTML = '';
+    if (shopTab === 'op') items = opFilterBar(box, items);
     if (!items.length) { box.appendChild(mk('div', 'empty-msg', '아직 살 수 있는 상품이 없어요')); return; }
     // 살 수 있는 것 → 코인 부족 → 잠김 순
     var order = function (it) { return it.locked ? 2 : (it.owned && !it.consumable ? 3 : (it.canBuy ? 0 : 1)); };
+    if (shopTab === 'op' && opFilter === 'all') {
+      // 전체: 총별로 묶고(칩 순서) 그 안에서 해금 일차 순
+      var gIdx = {}, gn = 0;
+      for (var gi = 0; gi < items.length; gi++) if (items[gi].gun && !(items[gi].gun in gIdx)) gIdx[items[gi].gun] = gn++;
+      var gOf = function (it) { return it.gun in gIdx ? gIdx[it.gun] : 999; };
+      items = items.slice().sort(function (a, b) { return (gOf(a) - gOf(b)) || ((a.unlockDay || 1) - (b.unlockDay || 1)) || ((a.price || 0) - (b.price || 0)); });
+    } else
     items = items.slice().sort(function (a, b) { return (order(a) - order(b)) || ((a.price || 0) - (b.price || 0)); });
     var grid = mk('div', 'grid');
     for (var i = 0; i < items.length; i++) grid.appendChild(shopCard(items[i]));
     box.appendChild(grid);
     box.scrollTop = st;
   }
+  // 전설 파츠 탭(33장): 총마다 거르는 칩. 기본 = 가진 총 것만. 칩 줄은 옆으로 밀림(폰)
+  var opFilter = 'mine';
+  function opFilterBar(box, items) {
+    var guns = (State.inv && State.inv.guns) || [], G = D().guns || {};
+    var order = [], seen = {};
+    for (var i = 0; i < items.length; i++) if (items[i].gun && !seen[items[i].gun]) { seen[items[i].gun] = 1; order.push(items[i].gun); }
+    if (opFilter !== 'mine' && opFilter !== 'all' && !seen[opFilter]) opFilter = 'mine';
+    var bar = mk('div', 'opchips');
+    var chip = function (id, label, n) {
+      var b = mk('button', 'opchip' + (opFilter === id ? ' on' : ''), label + (n != null ? ' ' + n : ''));
+      b.setAttribute('data-opf', id);
+      tap(b, function () { opFilter = id; shopKey = ''; box.scrollTop = 0; renderShop(); });
+      bar.appendChild(b);
+    };
+    var cnt = function (f) { var n = 0; for (var k = 0; k < items.length; k++) if (f(items[k])) n++; return n; };
+    chip('mine', '🔫 내 총', cnt(function (it) { return guns.indexOf(it.gun) !== -1; }));
+    chip('all', '전체', items.length);
+    for (var j = 0; j < order.length; j++) {
+      var gd = G[order[j]] || {};
+      chip(order[j], (gd.legend ? '⭐' : '') + (gd.name || order[j]).replace(/ .*$/, ''), null);
+    }
+    box.appendChild(bar);
+    return items.filter(function (it) { return opFilter === 'all' ? true : opFilter === 'mine' ? guns.indexOf(it.gun) !== -1 : it.gun === opFilter; });
+  }
+  // 1,500,000 → '150만', 123,450,000 → '1억 2,345만', 124,000 → '12.4만'
+  function fmtMan(n) {
+    n = Math.round(n || 0);
+    if (n < 10000) return fmt(n);
+    var eok = Math.floor(n / 1e8), man = (n - eok * 1e8) / 1e4;
+    var ms = man >= 100 || eok ? fmt(Math.round(man)) : String(Math.round(man * 10) / 10);
+    return (eok ? fmt(eok) + '억' + (man >= 1 ? ' ' + ms + '만' : '') : ms + '만');
+  }
   function shopCard(it) {
-    var card = mk('div', 'card' + (it.locked ? ' locked' : '') + (it.op ? ' op' : '') + (shopRec && shopRec.id === it.id ? ' rec' : ''));
+    var card = mk('div', 'card' + (it.locked ? ' locked' : '') + (it.op ? ' op' : '') + (it.ultra ? ' ultra' : '') + (shopRec && shopRec.id === it.id ? ' rec' : ''));
     card.setAttribute('data-card', it.id);
+    if (it.badge) card.setAttribute('data-badge', it.badge);
     card.appendChild(iconBox(it.icon, it.id));
     var tx = mk('div', 'tx');
     tx.appendChild(mk('div', 'nm', it.name || '상품'));
@@ -917,7 +992,8 @@
     if (it.locked) lockTxt = '🔒 ' + (it.reason || '아직 잠겨 있어요');
     else if (it.owned && !it.consumable) lockTxt = '';
     else if (!it.canBuy && it.reason) lockTxt = it.reason === '코인이 부족해요' ? '🪙 ' + fmt((it.price || 0) - State.coins) + '코인 더 필요' : it.reason;
-    if (it.price > 0 || !it.owned) tx.appendChild(mk('div', 'pr', '🪙 ' + fmt(it.price || 0) + '코인'));
+    if (it.ultra) tx.appendChild(mk('div', 'pr ultra-pr', '💎 ' + fmtMan(it.price || 0) + ' 코인'));   // 전설 무기 파츠: 만/억 단위로 크게
+    else if (it.price > 0 || !it.owned) tx.appendChild(mk('div', 'pr', '🪙 ' + fmt(it.price || 0) + '코인'));
     if (it.tab === 'turrets' && !it.locked) {
       var have = 0, tl = State.turrets || [];
       for (var q = 0; q < tl.length; q++) if (tl[q].tid === it.id || tl[q].type === it.id || tl[q].id === it.id) have++;
@@ -936,13 +1012,20 @@
       act.appendChild(fb);
     }
     else act.appendChild(actBtn(it.tab === 'turrets' ? '사서 설치' : '구매', it.canBuy ? 'green' : 'ghost', 'buy', it.id, null, !it.canBuy));
+    if (it.tab === 'ammo' && !it.locked && it.price > 0) {
+      var bulk = mk('div', 'bulk');
+      var p10 = (it.price || 0) * 10;
+      bulk.appendChild(actBtn('×10', p10 <= State.coins ? 'yellow' : 'ghost', 'bulk', it.id, '10', p10 > State.coins));
+      bulk.appendChild(actBtn('최대', it.canBuy ? 'yellow' : 'ghost', 'bulk', it.id, 'max', !it.canBuy));
+      act.appendChild(bulk);
+    }
     card.appendChild(act);
     return card;
   }
-  function doBuy(id) {
+  function doBuy(id, bulk) {
     if (!DD.Economy) return;
     var r;
-    try { r = DD.Economy.buy(id); } catch (e) { r = { ok: false, reason: '구매하지 못했어요' }; }
+    try { r = bulk && DD.Economy.buyAmmoBulk ? DD.Economy.buyAmmoBulk(id, bulk === 'max' ? 'max' : +bulk) : DD.Economy.buy(id); } catch (e) { r = { ok: false, reason: '구매하지 못했어요' }; }
     var d = (DD.Economy.dataOf && DD.Economy.dataOf(id)) || {};
     if (r && r.ok) {
       invVer++;
@@ -988,7 +1071,17 @@
     { id: 'reinforce', label: '🛡️ 벽 강화' },
     { id: 'expand', label: '🏠 증축' }
   ];
-  var houseTab = 'wall', houseKey = '';
+  var houseTab = 'wall', houseKey = '', labTabOn = false;
+  // 2부: 🧪 지하 연구소 탭(js/act2_ui.js 가 그림) — 2부가 켜졌을 때만 탭이 생긴다
+  function syncLabTab() {
+    var want = !!(DD.Act2 && DD.Act2.active && DD.Act2.active());
+    if (want === labTabOn) return;
+    labTabOn = want;
+    var tabs = HOUSE_TABS.slice(0);
+    if (want) tabs.splice(1, 0, { id: 'lab', label: '🧪 지하 연구소' });
+    else if (houseTab === 'lab') houseTab = 'wall';
+    buildTabs('house-tabs', tabs, houseTab, pickHouseTab);
+  }
   function pickHouseTab(id) {
     houseTab = id; houseKey = '';
     markTabs('house-tabs', houseTab, null);
@@ -1004,7 +1097,7 @@
     var box = $('house-content');
     if (!box) return;
     setText('house-coins', fmt(State.coins));
-    var key = houseTab + '|' + State.coins + '|' + State.expansion + '|' + State.reinforce + '|' + Math.round(State.heartHp) + '|' + segSig() + '|' + JSON.stringify((State.turrets || []).map(function (t) { return t.mountId + t.tid + t.level; })) + '|' + State.day + '|' + JSON.stringify(State.indoor || null);
+    var key = houseTab + '|' + State.coins + '|' + State.expansion + '|' + State.reinforce + '|' + Math.round(State.heartHp) + '|' + segSig() + '|' + JSON.stringify((State.turrets || []).map(function (t) { return t.mountId + t.tid + t.level; })) + '|' + State.day + '|' + JSON.stringify(State.indoor || null) + '|' + (DD.Act2 && DD.Act2.uiKey ? DD.Act2.uiKey() : '');
     if (key === houseKey) return;
     houseKey = key;
     var st = box.scrollTop;
@@ -1018,7 +1111,7 @@
       try { heartCost = H.getHeartRepairCost ? H.getHeartRepairCost() : 0; } catch (e) { }
       total += heartCost;
       var gateCost = 0, IDR = DD.Indoor;
-      if (IDR) for (var gi = 0; gi < 2; gi++) gateCost += IDR.gateRepairCost(gi);
+      if (IDR) for (var gi = -1; gi < 2; gi++) gateCost += IDR.gateRepairCost(gi);
       total += gateCost;
       var dmg = [];
       for (var i = 0; i < segs.length; i++) {
@@ -1066,6 +1159,8 @@
       box.appendChild(mk('div', 'sec', '집 안 설치대·계단 철문·금고 방어 장치는 🏠 실내 방어 탭에 있어요'));
     } else if (houseTab === 'indoor') {
       renderIndoor(box, grid);
+    } else if (houseTab === 'lab' && DD.Act2UI && DD.Act2UI.renderLab) {
+      DD.Act2UI.renderLab(box, grid, { mk: mk, actBtn: actBtn, iconBox: iconBox, fmt: fmt, mountCard: mountCard, gateCard: gateCard });
     } else if (houseTab === 'reinforce') {
       var R = D().reinforce || {};
       var ord = ['r_wood', 'r_brick', 'r_steel', 'r_titanium'];
@@ -1169,7 +1264,7 @@
     return card;
   }
   function gateCard(g) {
-    var I = DD.Indoor, gd = (D().indoor || {}).gate || {}, o = I.gate(g), max = I.gateMax();
+    var I = DD.Indoor, gd = (D().indoor || {}).gate || {}, o = I.gate(g), max = I.gateMax(g);
     var card = mk('div', 'card'); card.setAttribute('data-card', 'in_gate' + g);
     card.appendChild(iconBox('tex_door', 'r_'));
     var tx = mk('div', 'tx');
@@ -1415,6 +1510,10 @@
         var rg = DD.Indoor ? DD.Indoor.repairGate(parseInt(id, 10) || 0) : { ok: false };
         ok = !!(rg && rg.ok); msg = ok ? '🔧 ' + rg.msg : '⚠ ' + ((rg && rg.reason) || '할 수 없어요');
         id = 'in_gate' + id;
+      } else if (act === 'act2' && DD.Act2) {
+        var r3 = DD.Act2.act(id, arg);
+        ok = !!(r3 && r3.ok); msg = ok ? '✅ ' + (r3.msg || '완료') : '⚠ ' + ((r3 && r3.reason) || '할 수 없어요');
+        invVer++;
       } else if (act === 'buyHouse') {
         var r2 = E.buy ? E.buy(id) : { ok: false };
         ok = r2 && r2.ok;
@@ -1439,6 +1538,7 @@
     State.state = 'house';
     openPanel = 'house';
     syncOverlayClass();
+    syncLabTab();
     // 부서진 곳이 있으면 수리 탭부터
     markTabs('house-tabs', houseTab, null);
     setFoot('벽 수리 · 터렛 배치 · 강화 · 증축 · 실내 방어를 할 수 있어요', '');
@@ -1649,7 +1749,7 @@
     hideScreens();
     State.day = Math.max(16, State.day || 16); // daynight.js 가 15일차 밤 끝에 이미 16으로 올림
     if (DD.DayNight) DD.DayNight.startDay();
-    showBanner('♾ 무한 모드 시작!', 'info', 2500);
+    showBanner(DD.Act2 && DD.Act2.active && DD.Act2.active() ? '🧪 2부 「잠들지 않는 마을」 시작!' : '♾ 무한 모드 시작!', 'info', 2500);
     pointerLock(true);
   }
 
@@ -1761,8 +1861,9 @@
 
     buildTabs('shop-tabs', SHOP_TABS, shopTab, pickShopTab);
     buildTabs('house-tabs', HOUSE_TABS, houseTab, pickHouseTab);
-    delegate($('shop-items'), function (b, act, id) {
+    delegate($('shop-items'), function (b, act, id, arg) {
       if (act === 'buy') doBuy(id);
+      else if (act === 'bulk') doBuy(id, arg);
       else if (act === 'full') {
         var fm = '설치대가 가득 찼어요 — 🏠 집 관리 › 🎯 터렛 배치에서 교체·판매(50% 환불)할 수 있어요';
         setFoot('⚠ ' + fm, 'bad');
@@ -1928,7 +2029,7 @@
   UI.refreshPowerNote = refreshPowerNote;
   UI.showToast = showToast;
   UI.showBanner = showBanner;
-  UI.showAI = showAI;
+  UI.showAI = showAI; UI.aiOpen = aiOpen; UI.flushAI = flushAI;
   UI.hideAI = hideAI;
   UI.isTouch = isTouch;
 })();

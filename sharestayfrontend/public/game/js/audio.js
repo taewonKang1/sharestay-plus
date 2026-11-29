@@ -323,7 +323,73 @@
     // ------------------------------------------------------------------
     // 총소리 (총마다 다름)
     // ------------------------------------------------------------------
+    // ⭐ 전설 무기 총소리(전부 합성 — 파일 없음)
+    // 이 총에 산 전설 파츠 id 가 있나(소리를 더 크고 무겁게)
+    function ownsOp(id) { var l = S().inv && S().inv.opOwned; return !!(l && l.indexOf(id) !== -1); }
+    function playPop(a) {   // 고폭탄 작은 폭발(전설 파츠)
+        if (!canPlay('pop', 0.06)) return;
+        var sp = a && typeof a.x === 'number' ? spatial(a.x, a.y) : { gain: 1, pan: 0, lp: 6000 };
+        var g = clamp(sp.gain * 1.4, 0.2, 0.9), big = a && a.r >= 1.5, t = ctx.currentTime;
+        noise({ t: t, dur: big ? 0.6 : 0.22, peak: (big ? 0.7 : 0.45) * g, type: 'lowpass', freq: Math.min(big ? 1800 : 2600, sp.lp), freqEnd: 200, pan: sp.pan, verb: 0.3 });
+        tone({ t: t, type: 'sine', freq: big ? 70 : 110, freqEnd: 30, dur: big ? 0.4 : 0.15, peak: (big ? 0.7 : 0.4) * g, pan: sp.pan * 0.5 });
+    }
+    function playLegendShoot(gid) {
+        var t;
+        t = ctx.currentTime;
+        // 전설 파츠 소리 층: 과충전 테슬라 = 낮은 굉음, 열화우라늄 바렛 = 더 깊은 쿵, 미니건 6,000RPM = 높은 모터 울음
+        if (gid === 'g_tesla' && ownsOp('o_tes_cap') && canPlay('legop', 0.2)) { tone({ t: t, type: 'sawtooth', freq: 45, freqEnd: 25, dur: 0.5, peak: 0.35, filter: { type: 'lowpass', freq: 300 } }); noise({ t: t, dur: 0.4, peak: 0.25, type: 'bandpass', freq: 6000, freqEnd: 1500, q: 0.6 }); }
+        if (gid === 'g_barrett' && ownsOp('o_bar_du') && canPlay('legop', 0.2)) tone({ t: t, type: 'sine', freq: 48, freqEnd: 18, dur: 0.9, peak: 0.6 });
+        if (gid === 'g_minigun' && ownsOp('o_mini_ins') && canPlay('legop', 0.25)) tone({ t: t, type: 'sawtooth', freq: 620, freqEnd: 580, dur: 0.25, peak: 0.05, filter: { type: 'bandpass', freq: 900 } });
+        switch (gid) {
+            case 'g_minigun':   // 초당 40발: 몇 발을 한 '부르르'로 묶음(소리 수 제한)
+                if (!canPlay('minigun', 0.05)) return true;
+                t = ctx.currentTime;
+                noise({ t: t, dur: 0.06, peak: 0.42, type: 'bandpass', freq: 1500 * rand(0.94, 1.06), q: 0.7 });
+                tone({ t: t, type: 'sawtooth', freq: 95, freqEnd: 60, dur: 0.06, peak: 0.16, filter: { type: 'lowpass', freq: 700 } });
+                return true;
+            case 'g_aa12':      // 굵은 산탄 + 불꽃 쉬익
+                if (!canPlay('shoot', 0.035)) return true;
+                t = ctx.currentTime;
+                noise({ t: t, dur: 0.3, peak: 0.85, type: 'lowpass', freq: 2400, freqEnd: 400, q: 0.6, verb: 0.3 });
+                tone({ t: t, type: 'sine', freq: 105, freqEnd: 36, dur: 0.24, peak: 0.8 });
+                noise({ t: t + 0.02, dur: 0.45, peak: 0.18, type: 'bandpass', freq: 3200, freqEnd: 1200, q: 0.5 });
+                return true;
+            case 'g_barrett':   // .50 BMG: 아주 낮고 긴 폭음 + 메아리
+                if (!canPlay('shoot', 0.035)) return true;
+                t = ctx.currentTime;
+                noise({ t: t, dur: 0.06, peak: 0.8, type: 'highpass', freq: 1800 });
+                tone({ t: t, type: 'sine', freq: 70, freqEnd: 24, dur: 0.6, peak: 1.0 });
+                noise({ t: t, dur: 1.3, peak: 0.35, type: 'lowpass', freq: 1200, freqEnd: 180, verb: 0.9 });
+                noise({ t: t + 0.35, dur: 0.04, peak: 0.2, type: 'bandpass', freq: 1800, q: 3 });
+                return true;
+            case 'g_m32':       // 40mm '퉁' + 실린더 돌아가는 딸깍
+                if (!canPlay('shoot', 0.035)) return true;
+                t = ctx.currentTime;
+                tone({ t: t, type: 'sine', freq: 140, freqEnd: 55, dur: 0.16, peak: 0.75 });
+                noise({ t: t, dur: 0.12, peak: 0.4, type: 'lowpass', freq: 900, q: 0.8 });
+                noise({ t: t + 0.18, dur: 0.03, peak: 0.2, type: 'bandpass', freq: 2600, q: 4 });
+                return true;
+            case 'g_tesla':     // 충전 윙 → 전기 방전 딱
+                if (!canPlay('shoot', 0.035)) return true;
+                t = ctx.currentTime;
+                tone({ t: t, type: 'sawtooth', freq: 3200, freqEnd: 300, dur: 0.22, peak: 0.22, filter: { type: 'lowpass', freq: 5000, freqEnd: 900 } });
+                noise({ t: t, dur: 0.16, peak: 0.45, type: 'highpass', freq: 4200 });
+                tone({ t: t, type: 'square', freq: 60, freqEnd: 40, dur: 0.2, peak: 0.25, filter: { type: 'lowpass', freq: 400 } });
+                tone({ t: t + 0.05, type: 'sine', freq: 1800, freqEnd: 2600, dur: 0.25, peak: 0.08, verb: 0.5 });
+                return true;
+        }
+        return false;
+    }
+    // 미니건 총열 회전: 켜면 올라가는 윙, 끄면 내려가는 윙
+    function playSpin(p) {
+        if (!running() || !p || p.gid !== 'g_minigun' && S().weapon !== 'g_minigun') return;
+        var t = ctx.currentTime;
+        if (p.on) tone({ t: t, type: 'sawtooth', freq: 80, freqEnd: 420, dur: 0.5, peak: 0.12, filter: { type: 'lowpass', freq: 1400 } });
+        else tone({ t: t, type: 'sawtooth', freq: 400, freqEnd: 60, dur: 0.9, peak: 0.1, filter: { type: 'lowpass', freq: 1200, freqEnd: 300 } });
+    }
+
     function playShoot(gid) {
+        if (playLegendShoot(gid)) return;
         if (!canPlay('shoot', 0.035)) return;
         var t = ctx.currentTime;
         var pv = rand(0.96, 1.04);
@@ -948,6 +1014,7 @@
         bus.on('weapon:fired', safe(function (p) { playShoot(p && p.gid); }));
         bus.on('weapon:reload', safe(function (p) { playMagOut(p && p.gid); }));
         bus.on('weapon:switch', safe(function () { playSwitch(); }));
+        bus.on('weapon:spin', safe(playSpin));
         bus.on('zombie:hit', safe(playZombieHit));
         bus.on('zombie:killed', safe(playZombieDeath));
         bus.on('zombie:spawn', safe(playZombieSpawn));
@@ -1005,6 +1072,7 @@
         whit: function () { playWallHit(null); },
         broken: function () { playSegmentBroken(null); },
         heart: playHeartHit,
+        pop: playPop,
         explosion: function (a) { playExplosion(a && typeof a.x === 'number' ? a : null); },
         electric: playElectric,
         freeze: playFreeze,
@@ -1082,6 +1150,9 @@
         isMuted: function () { return muted; },
         isRunning: running,
         getVolume: function () { return masterVol; },
+        // 2부(js/act2_audio.js) 같은 확장이 같은 합성기로 소리를 더함: register(name, fn) → play(name)
+        register: function (name, fn) { if (name && typeof fn === 'function' && !NAMED[name]) NAMED[name] = fn; },
+        synth: { tone: tone, noise: noise, chime: chime, spatial: spatial, canPlay: canPlay, running: running, now: function () { return ctx ? ctx.currentTime : 0; } },
         // main.js 루프가 부르지 않아도 자체 타이머(100ms)로 돈다. 불러도 중복 없음.
         update: function () {
             if (!running()) return;

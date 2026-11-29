@@ -10,7 +10,8 @@ export const RAIL = 0.34;       // 발코니·계단 난간 높이(층 단위)
 // 좀비 키(층 단위). weapons.js 판정이 Render.zombieHeight 로 이것을 쓴다(그림과 판정이 같은 크기).
 export const ZH = {
     z_slow: 0.6, z_runner: 0.58, z_tank: 0.7, z_splatter: 0.6, z_remote: 0.6, z_sparkle: 0.57,
-    z_boss_grant: 0.92, z_boss_demon: 0.72, z_boss_hybrid: 0.98
+    z_boss_grant: 0.92, z_boss_demon: 0.72, z_boss_hybrid: 0.98,
+    z_lab: 0.58, z_hazmat: 0.64, z_boss_choi: 1.0, z_heli: 0.75
 };
 export function zH(z) { return ZH[z && z.type] || 0.6; }
 

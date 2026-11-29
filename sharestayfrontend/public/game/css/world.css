@@ -1,0 +1,39 @@
+/* 지상 마을(js/world.js): 바리케이드 안내·마을 전체 지도 */
+#world-hint{position:absolute;left:50%;top:58%;transform:translateX(-50%);display:none;pointer-events:none;z-index:6;
+  background:rgba(12,16,32,.86);color:#f4ecd8;border:2px solid #ffb02e;border-radius:12px;padding:8px 14px;
+  font-size:14px;font-weight:700;max-width:min(92vw,520px);text-align:center;line-height:1.35;}
+#world-hint.on{display:block;}
+#world-hint b{color:#ffd23f;}
+body.touch #world-hint{top:auto;bottom:calc(250px + var(--safe-b, 0px));font-size:13px;padding:6px 10px;}
+#minimap{cursor:pointer;pointer-events:auto;}
+#world-map{position:fixed;inset:0;z-index:60;display:none;background:rgba(4,6,14,.72);align-items:center;justify-content:center;}
+#world-map.on{display:flex;}
+#world-map .wm-card{background:#121828;border:2px solid #3a4a6a;border-radius:14px;width:min(96vw,980px);max-height:94vh;display:flex;flex-direction:column;
+  color:#e8ecf4;box-shadow:0 10px 40px rgba(0,0,0,.6);}
+#world-map .wm-head{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid #2a3450;font-size:17px;}
+#world-map .wm-x{min-height:36px;font-size:14px;padding:4px 14px;}
+#world-map .wm-body{display:flex;gap:12px;padding:10px;min-height:0;overflow:hidden;}
+#world-map .wm-cvw{flex:0 0 auto;width:min(62vw,80vh);aspect-ratio:1/1;overflow:auto;border-radius:8px;background:#0d120c;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch;}
+#world-map .wm-cv{display:block;width:100%;height:auto;image-rendering:pixelated;}
+#world-map .wm-z{min-height:36px;font-size:14px;padding:4px 12px;}
+#world-map .wm-side{flex:1 1 220px;min-width:0;overflow:auto;font-size:13px;}
+#world-map .wm-t{font-weight:900;color:#ffd23f;margin:4px 0 6px;}
+#world-map .wm-row{padding:4px 0;border-bottom:1px solid #222c44;color:#b8c0d0;}
+#world-map .wm-row.open{color:#e8ffe8;}
+#world-map .wm-row small{color:#8a94a8;}
+#world-map .wm-notes{margin-top:10px;}
+#world-map .wm-note{display:block;width:100%;text-align:left;background:#1c2438;color:#f0e8d8;border:1px solid #33405e;border-radius:8px;
+  padding:6px 8px;margin:4px 0;font-size:13px;cursor:pointer;}
+@media (max-width:700px) and (min-height:521px){
+  #world-map .wm-body{flex-direction:column;overflow:auto;}
+  #world-map .wm-cvw{width:min(92vw,60vh);align-self:center;}
+}
+/* 가로 폰(844×390 등): 지도를 화면 높이 거의 다(≈88vh)로, 목록은 옆에 */
+@media (max-height:520px){
+  #world-map .wm-card{width:98vw;max-height:98vh;border-radius:10px;}
+  #world-map .wm-head{padding:3px 10px;font-size:14px;}
+  #world-map .wm-x,#world-map .wm-z{min-height:30px;font-size:12px;padding:2px 10px;}
+  #world-map .wm-body{flex-direction:row;padding:4px 6px;gap:8px;}
+  #world-map .wm-cvw{width:min(92vw,calc(98vh - 46px));}
+  #world-map .wm-side{font-size:12px;}
+}
