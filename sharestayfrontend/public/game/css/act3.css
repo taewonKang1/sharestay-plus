@@ -96,3 +96,4 @@ body:not(.touch) #btn-act3{right:16px;bottom:96px;}
 #a3-target .a3t-mis .a3t-empty,#a3-target .a3t-mis [data-asm]{grid-column:1 / -1;}
 #a3-target .a3t-m{min-height:30px;font-size:12px;padding:2px 5px;white-space:normal;line-height:1.15;word-break:keep-all;}
 @media (max-height:520px){ #a3-target .a3t-m{min-height:27px;font-size:11px;} #a3-target .a3t-sel{font-size:11.5px;padding:3px 6px;} #a3-target .a3t-empty{font-size:10.5px;} }
+body.a3cam #hud-container,body.a3cam #top-center,body.a3cam #mobile-controls,body.a3cam #btn-act3,body.a3cam #toast-container{visibility:hidden;}

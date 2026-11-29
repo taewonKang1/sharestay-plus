@@ -261,6 +261,9 @@
   function onCam(p) {
     var b = ensureCam();
     b.classList.toggle('on', !!(p && p.on));
+    var was = document.body.classList.contains('a3cam');
+    document.body.classList.toggle('a3cam', !!(p && p.on));   // 미사일 카메라 중엔 HUD(좀비 방향·웨이브 안내)·알림·🚀 숨김
+    if (was && !(p && p.on) && DD.UI && DD.UI.flushToasts) DD.UI.flushToasts();
     b.textContent = p && p.icbm ? '⏭ 건너뛰기' : '⏭ 돌아가기';
   }
   function flash(p) {

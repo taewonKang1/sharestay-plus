@@ -150,9 +150,26 @@
     if (d < 50) d = d * 1000; // 초 단위로 보낸 경우
     return Math.max(1200, Math.min(3000, d));
   }
+  // 미사일 카메라 중(body.a3cam)엔 알림을 미뤘다가 카메라가 끝나면 차례로(최대 4개, 착탄 결과 우선)
+  var camQ = [];
+  var WAVE_RE = /몰려온다|몰려와|웨이브/;
+  function flushToasts() {
+    // 배너(명중·공장·미션)를 먼저: 착탄 결과가 있으면 그것, 없으면 마지막 것 하나
+    var bq = camBan; camBan = [];
+    var pick = bq.filter(function (q) { return /명중|무너|붕괴|공장/.test(q[0]); }).pop() || bq[bq.length - 1];
+    var delay0 = 0;
+    if (pick) { showBanner(pick[0], pick[1], pick[2]); delay0 = 1200; }
+    var q = camQ; camQ = [];
+    var lastWave = null;   // 지난 웨이브 안내는 마지막 것 하나만
+    q = q.filter(function (t) { if (WAVE_RE.test(t[0])) { lastWave = t; return false; } return true; });
+    if (lastWave) q.push(lastWave);
+    q.sort(function (a, b) { return (/명중|붕괴|잔해|발사/.test(b[0]) ? 1 : 0) - (/명중|붕괴|잔해|발사/.test(a[0]) ? 1 : 0); });
+    q.slice(0, 4).forEach(function (t, i) { setTimeout(function () { showToast(t[0], t[1], t[2]); }, 250 + delay0 + i * 1500); });
+  }
   function showToast(text, duration, kind) {
     if (!text) return;
     text = String(text);
+    if (document.body.classList.contains('a3cam')) { if (!camQ.some(function (t) { return t[0] === text; })) camQ.push([text, duration, kind]); if (camQ.length > 12) camQ.shift(); return; }
     // 안내 카드가 같은 내용을 보여 주는 동안 '🚪 문 밖…' 류 토스트는 생략 (중복 방지)
     if (coachId && /^🚪|문 밖/.test(text)) return;
     if (overlayOpen()) { setFoot(text, kind === 'bad' || /부족|없어요|못|닫혀|열려요/.test(text) ? 'bad' : 'ok'); return; }
@@ -183,9 +200,11 @@
 
   // ---------------------------------------------------------------- 배너 (위 가운데, 큰 글씨)
   var bannerTimer = null;
+  var camBan = [];
   function showBanner(text, type, ms) {
     var b = $('banner');
     if (!b || !text) return;
+    if (document.body.classList.contains('a3cam')) { camBan = camBan.filter(function (q) { return q[0] !== text; }); camBan.push([String(text), type, ms]); if (camBan.length > 3) camBan.shift(); return; }
     b.textContent = text;
     b.className = 'on ' + (type || 'info');
     clearTimeout(bannerTimer);
@@ -2080,6 +2099,7 @@
   UI.closeOverlay = closeOverlay;
   UI.togglePause = togglePause;
   UI.floatOpen = floatOpen;
+  UI.flushToasts = flushToasts;
   UI.pointerLock = pointerLock;
   UI.refreshPowerNote = refreshPowerNote;
   UI.showToast = showToast;
