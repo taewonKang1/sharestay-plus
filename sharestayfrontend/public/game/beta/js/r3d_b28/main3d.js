@@ -342,7 +342,7 @@ function placeCamera(isMenu, vm) {
     const pmin = (S.floor | 0) > 0 ? -PITCH_MIN_UP : -PITCH_MAX;
     const pitch = clamp(+S.pitch || 0, pmin, PITCH_MAX);
     let ex = S.px, ey = (fz + EYE) * FH, ez = S.py;
-    if (DD.Roof && DD.Roof.manning && DD.Roof.manning()) ey += 0.32;   // 높은 기관총 받침대: 총 뒤 눈높이로 올라섬
+    if (DD.Roof && DD.Roof.manning && DD.Roof.manning()) ey += 1.12;   // 높은 기관총 받침대: 총 뒤 눈높이로 올라섬
     const shake = Math.max((vm && vm.shake) ? vm.shake : 0, Math.min(1, shakeT * 2.2));
     if (shake > 0) { ex += (Math.random() - 0.5) * shake * 0.05; ey += (Math.random() - 0.5) * shake * 0.05; }
     // 위층 창가에서 내려다보면 몸을 창밖으로 내민다(카메라가 창 구멍을 지나 벽판 바깥까지) — 창턱·안벽에 마당이 가리지 않게

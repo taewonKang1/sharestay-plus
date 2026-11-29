@@ -21,7 +21,7 @@
     nest: [{ price: 1500, day: 4, dmg: 14, heat: 0.05 }, { price: 3200, day: 8, dmg: 23, heat: 0.038 }],
     tank: { price: 900, day: 3 },
     flare: { price: 220, day: 3, max: 3 },
-    nestRof: 10, nestRange: 40, plungeCone: 0.06, heliMul: 2.2, cool: 0.4, overRelease: 0.3,
+    nestRof: 10, nestRange: 48, plungeCone: 0.06, heliMul: 2.2, cool: 0.4, overRelease: 0.3,
     sniperMul: 1.25, sniperZoom: 1.3,
     climbDay: 6
   };
@@ -277,7 +277,7 @@
     var s = S(), zs = s.zombies || [], Mp = DD.Map, vfl = s.floor | 0, out = [];
     var cs = Math.cos(a), sn = Math.sin(a);
     var R = DD.Render, VS = R && R.floorH ? R.floorH() : 1;
-    var hgt = ((typeof s.pz === 'number' && isFinite(s.pz)) ? s.pz : vfl) + 0.52 + 0.4;   // 눈 + 받침대 높이(층 단위)
+    var hgt = ((typeof s.pz === 'number' && isFinite(s.pz)) ? s.pz : vfl) + 0.52 + 0.75;   // 눈 + 받침대 높이(층 단위, 카메라 +1.12 ÷ 1.5)
     var tp = Math.tan(Math.max(-1.2, Math.min(0, +s.pitch || 0)));
     var want = tp < -0.04 ? hgt * VS / -tp : 0;
     for (var i = 0; i < zs.length; i++) {

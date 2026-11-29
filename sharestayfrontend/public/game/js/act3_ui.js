@@ -14,6 +14,12 @@
     el.addEventListener('click', function (e) { e.stopPropagation(); if (Date.now() - t0 > 400) fn(e); });
   }
   function say(r) { if (!r) return; DD.Bus.emit('toast', { text: r.ok ? '✅ ' + (r.msg || '완료') : '⚠ ' + (r.reason || '할 수 없어요'), duration: 2200 }); if (r.ok) snd('ok'); else snd('no'); }
+  // 창에 닿은 터치·마우스는 창 안 단추가 먼저 받고, 창 밖(게임 조작)으로는 안 넘어감
+  function guard(el) {
+    ['touchstart', 'touchmove', 'touchend', 'mousedown', 'mouseup', 'pointerdown', 'wheel'].forEach(function (ev) {
+      el.addEventListener(ev, function (e) { e.stopPropagation(); }, ev === 'touchmove' ? { passive: true } : false);
+    });
+  }
   function unlock() { if (document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) { } } }
 
   // ---------------------------------------------------------------- 🚀 미사일 기지 창
@@ -22,7 +28,7 @@
     if (panel) return panel;
     panel = mk('div', ''); panel.id = 'a3-panel';
     panel.innerHTML = '<div class="a3-card"><div class="a3-hd"><b>🚀 미사일 기지</b><span class="a3-coins"></span><span class="a3-tabs"></span><button class="btn a3-x" type="button">닫기</button></div><div class="a3-goal"></div><div class="a3-body"></div></div>';
-    document.body.appendChild(panel);
+    document.body.appendChild(panel); guard(panel);
     tapOn(panel.querySelector('.a3-x'), close);
     panel.addEventListener('click', function (e) { if (e.target === panel) close(); });
     var tabs = panel.querySelector('.a3-tabs');
@@ -47,7 +53,14 @@
     if (t) tab = t;
     ensure().classList.add('on'); key = ''; render(); unlock();
   }
-  function close() { if (panel) panel.classList.remove('on'); }
+  // 창을 닫고 게임으로 돌아오면 PC 는 마우스를 다시 고정(시점 조작) — 다른 창이 남아 있으면 그대로
+  function relock() {
+    setTimeout(function () {
+      var st = S().state;
+      if ((st === 'day' || st === 'night') && !isOpen() && !(tp && tp.classList.contains('on')) && DD.UI && DD.UI.pointerLock && !(DD.UI.floatOpen && DD.UI.floatOpen())) DD.UI.pointerLock(true);
+    }, 30);
+  }
+  function close() { if (panel && panel.classList.contains('on')) { panel.classList.remove('on'); relock(); } }
   function isOpen() { return !!(panel && panel.classList.contains('on')); }
   function btn(label, what, arg, ok, cls) { var b = mk('button', 'btn ' + (ok ? (cls || 'yellow') : 'ghost'), label); b.setAttribute('data-a3', what); if (arg != null) b.setAttribute('data-arg', arg); if (!ok) b.disabled = true; return b; }
   function row(icon, name, desc, extra, btns, cls) {
@@ -115,18 +128,37 @@
     tp = mk('div', ''); tp.id = 'a3-target';
     tp.innerHTML = '<div class="a3t-card"><div class="a3t-hd"><b>🎯 표적 지도</b><span class="a3t-cd"></span><button class="btn a3t-x" type="button">닫기</button></div>' +
       '<div class="a3t-body"><div class="a3t-cvw"><canvas class="a3t-cv"></canvas></div><div class="a3t-side"><div class="a3t-sel">건물을 누르세요</div><div class="a3t-mis"></div><button class="btn red a3t-go" type="button">🚀 발사</button></div></div></div>';
-    document.body.appendChild(tp);
+    document.body.appendChild(tp); guard(tp);
+    tp.addEventListener('click', function (e) { if (e.target === tp) closeTarget(); });
     tapOn(tp.querySelector('.a3t-x'), closeTarget);
     tapOn(tp.querySelector('.a3t-go'), fireSel);
     var cv = tp.querySelector('.a3t-cv');
     var pick = function (cx, cy) {
       var r = cv.getBoundingClientRect(), b = bounds(); if (!b) return;
       var x = b.x0 + (cx - r.left) / r.width * b.w, y = b.y0 + (cy - r.top) / r.height * b.h;
-      choose(x, y); draw();
+      try { choose(x, y); } catch (er) { sel = null; if (window.console) console.warn('act3 표적 고르기', er); }
+      if (sel) snd('pick');
+      sideUI(true); draw();
     };
     cv.addEventListener('click', function (e) { pick(e.clientX, e.clientY); });
     cv.addEventListener('touchend', function (e) { if (e.changedTouches && e.changedTouches.length === 1) { e.preventDefault(); pick(e.changedTouches[0].clientX, e.changedTouches[0].clientY); } }, { passive: false });
-    tp.querySelector('.a3t-mis').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-m]') : null; if (b) { pickM = b.getAttribute('data-m'); sideUI(); draw(); } });
+    var misBox = tp.querySelector('.a3t-mis'), misT = 0;
+    var misPick = function (e) {
+      var g = e.target && e.target.closest ? e.target.closest('[data-asm]') : null;
+      if (g) { closeTarget(); open('asm'); return; }
+      var b = e.target && e.target.closest ? e.target.closest('[data-m]') : null; if (!b) return;
+      var id = b.getAttribute('data-m'), A = X(), a = A.state(), M = A.MIS.filter(function (q) { return q.id === id; })[0];
+      if (M && !(a.mis[id] > 0)) {
+        var need = [];
+        if (a.lab < M.lab) need.push('🏗 공사 탭 연구소 ' + M.lab + '단계');
+        if (a.rail < M.rail) need.push('🏗 옥상 발사대 ' + M.rail + '단계');
+        need.push('🛠 조립 탭에서 조립');
+        say({ ok: false, reason: M.name.replace(/ 「.*/, '') + ' 0발 — ' + need.join(' → ') }); return;
+      }
+      pickM = id; snd('pick'); sideUI(true); draw();
+    };
+    misBox.addEventListener('touchend', function (e) { misT = Date.now(); e.preventDefault(); misPick(e); });
+    misBox.addEventListener('click', function (e) { if (Date.now() - misT > 400) misPick(e); });
     return tp;
   }
   function bounds() { var w = DD.World; return w && w.ready && w.bounds ? w.bounds() : null; }
@@ -147,24 +179,30 @@
     if (!pickM || !a.mis[pickM]) { pickM = null; X().MIS.forEach(function (M) { if (!pickM && a.mis[M.id] > 0 && a.rail >= M.rail) pickM = M.id; }); }
     sideUI(); draw();
   }
-  function closeTarget() { if (tp) tp.classList.remove('on'); }
-  function sideUI() {
+  function closeTarget() { if (tp && tp.classList.contains('on')) { tp.classList.remove('on'); relock(); } }
+  var misKey = '';
+  function sideUI(force) {
     var A = X(), a = A.state(), box = tp.querySelector('.a3t-mis');
-    box.innerHTML = '';
-    A.MIS.forEach(function (M) {
-      if (!a.mis[M.id]) return;
-      var b = mk('button', 'btn a3t-m' + (pickM === M.id ? ' on' : '') + (a.rail < M.rail ? ' lock' : ''), M.icon + ' ' + M.name.replace(/ 「.*/, '') + ' ×' + a.mis[M.id]);
+    var mk2 = pickM + '|' + a.rail + '|' + A.MIS.map(function (M) { return a.mis[M.id] || 0; }).join(',');
+    if (force || mk2 !== misKey || !box.children.length) { misKey = mk2; box.innerHTML = '';
+    box.appendChild(mk('div', 'a3t-empty', '① 미사일 고르기 ↓  ② 지도에서 건물 누르기  ③ 🚀 발사'));
+    var any = false;
+    A.MIS.forEach(function (M) {   // 6종 모두 보임 — 0발은 회색(누르면 조립 안내)
+      var n = a.mis[M.id] || 0; if (n > 0) any = true;
+      var b = mk('button', 'btn a3t-m' + (pickM === M.id ? ' on' : '') + (n <= 0 || a.rail < M.rail ? ' lock' : ''), M.icon + ' ' + M.name.replace(/ 「.*/, '') + (n > 0 ? ' ×' + n : ' · 0발'));
       b.setAttribute('data-m', M.id); box.appendChild(b);
     });
-    if (!box.children.length) box.appendChild(mk('div', 'a3t-empty', '조립된 미사일이 없어요 — 지하 2층 조립대'));
+    if (!any) { var g = mk('button', 'btn yellow a3t-m', '🛠 미사일 조립하러 가기'); g.setAttribute('data-asm', '1'); box.appendChild(g); }
+    }
     var why = pickM ? A.fireCheck(pickM, sel) : '미사일을 고르세요';
     tp.querySelector('.a3t-sel').textContent = sel ? '🎯 ' + sel.label + (pickM === 'icbm' && !sel.factory && sel.district && DD.World.district ? ' → 구역 「' + (DD.World.district(sel.district) || {}).name + '」 통째로' : '') : '건물을 누르세요 (빨강 = 둥지)';
     var go = tp.querySelector('.a3t-go');
-    go.disabled = !!why; go.textContent = why ? '⚠ ' + why : '🚀 발사!';
+    go.classList.toggle('no', !!why); var gt = why ? '⚠ ' + why : '🚀 발사!'; if (go.textContent !== gt) go.textContent = gt;
     tp.querySelector('.a3t-cd').textContent = a.cd > 0 ? ' · 재장전 ' + Math.ceil(a.cd) + '초' : '';
   }
   function fireSel() {
-    if (!pickM || !sel) return;
+    if (!pickM) { say({ ok: false, reason: '오른쪽에서 미사일을 고르세요' }); return; }
+    if (!sel) { say({ ok: false, reason: '지도에서 건물을 먼저 누르세요' }); return; }
     var r = X().fire(pickM, sel);
     say(r);
     if (r && r.ok) { closeTarget(); snd('launch', pickM); }
@@ -174,6 +212,8 @@
     if (!tp || !tp.classList.contains('on')) return;
     var b = bounds(), cv = tp.querySelector('.a3t-cv'), w = DD.World; if (!b) return;
     cv.width = b.w * K; cv.height = b.h * K;
+    var box = cv.parentNode, bw = box.clientWidth, bh = box.clientHeight;   // 지도 칸 안에 통째로 맞춤(목록 칸을 밀어내지 않게)
+    if (bw > 20 && bh > 20) { var f = Math.min(bw / b.w, bh / b.h); cv.style.width = Math.floor(b.w * f) + 'px'; cv.style.height = Math.floor(b.h * f) + 'px'; cv.style.margin = '0 auto'; }
     var g = cv.getContext('2d');
     g.imageSmoothingEnabled = false;
     g.fillStyle = '#0d120c'; g.fillRect(0, 0, cv.width, cv.height);
@@ -230,7 +270,7 @@
   }
   function ensureHud() {
     if (hudBtn) return hudBtn;
-    hudBtn = mk('button', 'a3-hudbtn', '🚀'); hudBtn.id = 'btn-act3'; hudBtn.title = '미사일 기지 (B)';
+    hudBtn = mk('button', 'a3-hudbtn', '🚀'); hudBtn.id = 'btn-act3'; hudBtn.title = '미사일 기지 (V)';
     tapOn(hudBtn, function () { if (isOpen()) close(); else open(); });
     document.body.appendChild(hudBtn);   // 위 막대에 넣으면 가로 폰에서 날짜 상자가 ⏸ 뒤로 밀림 → 오른쪽 단추 무리 옆(계단 단추 왼쪽)
     return hudBtn;
@@ -238,7 +278,7 @@
   function tick() {
     var on = !!(X() && X().active()), st = S().state, play = st === 'day' || st === 'night';
     var hb = ensureHud();
-    hb.style.display = on && (play || st === 'shop' || st === 'house') ? '' : 'none';
+    hb.style.display = on && play ? '' : 'none';   // 상점·집 관리 화면 위에는 안 띄움(겹침)
     var gl = document.getElementById('a2-goal'); if (gl && gl.classList.contains('a3') !== on) gl.classList.toggle('a3', on);
     if (!on) { close(); closeTarget(); return; }
     if (!play) { close(); closeTarget(); }
@@ -301,6 +341,7 @@
 
   function init() {
     setInterval(tick, 400);
+    window.addEventListener('resize', function () { setTimeout(draw, 60); });
     var B = DD.Bus; if (!B) return;
     B.on('act3:cam', onCam);
     B.on('act3:flash', flash);
@@ -309,7 +350,7 @@
     B.on('act3:pick', function () { snd('pick'); });
     B.on('game:reset', function () { close(); closeTarget(); onCam({ on: false }); });
     window.addEventListener('keydown', function (e) {
-      if (e.code === 'KeyB' && !e.repeat && X() && X().active()) { var st = S().state; if (st === 'day' || st === 'night') { if (isOpen()) close(); else open(); } }
+      if (e.code === 'KeyV' && !e.repeat && X() && X().active()) { var st = S().state; if (st === 'day' || st === 'night') { if (isOpen()) close(); else open(); } }
       if (e.code === 'Escape') { close(); closeTarget(); }
     });
   }

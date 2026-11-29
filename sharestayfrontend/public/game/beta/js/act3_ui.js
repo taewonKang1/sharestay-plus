@@ -148,7 +148,13 @@
       if (g) { closeTarget(); open('asm'); return; }
       var b = e.target && e.target.closest ? e.target.closest('[data-m]') : null; if (!b) return;
       var id = b.getAttribute('data-m'), A = X(), a = A.state(), M = A.MIS.filter(function (q) { return q.id === id; })[0];
-      if (M && !(a.mis[id] > 0)) { say({ ok: false, reason: M.name.replace(/ 「.*/, '') + ' 0발 — 🚀 미사일 기지 › 🛠 조립 탭에서 만드세요' }); return; }
+      if (M && !(a.mis[id] > 0)) {
+        var need = [];
+        if (a.lab < M.lab) need.push('🏗 공사 탭 연구소 ' + M.lab + '단계');
+        if (a.rail < M.rail) need.push('🏗 옥상 발사대 ' + M.rail + '단계');
+        need.push('🛠 조립 탭에서 조립');
+        say({ ok: false, reason: M.name.replace(/ 「.*/, '') + ' 0발 — ' + need.join(' → ') }); return;
+      }
       pickM = id; snd('pick'); sideUI(true); draw();
     };
     misBox.addEventListener('touchend', function (e) { misT = Date.now(); e.preventDefault(); misPick(e); });

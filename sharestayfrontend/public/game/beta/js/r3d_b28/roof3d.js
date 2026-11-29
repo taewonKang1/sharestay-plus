@@ -105,11 +105,13 @@ export class Roof3D {
                 const a = Math.PI * (i / 6), sx = Math.cos(a) * 0.62, sz = Math.sin(a) * 0.62 * out;
                 for (let k = 0; k < 2; k++) gs.push(boxGeo(0.3, 0.13, 0.18, px + sx, top + 0.07 + k * 0.13, pz + sz, k ? 0xb59a6a : 0xa48a5c));
             }
-            const post = mergeGeometries([cylGeo(0.05, 0.08, 0.55, 8, px, top + 0.28, pz, 0x4a5058)]);
+            // 높은 받침대(철탑 기둥 + 세 다리) — 아래 마당까지 내리꽂아 쏨
+            const post = mergeGeometries([cylGeo(0.06, 0.09, 1.75, 8, px, top + 0.88, pz, 0x4a5058),
+                ...[0, 2.09, 4.19].map(t => cylGeo(0.03, 0.035, 1.1, 6, px + Math.cos(t) * 0.22, top + 0.55, pz + Math.sin(t) * 0.22, 0x3d4248))]);
             if (this.post) { this.root.remove(this.post); this.post.geometry.dispose(); }
             this.post = new THREE.Mesh(post, this.mat); this.root.add(this.post);
             gs.push(cylGeo(0.22, 0.26, 0.05, 10, px, top + 0.025, pz, 0x3d4248));
-            this.pivot = { x: px, y: top + 0.62, z: pz, out };
+            this.pivot = { x: px, y: top + 1.8, z: pz, out };
         }
         // 물탱크 텃밭
         if (r.tank) {
@@ -132,9 +134,14 @@ export class Roof3D {
         const pt = +S.pitch || 0, cp = Math.cos(pt);
         const dx = Math.cos(p.a) * cp, dy = Math.sin(pt), dz = Math.sin(p.a) * cp;
         const gp = this.gun.position, sx = gp.x + dx * 0.85, sy = gp.y + 0.01 + dy * 0.85, sz = gp.z + dz * 0.85;
-        const L = Math.max(1, Math.min(28, p.len || 12));
-        const l = L * (0.85 + Math.random() * 0.15);
-        this.tr.push({ a: [sx, sy, sz], b: [gp.x + dx * l, gp.y + dy * l, gp.z + dz * l], t: 0 });
+        if (p.to) {   // 내리꽂는 사격: 총구 → 맞은 좀비 몸통
+            const ty = (p.to.fl || 0) * FH + 0.45 * FH;
+            this.tr.push({ a: [sx, sy, sz], b: [p.to.x + (Math.random() - 0.5) * 0.2, ty, p.to.y + (Math.random() - 0.5) * 0.2], t: 0 });
+        } else {
+            const L = Math.max(1, Math.min(40, p.len || 12));
+            const l = L * (0.85 + Math.random() * 0.15);
+            this.tr.push({ a: [sx, sy, sz], b: [gp.x + dx * l, gp.y + dy * l, gp.z + dz * l], t: 0 });
+        }
         if (this.tr.length > TR_N) this.tr.shift();
         this.flashT = 0.05;
     }

@@ -91,3 +91,8 @@ body:not(.touch) #btn-act3{right:16px;bottom:96px;}
 #a3-target .a3t-go{flex:0 0 auto;width:100%;}
 @media (max-height:520px){ #a3-target .a3t-card{height:98vh;max-height:98vh;} #a3-target .a3t-body{grid-template-columns:minmax(0,1fr) clamp(190px,34%,260px);} }
 @media (max-width:600px) and (min-height:521px){ #a3-target .a3t-body{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto;} #a3-target .a3t-side{max-height:42vh;} }
+/* 미사일 단추 2줄 배치: 6종이 스크롤 없이 한눈에(휴대폰 가로 포함) */
+#a3-target .a3t-mis{display:grid;grid-template-columns:1fr 1fr;gap:4px;align-content:start;}
+#a3-target .a3t-mis .a3t-empty,#a3-target .a3t-mis [data-asm]{grid-column:1 / -1;}
+#a3-target .a3t-m{min-height:30px;font-size:12px;padding:2px 5px;white-space:normal;line-height:1.15;word-break:keep-all;}
+@media (max-height:520px){ #a3-target .a3t-m{min-height:27px;font-size:11px;} #a3-target .a3t-sel{font-size:11.5px;padding:3px 6px;} #a3-target .a3t-empty{font-size:10.5px;} }
