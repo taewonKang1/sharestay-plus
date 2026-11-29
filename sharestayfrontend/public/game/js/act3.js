@@ -51,7 +51,7 @@
     { id: 'thermo', name: '열압력탄 「찜질방」', icon: '🔥', lab: 3, rail: 2, fee: 900, need: { frame: 2, fuel: 3, war: 3, chip: 2 },
       dmg: 5200, r: 11, br: 11, apex: 18, spd: 28, desc: '큰 불덩이 — 반경 11칸 안 모든 건물·좀비' },
     { id: 'icbm', name: 'ICBM 「새벽별」 대륙간 탄도미사일', icon: '☄', lab: 4, rail: 3, fee: 3000, need: { frame: 4, fuel: 6, war: 4, chip: 3, rv: 1, core: 1 },
-      dmg: 1e9, r: 40, br: 0, apex: 260, dur: 13, district: 1, desc: '우주까지 올라갔다 떨어져요. 구역 하나를 통째로 + 백신 안개 · 강 건너 공장은 이것만 · 하루 한 발' }
+      dmg: 1e9, r: 40, br: 0, apex: 260, dur: 13, district: 1, desc: '우주까지 올라갔다 떨어져요. 구역 하나를 통째로 + 백신 안개 · 강 건너 공장은 이것만' }
   ];
   var LAB = [
     { id: 'M1', name: '지하 2층 굴착 · 화물 승강기', price: 4000, icon: '⛏', desc: '지하 연구실 북서쪽에 화물 승강기를 놓고 한 층 더 파 내려가요. 할아버지 노트에 적힌 「불꽃놀이 연구소」 자리예요' },
@@ -62,7 +62,7 @@
   var RAIL = [
     { id: 'R1', name: '단발 레일 발사대', price: 2500, icon: '🛤', cd: 25, desc: '옥상 가운데 발사 레일 하나 · 소형 로켓·순항 미사일 · 재장전 25초' },
     { id: 'R2', name: '4셀 수직 발사대(VLS)', price: 7000, icon: '🗄', cd: 9, desc: '네 칸 수직 발사관 · 무거운 미사일까지 · 재장전 9초' },
-    { id: 'R3', name: 'ICBM 기립 발사대', price: 15000, icon: '🗼', cd: 9, desc: '옥상이 열리고 ICBM 이 일어서요 · ICBM 은 하루 한 발' }
+    { id: 'R3', name: 'ICBM 기립 발사대', price: 15000, icon: '🗼', cd: 9, desc: '옥상이 열리고 ICBM 이 일어서요' }
   ];
   // 둥지가 아닌 건물(이야기 장소)
   var NOT_NEST = { tower: 1, neighbor: 1, factory: 1 };
@@ -345,7 +345,6 @@
     }
     if (tgt.factory) { if (id !== 'icbm') return '공장은 강 건너 숲 속 — ICBM 만 닿아요'; if (a.factory) return '공장은 이미 무너졌어요'; }
     else if (homeNear(tgt.x, tgt.y)) return '우리 집에 너무 가까워요';
-    if (id === 'icbm' && a.icbmDay === S().day) return 'ICBM 은 하루 한 발 (내일 다시)';
     if (flying.some(function (f) { return f.id === 'icbm'; })) return 'ICBM 이 날아가는 중이에요';
     return '';
   }
