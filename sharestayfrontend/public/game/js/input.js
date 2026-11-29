@@ -67,6 +67,7 @@
     var wheelCooldown = 0;
     var weaponQueued = -1;
     var shopQueued = false;
+    var escFloat = false;
     var houseQueued = false;
     var pauseQueued = false;
     var nightQueued = false;
@@ -221,7 +222,9 @@
             houseQueued = true;
         }
         if (code === 'Escape') {
-            pauseQueued = true;
+            // 떠 있는 창(미사일 기지·표적 지도·마을 지도)이 열려 있으면 그 창만 닫힘 — 일시정지로 안 넘김(창은 같은 keydown 에서 먼저 닫혀 큐 처리 땐 이미 없음)
+            if (!escFloat) pauseQueued = true;
+            escFloat = false;
         }
         if (code === 'KeyR') {
             reloadTouch = true;
@@ -872,6 +875,8 @@
             document.addEventListener('pointerlockerror', onPointerLockError);
         }
 
+        // 캡처 단계(어떤 창 닫기보다 먼저): Esc 를 눌렀을 때 떠 있는 창이 있었는지 기억
+        window.addEventListener('keydown', function (e) { if (e.code === 'Escape') escFloat = !!(DD.UI && DD.UI.floatOpen && DD.UI.floatOpen()); }, true);
         window.addEventListener('keydown', onKeyDown);
         window.addEventListener('keyup', onKeyUp);
 
