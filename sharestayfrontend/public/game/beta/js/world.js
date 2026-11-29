@@ -119,6 +119,7 @@
       // 방 안 상자·기록·잠든 좀비(정의 표에 한 번만 더함)
       var L = def.loot || (def.loot = []), N = def.notes || (def.notes = []);
       if (R.loot && d && !L.some(function (q) { return q.id === 'L_r_' + R.id; })) L.push(Object.assign({ id: 'L_r_' + R.id, district: d.id, x: x0, y: y0 }, R.loot));
+      if (R.prize && d && !L.some(function (q) { return q.id === 'L_p_' + R.id; })) L.push(Object.assign({ id: 'L_p_' + R.id, district: d.id, x: x1, y: y1 }, R.prize));   // 방 안 특별 상자(복권 등)
       if (R.note && d && !N.some(function (q) { return q.id === 'w_r_' + R.id; })) N.push({ id: 'w_r_' + R.id, district: d.id, x: x1, y: y0, title: R.note.title, text: R.note.text });
     }
     var ls = def.links || [];
@@ -804,7 +805,8 @@
       if (c.ammo) parts = parts.concat(giveAmmo(c.ammo));
       if (c.item) { a.tools[c.item] = 1; parts.push('🧰 ' + itemName(c.item)); }
       W.ver++;
-      banner('📦 보급 상자: ' + parts.join(' · ') + (c.item && c.itemUse ? ' — ' + c.itemUse : ''), 'info', 3200);
+      if (c.label) banner(c.label + ' ' + parts.join(' · '), 'info', 4500);
+      else banner('📦 보급 상자: ' + parts.join(' · ') + (c.item && c.itemUse ? ' — ' + c.itemUse : ''), 'info', 3200);
       play('buy');
       if (DD.Bus) DD.Bus.emit('world:loot', { id: c.id, x: c.x + 0.5, y: c.y + 0.5 });
       saveSoon();

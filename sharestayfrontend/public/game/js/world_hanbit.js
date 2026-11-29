@@ -308,7 +308,7 @@
     rooms: [
       { id: 'neighbor', kind: 'house', rect: [2, -20, 8, -16], name: '박 할머니네', face: 's', loot: { coins: 300 },
         note: { title: '박 할머니의 메모', text: '지하실 보일러실 문은 옆집 하수 통로랑 이어져 있단다. 밤엔 꼭 잠가라. 냄새나는 손님이 올라온다니까.' } },
-      { id: 'laundry', kind: 'laundry', rect: [25, -21, 30, -13], name: '깨끗 세탁소', loot: { coins: 250 }, sleepers: [['z_slow', 1, 1]] },
+      { id: 'laundry', kind: 'laundry', rect: [25, -21, 30, -13], name: '깨끗 세탁소', loot: { coins: 250 }, prize: { coins: 100000000, label: '🎟 1억 원 당첨 복권! 세탁기 뒤에 꽂혀 있었어요' }, sleepers: [['z_slow', 1, 1]] },
       { id: 'shed', kind: 'shed', rect: [25, -51, 29, -46], name: '관리실', loot: { ammo: { a_rifle: 40 } } },
       { id: 'conv', kind: 'conv', rect: [43, -3, 48, 3], name: '잠깨24', face: 'w', loot: { coins: 350 },
         note: { title: '편의점 알바 일지', text: '「NIGHT ON」 또 다 팔림. 사장님 말로는 한빛제약 트럭이 새벽마다 채워 준대. 근데 마신 손님들 눈이 왜 다 빨갛지?' } },
