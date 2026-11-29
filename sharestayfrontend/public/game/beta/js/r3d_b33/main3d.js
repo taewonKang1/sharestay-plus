@@ -316,7 +316,7 @@ const cBl = new THREE.Color(), cW = new THREE.Color(0xffffff);
 function applyBlast(isMenu, inside) {
     let inv = 1, over = 0, best = null, bl = 0;
     for (const b of blasts) {
-        const L = b.t < b.att ? b.t / b.att : Math.pow(Math.max(0, 1 - (b.t - b.att) / (b.dur - b.att)), 1.6);
+        const hold = b.att + (b.dur - b.att) * 0.5, L = b.t < b.att ? b.t / b.att : b.t < hold ? 1 : (function (u) { u = Math.min(1, u); return 1 - u * u * (3 - 2 * u); })((b.t - hold) / Math.max(0.05, b.dur - hold));   // 켜짐 → 절반 동안 낮 유지 → 부드럽게 밤으로
         const l = Math.min(1, b.k * L);
         inv *= 1 - l; over = Math.max(over, b.over * L);
         if (l > bl) { bl = l; best = b; }

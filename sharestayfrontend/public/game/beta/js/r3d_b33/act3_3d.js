@@ -20,12 +20,12 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 // 폭발 세기(종류마다): E 보이는 크기 · k 밤 밝히기(1 = 낮만큼) · over 낮보다 하얗게 · dur 빛이 줄어드는 시간 · rng 밝히는 거리 ·
 // li/ld/ll 점광원(세기·거리·시간) · qa/qt 카메라 흔들림(크기·시간) · col 빛 색
 const BX = {
-    rocket: { E: 4, k: 0.6, over: 0, dur: 1.0, rng: 45, li: 260, ld: 32, ll: 0.9, qa: 0.16, qt: 0.6, col: 0xffd8a0 },
-    cruise: { E: 5, k: 0.75, over: 0, dur: 1.2, rng: 55, li: 360, ld: 38, ll: 1.0, qa: 0.2, qt: 0.7, col: 0xffd8a0 },
-    cluster: { E: 2.2, k: 0.22, over: 0, dur: 0.8, rng: 50, li: 140, ld: 22, ll: 0.6, qa: 0.08, qt: 0.4, col: 0xffe0b0 },
-    bunker: { E: 5.5, k: 0.9, over: 0, dur: 1.6, rng: 75, li: 520, ld: 46, ll: 1.3, qa: 0.32, qt: 1.0, col: 0xffc890 },
-    thermo: { E: 12, k: 1.0, over: 0.3, dur: 2.2, rng: 160, li: 950, ld: 72, ll: 1.8, qa: 0.5, qt: 1.5, col: 0xffb070, floor: 0.9 },
-    icbm: { E: 40, k: 1.0, over: 1.0, dur: 2.5, rng: 1e9, li: 3200, ld: 170, ll: 2.4, qa: 0.75, qt: 2.6, col: 0xfff2dc, floor: 1 }
+    rocket: { E: 4, k: 0.6, over: 0, dur: 1.4, rng: 45, li: 260, ld: 32, ll: 0.9, qa: 0.16, qt: 0.6, col: 0xffd8a0 },
+    cruise: { E: 5, k: 0.75, over: 0, dur: 1.7, rng: 55, li: 360, ld: 38, ll: 1.0, qa: 0.2, qt: 0.7, col: 0xffd8a0 },
+    cluster: { E: 2.2, k: 0.3, over: 0, dur: 1.2, rng: 50, li: 140, ld: 22, ll: 0.6, qa: 0.08, qt: 0.4, col: 0xffe0b0 },
+    bunker: { E: 5.5, k: 0.9, over: 0, dur: 2.3, rng: 75, li: 520, ld: 46, ll: 1.3, qa: 0.32, qt: 1.0, col: 0xffc890 },
+    thermo: { E: 12, k: 1.0, over: 0.3, dur: 3.4, rng: 160, li: 950, ld: 72, ll: 1.8, qa: 0.5, qt: 1.5, col: 0xffb070, floor: 0.9 },
+    icbm: { E: 40, k: 1.0, over: 1.0, dur: 4.2, rng: 1e9, li: 3200, ld: 170, ll: 2.4, qa: 0.75, qt: 2.6, col: 0xfff2dc, floor: 1 }
 };
 // 발사(종류마다): s 크기 · tail 꼬리 자리 · fl/fw 불꽃 길이·굵기 · rate 꼬리 연기(초당) · ts/tg/tl 연기 크기·커짐·수명 · li 엔진 빛 · ign 점화(느리게 뜨는) 시간
 const LN = {
@@ -139,9 +139,9 @@ export class Act3D {
             sh.fragmentShader = 'varying float vA;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.a *= vA;');
         };
         smat.customProgramCacheKey = () => 'a3soft';
-        this.soft = new THREE.InstancedMesh(sg, smat, SOFT_N);
-        this.soft.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.soft.frustumCulled = false; this.soft.count = 0; this.soft.setColorAt(0, _c.set(0xffffff));
-        this.root.add(this.soft);
+        this.softMesh = new THREE.InstancedMesh(sg, smat, SOFT_N);
+        this.softMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.softMesh.frustumCulled = false; this.softMesh.count = 0; this.softMesh.setColorAt(0, _c.set(0xffffff));
+        this.root.add(this.softMesh);
         this.sf = [];
         // 불티(점, 덧셈 빛)
         const pg2 = new THREE.BufferGeometry();
@@ -720,12 +720,12 @@ export class Act3D {
                 const k = s.t / s.life, sz = s.s0 + (s.s1 - s.s0) * (1 - (1 - k) * (1 - k));
                 const al = s.a * Math.min(1, s.t / 0.12) * (k < 0.5 ? 1 : (1 - k) / 0.5);
                 _p.set(s.x, s.y, s.z); _q.copy(camQ).multiply(_qr.setFromAxisAngle(_zA, s.rot + s.vr * s.t)); _s.set(sz, sz, sz);
-                this.soft.setMatrixAt(n, _m.compose(_p, _q, _s));
+                this.softMesh.setMatrixAt(n, _m.compose(_p, _q, _s));
                 _c.set(s.c).multiplyScalar(lit);
                 if (s.hot > 0 && k < s.hot) { const h = 1 - k / s.hot; _c.lerp(_c2.copy(FIRE).multiplyScalar(2.2), h * h); }
-                this.soft.setColorAt(n, _c); A[n] = al; n++;
+                this.softMesh.setColorAt(n, _c); A[n] = al; n++;
             }
-            this.soft.count = n; this.soft.instanceMatrix.needsUpdate = true; if (this.soft.instanceColor) this.soft.instanceColor.needsUpdate = true; this.softA.needsUpdate = true;
+            this.softMesh.count = n; this.softMesh.instanceMatrix.needsUpdate = true; if (this.softMesh.instanceColor) this.softMesh.instanceColor.needsUpdate = true; this.softA.needsUpdate = true;
         }
         // 불덩이
         n = 0;
