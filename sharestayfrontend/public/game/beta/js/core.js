@@ -9,6 +9,7 @@
   function freshState() {
     return {
       act2: null,
+      world: null,       // 지상 마을(js/world.js): 열린 구역·주운 보급·기록. null = 아직 아무것도 안 열림
       state: 'menu',
       day: 1,
       phase: 'day',
@@ -309,7 +310,8 @@
       }),
       mission: s.mission,
       totalKills: s.totalKills || 0,
-      act2: s.act2 ? JSON.parse(JSON.stringify(s.act2)) : null,  // 2부(js/act2.js), 없으면 null
+      act2: s.act2 ? JSON.parse(JSON.stringify(s.act2)) : null,   // 2부(js/act2.js), 없으면 null
+      world: s.world ? JSON.parse(JSON.stringify(s.world)) : null, // 지상 마을(js/world.js), 없으면 null
       chapters: pickChapters(s)                                    // 3부부터: DD.Chapters.register('act3', …) 한 장들(없으면 {})
     };
   }
@@ -339,6 +341,7 @@
     applyChapters(p, s);
     s.act2 = (p.act2 && DD.Act2 && DD.Act2.sanitize) ? DD.Act2.sanitize(p.act2) : null;
     if (DD.Act2 && DD.Act2.syncMounts) DD.Act2.syncMounts();
+    s.world = (p.world && DD.World && DD.World.sanitize) ? DD.World.sanitize(p.world) : null;
     if (typeof p.day === 'number') s.day = p.day;
     if (typeof p.coins === 'number') s.coins = p.coins;
     if (typeof p.weapon === 'string') s.weapon = p.weapon;

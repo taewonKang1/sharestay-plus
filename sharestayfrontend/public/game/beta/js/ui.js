@@ -255,9 +255,13 @@
   }
 
   // ---------------------------------------------------------------- AI 관리인 카드
-  var aiTimer = null;
+  var aiTimer = null, aiPending = null;
+  function aiOpen() { var c = $('ai-card'); return !!(c && c.classList.contains('on')); }
+  function flushAI() { if (aiPending && !aiOpen()) { var p = aiPending; aiPending = null; showAI(p); } }
   function showAI(card) {
     if (!card) return;
+    // 한 번에 한 장: 2부 라디오·쪽지 카드가 떠 있으면 그게 닫힌 뒤에(새 카드가 옛 카드를 대신)
+    if (State.state !== 'gameover' && DD.Act2UI && DD.Act2UI.cardOpen && DD.Act2UI.cardOpen()) { aiPending = card; return; }
     if (State.state === 'gameover') {
       var g = $('gameover-ai');
       if (g) g.textContent = [card.message, card.tip].filter(Boolean).join(' ');
@@ -294,6 +298,7 @@
     if (c) c.classList.remove('on');
     document.body.classList.remove('ai-on');
     clearTimeout(aiTimer);
+    if (DD.Act2UI && DD.Act2UI.flush) setTimeout(function () { DD.Act2UI.flush(); }, 250);
   }
 
   // ---------------------------------------------------------------- HUD
@@ -548,16 +553,24 @@
     if (!mmCtx) { mmCtx = cv.getContext('2d'); }
     var key = mapBaseKey();
     if (key !== mmBaseKey || !mmBase) { mmBase = buildMapBase(); mmBaseKey = key; }
-    var W = cv.width, sc = W / MAPN;
+    var W = cv.width;
+    // 보기 범위: 집 지도 안이면 예전처럼 32칸, 지상 마을(js/world.js)에 나가 있으면 플레이어 중심 64칸
+    var TW = DD.World && DD.World.ready ? DD.World : null;
+    var vw = TW ? TW.minimapView(State.px, State.py, State.floor | 0) : { x0: 0, y0: 0, n: MAPN, town: false };
+    var sc = W / vw.n, ox = vw.x0, oy = vw.y0;
     var x = mmCtx;
     x.clearRect(0, 0, W, W);
     x.imageSmoothingEnabled = false;
-    if (mmBase) x.drawImage(mmBase, 0, 0, W, W);
+    if (vw.town) {
+      var tb = TW.minimapBase(), bb = TW.bounds();
+      if (tb) x.drawImage(tb, ox - bb.x0, oy - bb.y0, vw.n, vw.n, 0, 0, W, W);
+    }
+    if (mmBase) x.drawImage(mmBase, -ox * sc, -oy * sc, MAPN * sc, MAPN * sc);
     var ts = State.turrets || [];
     var vf = State.floor | 0;
     for (var i = 0; i < ts.length; i++) {
       x.fillStyle = (ts[i].fl | 0) === vf ? '#5aa9ff' : 'rgba(90,169,255,0.45)';
-      x.fillRect(ts[i].x * sc - 3, ts[i].y * sc - 3, 6, 6);
+      x.fillRect((ts[i].x - ox) * sc - 3, (ts[i].y - oy) * sc - 3, 6, 6);
     }
     var zs = State.zombies || [];
     var MP = DD.Map;
@@ -569,10 +582,10 @@
       var vis = !MP || !MP.zVisible || MP.zVisible(vf, z);
       if (vis) {
         x.fillStyle = boss ? '#ff00ff' : '#ff3030';
-        x.beginPath(); x.arc(z.x * sc, z.y * sc, boss ? 4.5 : 2.6, 0, Math.PI * 2); x.fill();
+        x.beginPath(); x.arc((z.x - ox) * sc, (z.y - oy) * sc, boss ? 4.5 : 2.6, 0, Math.PI * 2); x.fill();
       } else {
         x.strokeStyle = boss ? 'rgba(255,0,255,0.8)' : 'rgba(255,90,90,0.8)'; x.lineWidth = 1.2;
-        x.beginPath(); x.arc(z.x * sc, z.y * sc, boss ? 4 : 2.4, 0, Math.PI * 2); x.stroke();
+        x.beginPath(); x.arc((z.x - ox) * sc, (z.y - oy) * sc, boss ? 4 : 2.4, 0, Math.PI * 2); x.stroke();
       }
     }
     // 좀비가 들어온·올라온 곳: 주황 고리(2초). 다른 층이면 점선
@@ -582,21 +595,22 @@
       if (age > 2000 || State.state !== 'night') continue;
       x.strokeStyle = 'rgba(255,150,40,' + (1 - age / 2000).toFixed(2) + ')'; x.lineWidth = 2;
       if (x.setLineDash) x.setLineDash(al.fl === vf ? [] : [3, 2]);
-      x.beginPath(); x.arc(al.x * sc, al.y * sc, 4 + (age / 2000) * 7, 0, Math.PI * 2); x.stroke();
+      x.beginPath(); x.arc((al.x - ox) * sc, (al.y - oy) * sc, 4 + (age / 2000) * 7, 0, Math.PI * 2); x.stroke();
       if (x.setLineDash) x.setLineDash([]);
     }
     if (State.state === 'night' && now() - heartHitAt < 1600) {
       var hpp = heartPos();
       x.strokeStyle = '#ff2a2a'; x.lineWidth = 2.5;
-      x.beginPath(); x.arc(hpp.x * sc, hpp.y * sc, 6 + (Math.sin(now() / 90) + 1) * 3, 0, Math.PI * 2); x.stroke();
+      x.beginPath(); x.arc((hpp.x - ox) * sc, (hpp.y - oy) * sc, 6 + (Math.sin(now() / 90) + 1) * 3, 0, Math.PI * 2); x.stroke();
     }
     var g = State.guideTarget;
     if (g) {
       x.strokeStyle = '#ffd23f'; x.lineWidth = 2;
-      x.beginPath(); x.arc(g.x * sc, g.y * sc, 5 + (Math.sin(now() / 150) + 1) * 1.5, 0, Math.PI * 2); x.stroke();
+      x.beginPath(); x.arc((g.x - ox) * sc, (g.y - oy) * sc, 5 + (Math.sin(now() / 150) + 1) * 1.5, 0, Math.PI * 2); x.stroke();
     }
+    if (TW && TW.drawMinimapOver) { try { TW.drawMinimapOver(x, vw, W, now()); } catch (e) { } }
     x.save();
-    x.translate(State.px * sc, State.py * sc);
+    x.translate((State.px - ox) * sc, (State.py - oy) * sc);
     x.rotate(State.dir || 0);
     x.fillStyle = '#ffffff'; x.strokeStyle = '#000'; x.lineWidth = 1.5;
     x.beginPath(); x.moveTo(7, 0); x.lineTo(-4.5, -4.5); x.lineTo(-2, 0); x.lineTo(-4.5, 4.5); x.closePath();
@@ -672,7 +686,7 @@
     if (st === 'day' || st === 'night') {
       var t = now();
       var g = State.guideTarget;
-      if (g && st === 'night') {
+      if (g && (st === 'night' || g.world)) {   // g.world: 지상 마을에서 집으로 안내(낮 끝 무렵에도)
         var d = Math.sqrt((g.x - State.px) * (g.x - State.px) + (g.y - State.py) * (g.y - State.py));
         if (d > 0.8) {
           var e0 = edgeEl(n++, 'guide');
@@ -920,6 +934,13 @@
     if (!items.length) { box.appendChild(mk('div', 'empty-msg', '아직 살 수 있는 상품이 없어요')); return; }
     // 살 수 있는 것 → 코인 부족 → 잠김 순
     var order = function (it) { return it.locked ? 2 : (it.owned && !it.consumable ? 3 : (it.canBuy ? 0 : 1)); };
+    if (shopTab === 'op' && opFilter === 'all') {
+      // 전체: 총별로 묶고(칩 순서) 그 안에서 해금 일차 순
+      var gIdx = {}, gn = 0;
+      for (var gi = 0; gi < items.length; gi++) if (items[gi].gun && !(items[gi].gun in gIdx)) gIdx[items[gi].gun] = gn++;
+      var gOf = function (it) { return it.gun in gIdx ? gIdx[it.gun] : 999; };
+      items = items.slice().sort(function (a, b) { return (gOf(a) - gOf(b)) || ((a.unlockDay || 1) - (b.unlockDay || 1)) || ((a.price || 0) - (b.price || 0)); });
+    } else
     items = items.slice().sort(function (a, b) { return (order(a) - order(b)) || ((a.price || 0) - (b.price || 0)); });
     var grid = mk('div', 'grid');
     for (var i = 0; i < items.length; i++) grid.appendChild(shopCard(items[i]));
@@ -2008,7 +2029,7 @@
   UI.refreshPowerNote = refreshPowerNote;
   UI.showToast = showToast;
   UI.showBanner = showBanner;
-  UI.showAI = showAI;
+  UI.showAI = showAI; UI.aiOpen = aiOpen; UI.flushAI = flushAI;
   UI.hideAI = hideAI;
   UI.isTouch = isTouch;
 })();

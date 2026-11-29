@@ -9,16 +9,27 @@
   }
   function T() { return window.__zh && window.__zh.test; }
   function save() { try { if (window.DD && DD.Save && DD.Save.save) DD.Save.save(); } catch (e) {} }
+  // 첫 화면에서 눌러도 저장을 덮어 1일차로 만들지 않게: 먼저 저장을 불러오고, 저장된 날보다 뒤로는 안 감
+  var baseDay = 0;
+  function prep() {
+    var S = DD.State;
+    try {
+      if ((S.state === 'menu' || !S.state || (S.day | 0) <= 1) && DD.Save && DD.Save.hasSave && DD.Save.hasSave() && DD.Save.load) DD.Save.load();
+    } catch (e) { console.warn(e); }
+    baseDay = DD.State.day | 0;
+    return DD.State;
+  }
+  function keepDay() { var S = DD.State; if ((S.day | 0) < baseDay) S.day = baseDay; }
   document.addEventListener('DOMContentLoaded', function () {
     var box = document.createElement('div');
     box.style.cssText = 'position:fixed;left:4px;top:48%;z-index:99999;background:rgba(0,0,0,.7);padding:4px;border-radius:8px;width:96px;opacity:.85';
     var open = false, inner = document.createElement('div'); inner.style.display = 'none';
     box.appendChild(btn('🧪 베타 도구', function () { open = !open; inner.style.display = open ? 'block' : 'none'; }));
-    inner.appendChild(btn('+10만 코인', function () { T().giveCoins(100000); save(); }));
-    [5, 11, 13, 16].forEach(function (d) { inner.appendChild(btn(d + '일차로', function () { T().setDay(d); save(); })); });
+    inner.appendChild(btn('+10만 코인', function () { prep(); T().giveCoins(100000); save(); }));
+    [5, 11, 13, 16].forEach(function (d) { inner.appendChild(btn(d + '일차로', function () { prep(); T().setDay(d); keepDay(); save(); })); });
     inner.appendChild(btn('2부로 (16일차)', function () {
-      var S = DD.State; S.endless = true; S.day = 16;
-      if (DD.Act2 && DD.Act2._fresh) S.act2 = DD.Act2._fresh(16);
+      var S = prep(); S.endless = true; S.day = Math.max(16, baseDay);
+      if (!S.act2 && DD.Act2 && DD.Act2._fresh) S.act2 = DD.Act2._fresh(16);
       save();
       alert('2부(16일차)로 저장했어요. 새로고침 후 「이어하기」를 누르세요.');
       location.reload();
@@ -26,16 +37,17 @@
     // 2부 시험(3차): 2부 안에서 날 건너뛰기·샘플·공사 다 갖추기 — 저장 뒤 새로고침, 「이어하기」
     function a2(fn, msg) {
       return function () {
-        var S = DD.State; S.endless = true;
+        var S = prep(); S.endless = true;
+        if (S.day < 16) S.day = 16;
         if (!S.act2 && DD.Act2 && DD.Act2._fresh) S.act2 = DD.Act2._fresh(16);
-        fn(S, S.act2); save();
+        fn(S, S.act2); keepDay(); save();
         alert(msg + ' 새로고침 후 「이어하기」를 누르세요.'); location.reload();
       };
     }
     [[20, '최 부장'], [23, '헬기'], [25, '마지막 밤']].forEach(function (q) {
       inner.appendChild(btn('2부 ' + q[0] + '일차(' + q[1] + ')', a2(function (S, a) { S.day = q[0]; a.start = Math.min(a.start, 16); a.radio = -1; }, '2부 ' + q[0] + '일차로 저장했어요.')));
     });
-    inner.appendChild(btn('+🧪30 샘플', function () { var a = DD.State.act2; if (a) { a.samples += 30; save(); } }));
+    inner.appendChild(btn('+🧪30 샘플', function () { prep(); var a = DD.State.act2; if (a) { a.samples += 30; save(); } }));
     inner.appendChild(btn('2부 다 갖춤', a2(function (S, a) {
       a.lab = 3; a.captive = true; a.tun = { n: 1, e: 1, s: 1, w: 1 }; a.items.card = 1; a.items.badge = 1; a.boss = Math.max(1, a.boss); a.samples += 40;
     }, '연구소 3단계·통로 4개·출입카드·사원증을 갖췄어요.')));

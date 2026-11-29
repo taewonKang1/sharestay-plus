@@ -61,6 +61,8 @@
     open: function (a) { return !!a.tun.w; }                  // 갈 수 있는가
   };
   var PARTS = ['ant1', 'ant2', 'ant3'];
+  // 방송탑 위치를 가리지 않는 말: 지하(옛 지하철 통로) · 지상(마을 광장 탑)
+  function towerWhere() { return TOWER_SITE.fl < 0 ? '서쪽 옛 지하철 통로 끝, ' + TOWER_SITE.name + '로' : '마을의 「' + TOWER_SITE.name + '」으로'; }
   function setTowerSite(o) {
     if (!o || typeof o !== 'object') return TOWER_SITE;
     ['fl', 'area', 'name', 'console', 'spawns', 'open'].forEach(function (k) { if (o[k] != null) TOWER_SITE[k] = o[k]; });
@@ -131,12 +133,12 @@
     ['📻 한빛 본사의 최 부장… 첫 시음회에서 제일 많이 마신 사람이에요.', '그가 이쪽으로 오고 있대요. 내일 밤이 고비예요. 지하 방폭문을 꼭 달아 두세요.'],
     ['📻 긴급! 0번 환자 최 부장이 마을에 나타났어요. 오늘 밤 큰 게 옵니다.', '"야근이다!" 소리가 들리면 주변 좀비가 빨라져요. 부장부터 쓰러뜨리세요!'],
     function (a) {
-      return a.items.badge ? ['📻 최 부장을 쓰러뜨렸다고요?! 그 사원증 칩에 시음회 원액 기록이 있대요 — 백신 연구에 쓰세요.', '그리고… 사원증이면 한빛그룹 건물 문이 다 열려요. 저희 방송국도요. 송신기가 망가졌어요. 서쪽 옛 지하철 통로로 와 줄래요?']
+      return a.items.badge ? ['📻 최 부장을 쓰러뜨렸다고요?! 그 사원증 칩에 시음회 원액 기록이 있대요 — 백신 연구에 쓰세요.', '그리고… 사원증이면 한빛그룹 건물 문이 다 열려요. 저희 방송국도요.', a.tower ? '송신기를 살려 줘서 고마워요 — 아침마다 밤 예보를 보내 드릴게요.' : '송신기가 망가졌어요. ' + towerWhere() + ' 와 줄래요?']
         : ['📻 최 부장이 아직 살아 있대요. 그가 떨어뜨릴 사원증이 있어야 백신을 만들어요.', '부장은 다시 올 거예요. 그때까지 연구소를 키워 두세요.'];
     },
     function (a) {
       return a.tower ? ['📻 송신기가 살아나니 마을 끝까지 들린대요! 고마워요.', '도현우 박사… 그분이 해독제를 거의 완성했었대요. 남쪽 연구동에 기록이 남아 있을지도.']
-        : ['📻 송신기 부품 세 개가 방송국 지하에 흩어져 있어요. 회수반이 지키니 조심!', '부품을 모아 맨 북쪽 송신 제어반에 꽂아 주세요. 백신 안개는 방송탑으로만 뿌릴 수 있어요.'];
+        : ['📻 송신기 부품 세 개가 ' + TOWER_SITE.name + ' 주변에 흩어져 있어요. 회수반이 지키니 조심!', '부품을 모아 맨 북쪽 송신 제어반에 꽂아 주세요. 백신 안개는 방송탑으로만 뿌릴 수 있어요.'];
     },
     ['📻 큰일! 회수반 헬기 「잠자리 1호」가 떴어요. 오늘 밤엔 하늘을 보세요.', '위층 창가나 발코니에서 쏘면 잘 맞아요. 줄 타고 내려오는 회수반도 있어요.'],
     ['📻 헬기까지 버텼다니! 회수반 본대가 몰려온대요. 조금만 더 버텨 주세요.', '백신과 방송탑만 준비되면 내일 밤이 마지막이에요.'],
@@ -767,7 +769,7 @@
       if (k === FINAL_K && !isFinale(s.day)) lines = null;    // 아직 준비가 안 됐으면 아래 안내
       if (!lines && k >= FINAL_K && a.ended) lines = dripLine(a);
       else if (!lines && k >= FINAL_K && !a.res.done.vax) lines = ['📻 백신이 없으면 안개를 뿌릴 수 없어요. 「프로토 백신」 연구를 마치면 그다음 밤이 마지막이에요.'];
-      else if (!lines && k >= FINAL_K && !a.tower) lines = ['📻 백신은 있는데 방송탑이 꺼져 있어요. 서쪽 지하철 통로 끝, 방송국 지하의 송신기를 살려 주세요.', '송신기만 살아나면 그다음 밤이 마지막이에요.'];
+      else if (!lines && k >= FINAL_K && !a.tower) lines = ['📻 백신은 있는데 방송탑이 꺼져 있어요. ' + towerWhere() + ' 가서 송신기를 살려 주세요.', '송신기만 살아나면 그다음 밤이 마지막이에요.'];
       else if (!lines && isFinale(s.day)) lines = RADIO[FINAL_K];
       var extra = morningNews.splice(0, morningNews.length);
       if (a.tower && !a.ended) extra.push(forecast(s.day));
@@ -907,7 +909,7 @@
       a.got[id] = 1;
       var parts = [];
       if (c.coins) { if (DD.Economy) DD.Economy.add(c.coins); parts.push('🪙 ' + fmt(c.coins)); }
-      if (c.samples) { a.samples += c.samples; parts.push('🧪 ' + c.samples); }
+      if (c.samples) { a.samples += c.samples; if (s.state === 'night') a.nightSamples = (a.nightSamples || 0) + c.samples; else a.daySamples = (a.daySamples || 0) + c.samples; parts.push('🧪 ' + c.samples); }
       if (c.ammo) for (var am in c.ammo) {
         if (DD.Weapons && DD.Weapons.addAmmo) { try { DD.Weapons.addAmmo(am, c.ammo[am]); } catch (e) { } }
         else { var inv = s.inv; inv.ammo[am] = (inv.ammo[am] || 0) + c.ammo[am]; }
@@ -961,7 +963,7 @@
     if (Math.hypot(c.x + 0.5 - s.px, c.y + 0.5 - s.py) > (c.r || 1.35)) { consoleHintT = 0; return; }
     var have = partsHave(a);
     if (have < 3) {
-      if (consoleHintT <= 0 && DD.UI && DD.UI.showBanner) DD.UI.showBanner('📡 송신 제어반 — 부품 ' + have + '/3. 방송국 지하 곳곳을 뒤져 보세요', 'info', 2400);
+      if (consoleHintT <= 0 && DD.UI && DD.UI.showBanner) DD.UI.showBanner('📡 송신 제어반 — 부품 ' + have + '/3. ' + (TOWER_SITE.fl < 0 ? '방송국 지하' : TOWER_SITE.name + ' 주변') + ' 곳곳을 뒤져 보세요', 'info', 2400);
       consoleHintT = 1;
       return;
     }

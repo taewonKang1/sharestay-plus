@@ -208,6 +208,9 @@
                 score = Math.min(z.hp, stats.dmg * 2) + Math.max(0, 14 - dh) * 18 + (z.boss ? 400 : 0);
             }
 
+            // 회수반 헬기(2부 보스): 사거리·시야 안이면 어떤 규칙의 터렛이든 먼저 쏜다(무시되지 않게)
+            if (z.type === 'z_heli') score = 1e12 - dist;
+
             if (score > bestScore) {
                 bestScore = score;
                 best = z;

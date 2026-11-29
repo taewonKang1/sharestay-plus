@@ -670,6 +670,8 @@
         return;
       }
     }
+    // 마을 거리(집 지도 밖)를 걸어오는 동안은 빠르게(js/world.js) — 길이 길어져도 도착 시각은 예전과 비슷
+    if (!fl && DD.World && DD.World.ready) { speed *= DD.World.streetMul(z); }
     var ns = map && map.nextStep ? map.nextStep(z.x, z.y, z.bias, fl, z.side) : null;
     // 계단(경사로): 발치 칸에 오면 오르기 시작(계단이 차 있으면 발치에서 줄 서기). 경사로가 없는 옛 계단은 예전처럼 계단 칸에서.
     var stW = null;

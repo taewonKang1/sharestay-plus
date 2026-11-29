@@ -408,7 +408,14 @@
       if (sideX < sideY) { d = sideX; sideX += deltaX; mapX += stepX; }
       else { d = sideY; sideY += deltaY; mapY += stepY; }
       if (d > maxDist) return maxDist;
-      if (mapX < 0 || mapY < 0 || mapX >= 32 || mapY >= 32) return d;
+      if (mapX < 0 || mapY < 0 || mapX >= 32 || mapY >= 32) {
+        // 지상 마을(js/world.js): 1층 높이면 마을 칸 규칙(건물·차·담은 막고 길·물은 지나감)
+        // 위층(발코니·창)에서 쏘면 낮은 것(차·담·자판기)은 넘어가고 건물·나무·바위만 막힘
+        var TW = fl >= 0 && DD.World && DD.World.ready ? DD.World : null;
+        if (!TW || !TW.inTown(mapX, mapY)) return d;
+        if (fl === 0 ? !TW.bulletPass(mapX, mapY) : 'BtRG'.indexOf(TW.cell(mapX, mapY)) >= 0) return d;
+        continue;
+      }
       if (!bulletPassable(mapX, mapY, fl)) {
         var tb = TB ? TB(mapX, mapY) : null;
         if (!tb) return d;

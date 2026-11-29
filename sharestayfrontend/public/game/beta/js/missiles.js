@@ -59,7 +59,12 @@
   // 이 높이(z)에서 칸 (x,y) 를 지나갈 수 있나. 1층 높이는 총알 규칙(문·창·부서진 곳 통과, 얇은 벽은 판만 막음).
   function passAt(x, y, zz) {
     var Mp = DD.Map;
-    if (x < 0 || y < 0 || x >= 32 || y >= 32) return false;
+    if (x < 0 || y < 0 || x >= 32 || y >= 32) {
+      // 지상 마을: 건물 위(2.4층)보다 높으면 하늘, 아니면 마을 칸 규칙
+      var TW = DD.World && DD.World.ready ? DD.World : null;
+      if (!TW || !TW.inTown(Math.floor(x), Math.floor(y))) return false;
+      return zz >= 2.4 || TW.bulletPass(Math.floor(x), Math.floor(y));
+    }
     if (zz >= 3) return true;                 // 지붕 위 하늘
     if (!Mp || !Mp.cell) return true;
     var cx = Math.floor(x), cy = Math.floor(y), fl = floorOf(zz);

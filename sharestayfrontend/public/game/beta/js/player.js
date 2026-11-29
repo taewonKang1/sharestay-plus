@@ -685,6 +685,9 @@
         }
       }
     }
+    // 지상 마을 바리케이드(js/world.js)
+    var wt = DD.World && DD.World.interactTarget ? DD.World.interactTarget(px, py) : null;
+    if (wt && (!best || wt.d < bestD)) best = wt;
     return best;
   }
 
@@ -702,6 +705,8 @@
       if (target) {
         if (target.kind === 'stair') {
           useStair(target.st, 'key');
+        } else if (target.kind === 'world') {
+          DD.World.interact(target);
         } else if (target.kind === 'mount') {
           DD.Bus.emit('mount:select', { mountId: target.id });
         } else if (target.kind === 'segment') {

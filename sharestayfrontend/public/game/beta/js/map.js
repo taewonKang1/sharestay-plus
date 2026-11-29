@@ -60,8 +60,10 @@
     return x >= 0 && y >= 0 && x < W && y < H;
   }
 
+  // 지상 마을(js/world.js): 집 지도 밖 1층 칸은 마을 격자가 맡는다(없으면 예전처럼 '#')
+  function town() { var w = DD.World; return w && w.ready ? w : null; }
   function cell(x, y, fl) {
-    if (!inBounds(x, y)) return '#';
+    if (!inBounds(x, y)) { var tw = !fl && town(); return tw ? tw.cellOut(x, y) : '#'; }
     if (fl < 0) {
       var br = bgrid && bgrid[y];
       if (!br) return '#';
@@ -152,8 +154,8 @@
   function isSolid(x, y, who, fl) {
     var cx = Math.floor(x);
     var cy = Math.floor(y);
-    if (!inBounds(cx, cy)) return true;
     fl = fl | 0;
+    if (!inBounds(cx, cy)) { var tw = !fl && town(); return tw ? tw.solid(cx, cy, who) : true; }
     var c = cell(cx, cy, fl);
     // 계단(경사로) 칸: 아래층의 계단 두 칸(U 와 그 앞 칸)은 플레이어·총알만 지나간다(좀비는 줄 서서 경사로를 오른다 — zombies.js).
     // 위층의 계단 구멍(V)은 난간: 사람·좀비는 막히고 총알·시야는 통과. 계단 꼭대기(L)는 플레이어만.
@@ -502,6 +504,7 @@
     var flow = (fl === 0 && sideOn && side && sideFlows[side]) ? sideFlows[side] : flows[fl];
     var cx = Math.floor(x);
     var cy = Math.floor(y);
+    if (!inBounds(cx, cy)) { var tw = fl === 0 && town(); return tw ? tw.nextStep(x, y, bias, side) : null; }
     var best = FLOW_INF;
     var bx = cx;
     var by = cy;
@@ -615,6 +618,8 @@
   // 스폰 지점의 방향 이름(북/남/동/서)
   function spawnSide(s) {
     var x = s[0], y = s[1];
+    if (s.length > 2 && s[2]) return s[2];                 // 마을 거리 스폰 [x, y, side]
+    if (!inBounds(x, y) && town()) { var ts = town().sideAt(x, y); if (ts) return ts; }
     if (y === 0) return 'n';
     if (y === H - 1) return 's';
     if (x === 0) return 'w';
@@ -656,7 +661,7 @@
     var cellX = mapX;
     var cellY = mapY;
     var ch = cell(mapX, mapY, fl);
-    var segId = fl ? null : (segMap[idx(mapX, mapY)] || null);
+    var segId = fl || !inBounds(mapX, mapY) ? null : (segMap[idx(mapX, mapY)] || null);
     var texU = 0;
     var guard = 0;
     while (guard++ < 256) {
@@ -669,7 +674,7 @@
         mapY += stepY;
         side = 1;
       }
-      if (!inBounds(mapX, mapY)) break;
+      if (!inBounds(mapX, mapY) && !(fl === 0 && town() && town().inTown(mapX, mapY))) break;
       var c = cell(mapX, mapY, fl);
       if (isSolid(mapX, mapY, 'ray', fl)) {
         if (side === 0) {
@@ -683,7 +688,7 @@
         cellX = mapX;
         cellY = mapY;
         ch = c;
-        segId = fl ? null : (segMap[idx(mapX, mapY)] || null);
+        segId = fl || !inBounds(mapX, mapY) ? null : (segMap[idx(mapX, mapY)] || null);
         break;
       }
       if (sideDistX > maxDist && sideDistY > maxDist) break;
@@ -1057,8 +1062,11 @@
     return mounts;
   };
   Map.getSpawns = function () {
-    return spawns;
+    // 열린 마을 구역이 있는 방향은 그 거리에서 나온다(js/world.js)
+    var tw = town();
+    return tw ? tw.spawnList(spawns) : spawns;
   };
+  Map.inBounds = inBounds;
   Map.spawnSide = spawnSide;
   Map.segSide = function (id) { var sg = findSegment(id); return sg ? segSideOf(sg) : '?'; };
   Map.sideFlowOn = function () { return sideOn; };

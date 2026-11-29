@@ -145,7 +145,7 @@
   }
 
   // ---------------------------------------------------------------- 라디오·쪽지 카드
-  var cardEl = null, cardTimer = 0, queue = [];
+  var cardEl = null, cardTimer = 0, queue = [], cardDay = -1;
   function ensureCard() {
     if (cardEl) return cardEl;
     cardEl = mk('div', '');
@@ -159,10 +159,19 @@
     (document.getElementById('game') || document.body).appendChild(cardEl);
     return cardEl;
   }
+  function aiOpen() { return !!(DD.UI && DD.UI.aiOpen && DD.UI.aiOpen()); }
   function showCard(kind, title, lines, extra, goal, ms) {
-    if (cardEl && cardEl.classList.contains('on')) { queue.push([kind, title, lines, extra, goal, ms]); return; }
+    var on = cardEl && cardEl.classList.contains('on');
+    // 새 아침 방송이 오면 지난 아침 방송(안 닫힌 것·줄 선 것)은 버리고 바꿔 끼운다
+    if (kind === 'radio' && /아침/.test(title || '')) {
+      queue = queue.filter(function (q) { return !(q[0] === 'radio' && /아침/.test(q[1] || '')); });
+      if (on && cardEl.classList.contains('radio')) { cardEl.className = ''; on = false; }
+    }
+    // 한 번에 한 장: 이 카드나 관리인(아침 브리핑) 카드가 떠 있으면 줄 세운다
+    if (on || aiOpen()) { queue.push([kind, title, lines, extra, goal, ms]); return; }
     var c = ensureCard();
     c.className = 'on ' + kind;
+    cardDay = S().day;
     c.querySelector('.a2c-hd').textContent = title;
     var b = c.querySelector('.a2c-body');
     b.innerHTML = '';
@@ -177,6 +186,18 @@
     clearTimeout(cardTimer);
     if (cardEl) cardEl.className = '';
     if (queue.length) { var q = queue.shift(); setTimeout(function () { showCard.apply(null, q); }, 250); }
+    else if (DD.UI && DD.UI.flushAI) setTimeout(function () { DD.UI.flushAI(); }, 250);
+  }
+  // 관리인 카드가 닫히면 줄 선 카드를 띄운다
+  function flush() {
+    if ((cardEl && cardEl.classList.contains('on')) || !queue.length || aiOpen()) return;
+    var q = queue.shift(); showCard.apply(null, q);
+  }
+  function cardOpen() {
+    if (!(cardEl && cardEl.classList.contains('on'))) return false;
+    // 지난 날 카드가 아직 떠 있으면(안 닫힘) 새 아침 카드에 자리를 내준다
+    if (cardDay !== S().day) { clearTimeout(cardTimer); cardEl.className = ''; return false; }
+    return true;
   }
   function showRadio(lines, extra, goal, title) {
     var k = A() ? A().kDay() : 0;
@@ -309,5 +330,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
-  DD.Act2UI = { renderLab: renderLab, showRadio: showRadio, showNote: showNote, showEnding: showEnding, hideCard: hideCard };
+  DD.Act2UI = { renderLab: renderLab, showRadio: showRadio, showNote: showNote, showEnding: showEnding, hideCard: hideCard, flush: flush, cardOpen: cardOpen };
 })();

@@ -16,7 +16,13 @@
 #a2-goal.on{display:block;}
 #a2-goal.pop{animation:a2pop .5s ease;}
 @keyframes a2pop{0%{transform:scale(1)}40%{transform:scale(1.12);color:#7CFF4F}100%{transform:scale(1)}}
-body.touch #a2-goal{font-size:10.5px;max-width:210px;padding:3px 7px;}
+body.touch #a2-goal{font-size:10.5px;max-width:min(210px,32vw);padding:3px 7px;}
+/* 가로 폰(667×375, 844×390): 목표 상자가 배속 단추·옆 단추에 겹치지 않게 — 줄 맞춤·불투명·맨 위 */
+#a2-goal{position:relative;z-index:3;background:rgba(14,20,34,.92);box-sizing:border-box;overflow-wrap:anywhere;}
+@media (max-height:430px){
+  body.touch #a2-goal{font-size:10px;max-width:min(190px,28vw);line-height:1.25;max-height:42px;overflow:hidden;}
+  body.touch #btn-speed{font-size:11px;padding:3px 8px;position:relative;z-index:2;}
+}
 .grid .a2sec{grid-column:1/-1;margin:8px 2px 0;}
 .a2head{background:#141a2e;border:2px solid #0c1020;border-radius:12px;padding:6px 10px;margin:2px 0 6px;font-size:13px;}
 .a2head b{color:#7CFF4F;font-size:15px;}

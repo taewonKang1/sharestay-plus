@@ -8,7 +8,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>좀비 하우스 | ShareStay+</title>
 <link rel="icon" href="assets/icon.png">
-<link rel="stylesheet" href="css/act2.css?v=b8">
+<link rel="stylesheet" href="css/act2.css?v=b10">
+<link rel="stylesheet" href="css/world.css">
 <style>
   :root{
     --bg:#1b2238; --bg2:#141a2e; --ink:#eef2ff; --dim:#9aa6c8;
@@ -203,6 +204,7 @@
   .opchips{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 8px;position:sticky;top:0;z-index:2;background:var(--bg2);-webkit-overflow-scrolling:touch;scrollbar-width:none;}
   .opchips::-webkit-scrollbar{display:none;}
   .opchip{flex:0 0 auto;border:1px solid #6b5420;background:#1c1810;color:#e8d8a8;border-radius:16px;padding:5px 11px;font-size:13px;font-weight:800;white-space:nowrap;}
+  @media (max-width:900px){.opchips{flex-wrap:wrap;overflow-x:visible;gap:5px 5px;}}
   .opchip.on{background:linear-gradient(90deg,#ffcf4a,#ff9a2f);color:#3a1a00;border-color:#ffcf4a;}
   body.touch .opchip{padding:6px 10px;font-size:12px;}
   .card .rl{font-size:11px;color:#c9a560;line-height:1.25;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -584,31 +586,33 @@
 
   <div id="toast-container"></div>
 
-  <script src="js/core.js?v=b8"></script>
-  <script src="js/config.js?v=b8"></script>
-  <script src="js/data.js?v=b8"></script>
-  <script src="js/maps.js?v=b8"></script>
-  <script src="js/assets.js?v=b8"></script>
-  <script src="js/map.js?v=b8"></script>
-  <script src="js/input.js?v=b8"></script>
-  <script src="js/audio.js?v=b8"></script>
-  <script src="js/player.js?v=b8"></script>
-  <script src="js/weapons.js?v=b8"></script>
-  <script src="js/zombies.js?v=b8"></script>
-  <script src="js/missiles.js?v=b8"></script>
-  <script src="js/turrets.js?v=b8"></script>
-  <script src="js/indoor.js?v=b8"></script>
-  <script src="js/house.js?v=b8"></script>
-  <script src="js/economy.js?v=b8"></script>
-  <script src="js/daynight.js?v=b8"></script>
-  <script src="js/act2.js?v=b8"></script>
-  <script src="js/ai.js?v=b8"></script>
-  <script src="js/gfx.js?v=b8"></script>
-  <script src="js/ui.js?v=b8"></script>
-  <script src="js/act2_ui.js?v=b8"></script>
-  <script src="js/act2_audio.js?v=b8"></script>
-  <script src="js/main.js?v=b8"></script>
-  <script src="js/betatools.js?v=b8"></script>
-  <script type="module" src="js/r3d_b8/main3d.js"></script>
+  <script src="js/core.js?v=b10"></script>
+  <script src="js/config.js?v=b10"></script>
+  <script src="js/data.js?v=b10"></script>
+  <script src="js/maps.js?v=b10"></script>
+  <script src="js/assets.js?v=b10"></script>
+  <script src="js/map.js?v=b10"></script>
+  <script src="js/input.js?v=b10"></script>
+  <script src="js/audio.js?v=b10"></script>
+  <script src="js/player.js?v=b10"></script>
+  <script src="js/weapons.js?v=b10"></script>
+  <script src="js/zombies.js?v=b10"></script>
+  <script src="js/missiles.js?v=b10"></script>
+  <script src="js/turrets.js?v=b10"></script>
+  <script src="js/indoor.js?v=b10"></script>
+  <script src="js/house.js?v=b10"></script>
+  <script src="js/economy.js?v=b10"></script>
+  <script src="js/daynight.js?v=b10"></script>
+  <script src="js/act2.js?v=b10"></script>
+  <script src="js/world.js?v=b10"></script>
+  <script src="js/world_hanbit.js?v=b10"></script>
+  <script src="js/ai.js?v=b10"></script>
+  <script src="js/gfx.js?v=b10"></script>
+  <script src="js/ui.js?v=b10"></script>
+  <script src="js/act2_ui.js?v=b10"></script>
+  <script src="js/act2_audio.js?v=b10"></script>
+  <script src="js/main.js?v=b10"></script>
+  <script src="js/betatools.js?v=b10"></script>
+  <script type="module" src="js/r3d_b10/main3d.js"></script>
 </body>
 </html>

@@ -659,6 +659,38 @@
         else if (d && d.spawns && d.spawns[0]) xy = [d.spawns[0][0] + 0.5, d.spawns[0][1] + 0.5];
         else if (id === 'home') xy = [16.5, 16.5];
         if (!xy) return 'places: ' + Object.keys(W.places()).join(',') + ' / districts: ' + districts.map(function (q) { return q.id; }).join(',');
+        // 장소에 건물이 있으면: 건물 밖 탁 트인 길 위, 건물을 바라보는 자리로(벽 코앞·언덕 너머 X)
+        var bd = null, fb = (feats && feats.buildings) || [];
+        for (var bi = 0; bi < fb.length && p; bi++) {
+          var B = fb[bi];
+          if (B.id === id || (p.x >= B.x0 && p.x < B.x1 && p.y >= B.y0 && p.y < B.y1)) { bd = B; if (B.id === id) break; }
+        }
+        if (bd) {
+          var cx = (bd.x0 + bd.x1) / 2, cy = (bd.y0 + bd.y1) / 2, bestS = -1e9, bxy = null;
+          for (var gy = bd.y0 - 14; gy < bd.y1 + 14; gy++) for (var gx = bd.x0 - 14; gx < bd.x1 + 14; gx++) {
+            if (!walkable(gx, gy)) continue;
+            var ex = Math.max(bd.x0 - gx, 0, gx - (bd.x1 - 1)), ey = Math.max(bd.y0 - gy, 0, gy - (bd.y1 - 1)), ed = Math.max(ex, ey);
+            if (ed < 4 || ed > 12) continue;
+            var open = 0;
+            for (var oy = -2; oy <= 2; oy++) for (var ox = -2; ox <= 2; ox++) if (walkable(gx + ox, gy + oy)) open++;
+            if (open < 18) continue;
+            // 건물까지 시야: 사이 칸이 다 길(막힘 없이 건물 벽에 닿음)
+            var ang = Math.atan2(cy - (gy + 0.5), cx - (gx + 0.5)), clear = true;
+            for (var st2 = 1; st2 < 30; st2++) {
+              var qx = Math.floor(gx + 0.5 + Math.cos(ang) * st2 * 0.5), qy = Math.floor(gy + 0.5 + Math.sin(ang) * st2 * 0.5);
+              if (qx >= bd.x0 && qx < bd.x1 && qy >= bd.y0 && qy < bd.y1) break;
+              if (!walkable(qx, qy)) { clear = false; break; }
+            }
+            if (!clear) continue;
+            var sc = open * 3 - Math.abs(ed - 6) * 4;
+            if (sc > bestS) { bestS = sc; bxy = [gx + 0.5, gy + 0.5]; }
+          }
+          if (bxy) {
+            xy = bxy;
+            s.dir = Math.atan2(cy - xy[1], cx - xy[0]);
+            if (DD.Player && DD.Player.state && 'dir' in DD.Player.state) DD.Player.state.dir = s.dir;
+          }
+        }
         if (p && !walkable(Math.floor(xy[0]), Math.floor(xy[1]))) {
           for (var r = 1; r < 6 && !walkable(Math.floor(xy[0]), Math.floor(xy[1])); r++)
             for (var a = 0; a < 8; a++) { var nx = p.x + Math.round(Math.cos(a * 0.785) * r), ny = p.y + Math.round(Math.sin(a * 0.785) * r); if (walkable(nx, ny)) { xy = [nx + 0.5, ny + 0.5]; break; } }
@@ -744,24 +776,46 @@
     if (!mapPanel) {
       mapPanel = document.createElement('div');
       mapPanel.id = 'world-map';
-      mapPanel.innerHTML = '<div class="wm-card"><div class="wm-head"><b>🗺️ ' + esc(W.def.name || '마을') + ' 지도</b><button class="btn wm-x" type="button">닫기</button></div>' +
-        '<div class="wm-body"><canvas class="wm-cv"></canvas><div class="wm-side"><div class="wm-list"></div><div class="wm-notes"></div></div></div></div>';
+      mapPanel.innerHTML = '<div class="wm-card"><div class="wm-head"><b>🗺️ ' + esc(W.def.name || '마을') + ' 지도</b><span><button class="btn wm-z" type="button">🔍 x1</button> <button class="btn wm-x" type="button">닫기</button></span></div>' +
+        '<div class="wm-body"><div class="wm-cvw"><canvas class="wm-cv"></canvas></div><div class="wm-side"><div class="wm-list"></div><div class="wm-notes"></div></div></div></div>';
       document.body.appendChild(mapPanel);
       mapPanel.querySelector('.wm-x').addEventListener('click', closeMap);
+      // 확대: 🔍 단추(x1→x2→x3) · 휠 · 두 손가락 벌리기
+      var cvw = mapPanel.querySelector('.wm-cvw');
+      mapPanel.querySelector('.wm-z').addEventListener('click', function () { setMapZoom(mapZoom >= 3 ? 1 : mapZoom + 1); });
+      cvw.addEventListener('wheel', function (e) { e.preventDefault(); setMapZoom(mapZoom * (e.deltaY < 0 ? 1.25 : 0.8)); }, { passive: false });
+      var pinch0 = 0, pz0 = 1;
+      var pd = function (e) { var a = e.touches[0], b = e.touches[1]; return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); };
+      cvw.addEventListener('touchstart', function (e) { if (e.touches.length === 2) { pinch0 = pd(e); pz0 = mapZoom; } }, { passive: true });
+      cvw.addEventListener('touchmove', function (e) { if (e.touches.length === 2 && pinch0 > 0) { e.preventDefault(); setMapZoom(pz0 * pd(e) / pinch0, true); } }, { passive: false });
+      cvw.addEventListener('touchend', function (e) { if (e.touches.length < 2 && pinch0 > 0) { pinch0 = 0; setMapZoom(mapZoom); } }, { passive: true });
       mapPanel.addEventListener('click', function (e) { if (e.target === mapPanel) closeMap(); });
       mapPanel.querySelector('.wm-notes').addEventListener('click', function (e) {
         var t = e.target && e.target.closest ? e.target.closest('[data-note]') : null;
         if (t) { var n = noteById(t.getAttribute('data-note')); if (n) showNote(n); }
       });
     }
-    drawBigMap();
     mapPanel.classList.add('on');
     W.mapOpen = true;
+    setMapZoom(mapZoom);
+  }
+  var mapZoom = 1;
+  function setMapZoom(z, noDraw) {
+    mapZoom = Math.max(1, Math.min(4, z || 1));
+    if (!mapPanel) return;
+    var cv = mapPanel.querySelector('.wm-cv'), cvw = mapPanel.querySelector('.wm-cvw');
+    var fx = cvw.scrollWidth ? (cvw.scrollLeft + cvw.clientWidth / 2) / cvw.scrollWidth : 0.5, fy = cvw.scrollHeight ? (cvw.scrollTop + cvw.clientHeight / 2) / cvw.scrollHeight : 0.5;
+    cv.style.width = (mapZoom * 100) + '%';
+    mapPanel.querySelector('.wm-z').textContent = '🔍 x' + (Math.round(mapZoom * 10) / 10);
+    if (!noDraw) drawBigMap();
+    cvw.scrollLeft = fx * cvw.scrollWidth - cvw.clientWidth / 2; cvw.scrollTop = fy * cvw.scrollHeight - cvw.clientHeight / 2;
   }
   function closeMap() { if (mapPanel) mapPanel.classList.remove('on'); W.mapOpen = false; }
   function drawBigMap() {
-    var cv = mapPanel.querySelector('.wm-cv'), K = 3;
+    var cv = mapPanel.querySelector('.wm-cv'), K = 4;
     cv.width = NW * K; cv.height = NH * K;
+    // 글자 크기: 화면에 보이는 크기(CSS px) 기준 → 캔버스 px 로(작은 폰에서도 읽히게)
+    var FS = cv.width / Math.max(60, cv.getBoundingClientRect().width || cv.width);
     var g = cv.getContext('2d');
     g.imageSmoothingEnabled = false;
     g.fillStyle = '#0d120c'; g.fillRect(0, 0, cv.width, cv.height);
@@ -777,20 +831,20 @@
       var d = districts[i], r = d.label || d.rects[0];
       var lx = ((r[0] + r[2]) / 2 - X0) * K, ly = ((r[1] + r[3]) / 2 - Y0) * K;
       var open = !!a.open[d.id];
-      g.font = 'bold ' + (d.tier === 1 ? 17 : 15) + 'px sans-serif';
-      g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,0.75)';
+      g.font = 'bold ' + Math.round((d.tier === 1 ? 14 : 13) * FS) + 'px sans-serif';
+      g.lineWidth = 3 * FS; g.strokeStyle = 'rgba(0,0,0,0.75)';
       var t = (open ? '' : '🔒 ') + d.name;
       g.strokeText(t, lx, ly); g.fillStyle = open ? '#fff6d8' : '#a8a8a8'; g.fillText(t, lx, ly);
-      if (!open) { g.font = '12px sans-serif'; var sub = d.day + '일차~ · 🪙' + fmt(costOf(d)) + (d.tool ? ' · ' + itemName(d.tool) : ''); g.strokeText(sub, lx, ly + 17); g.fillStyle = '#cfcfcf'; g.fillText(sub, lx, ly + 17); }
+      if (!open) { g.font = Math.round(10.5 * FS) + 'px sans-serif'; var sub = d.day + '일차~ · 🪙' + fmt(costOf(d)) + (d.tool ? ' · ' + itemName(d.tool) : ''); g.strokeText(sub, lx, ly + 14 * FS); g.fillStyle = '#cfcfcf'; g.fillText(sub, lx, ly + 14 * FS); }
     }
     // 장소
     var P = W.def.places || {};
-    g.font = 'bold 12px sans-serif';
+    g.font = 'bold ' + Math.round(11 * FS) + 'px sans-serif';
     for (var pk in P) {
       var pl = P[pk]; if (!pl.label) continue;
       var x = (pl.x - X0) * K, y = (pl.y - Y0) * K;
-      g.fillStyle = pl.exit ? '#ff6b6b' : '#7cc6ff'; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineWidth = 3; g.strokeText(pl.label, x, y - 11); g.fillStyle = '#e8f4ff'; g.fillText(pl.label, x, y - 11);
+      g.fillStyle = pl.exit ? '#ff6b6b' : '#7cc6ff'; g.beginPath(); g.arc(x, y, 3.5 * FS, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineWidth = 2.5 * FS; g.strokeText(pl.label, x, y - 9 * FS); g.fillStyle = '#e8f4ff'; g.fillText(pl.label, x, y - 9 * FS);
     }
     // 보급·기록
     var L = lootList();
@@ -798,7 +852,7 @@
     var N = noteList();
     for (i = 0; i < N.length; i++) if (!a.got[N[i].id] && a.open[N[i].district]) { g.fillStyle = '#ffffff'; g.fillRect((N[i].x - X0) * K - 2, (N[i].y - Y0) * K - 3, 5, 7); }
     // 플레이어
-    g.save(); g.translate((s.px - X0) * K, (s.py - Y0) * K); g.rotate(s.dir || 0);
+    g.save(); g.translate((s.px - X0) * K, (s.py - Y0) * K); g.rotate(s.dir || 0); g.scale(Math.max(1, FS * 0.7), Math.max(1, FS * 0.7));
     g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 2;
     g.beginPath(); g.moveTo(10, 0); g.lineTo(-6, -6); g.lineTo(-3, 0); g.lineTo(-6, 6); g.closePath(); g.fill(); g.stroke();
     g.restore();
