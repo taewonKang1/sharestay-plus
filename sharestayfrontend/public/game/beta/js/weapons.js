@@ -386,7 +386,8 @@
     return best;
   }
 
-  function bulletWallDist(x, y, angle, maxDist, fl) {
+  // opt(터렛): overFence = 마당 울타리(F) 위로 쏨, high = 옥상 높이(마을에서 건물만 막음)
+  function bulletWallDist(x, y, angle, maxDist, fl, opt) {
     fl = fl | 0;
     var dirX = Math.cos(angle);
     var dirY = Math.sin(angle);
@@ -403,7 +404,7 @@
     var stepX, stepY, sideX, sideY;
     if (dirX < 0) { stepX = -1; sideX = (x - mapX) * deltaX; } else { stepX = 1; sideX = (mapX + 1 - x) * deltaX; }
     if (dirY < 0) { stepY = -1; sideY = (y - mapY) * deltaY; } else { stepY = 1; sideY = (mapY + 1 - y) * deltaY; }
-    for (var guard = 0; guard < 128; guard++) {
+    for (var guard = 0; guard < 192; guard++) {
       var d;
       if (sideX < sideY) { d = sideX; sideX += deltaX; mapX += stepX; }
       else { d = sideY; sideY += deltaY; mapY += stepY; }
@@ -413,9 +414,10 @@
         // 위층(발코니·창)에서 쏘면 낮은 것(차·담·자판기)은 넘어가고 건물·나무·바위만 막힘
         var TW = fl >= 0 && DD.World && DD.World.ready ? DD.World : null;
         if (!TW || !TW.inTown(mapX, mapY)) return d;
-        if (fl === 0 ? !TW.bulletPass(mapX, mapY) : 'BtRG'.indexOf(TW.cell(mapX, mapY)) >= 0) return d;
+        if (fl === 0 ? !TW.bulletPass(mapX, mapY) : (opt && opt.high ? TW.cell(mapX, mapY) === 'B' : 'BtRG'.indexOf(TW.cell(mapX, mapY)) >= 0)) return d;
         continue;
       }
+      if (opt && opt.overFence && fl === 0 && DD.Map.cell(mapX, mapY) === 'F') continue;
       if (!bulletPassable(mapX, mapY, fl)) {
         var tb = TB ? TB(mapX, mapY) : null;
         if (!tb) return d;
@@ -514,11 +516,11 @@
   }
 
   // 공개 API(터렛 등): 예전과 같은 반환(좀비 id 배열, 가까운 순)
-  function hitScan(x, y, angle, range, pierce, fl) {
+  function hitScan(x, y, angle, range, pierce, fl, opt) {
     var hits = [];
     fl = fl | 0;
     var Mp = DD.Map;
-    var wallD = bulletWallDist(x, y, angle, range, fl);
+    var wallD = bulletWallDist(x, y, angle, range, fl, opt);
     var zs = DD.State.zombies || [];
     var cs = Math.cos(angle);
     var sn = Math.sin(angle);

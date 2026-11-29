@@ -73,3 +73,12 @@
   #a3-ending .sub{font-size:12px;line-height:1.35;}
   #a3-ending .panel2{padding:8px 12px;gap:5px;}
 }
+/* 🚀 단추: 위 막대가 아니라 오른쪽 단추 무리(계단 단추 왼쪽) — 가로 폰에서 날짜 상자·⏸·줌을 가리지 않게 */
+#btn-act3{position:fixed;z-index:20;right:calc(208px + env(safe-area-inset-right, 0px));bottom:calc(166px + env(safe-area-inset-bottom, 0px));
+  width:48px;height:48px;border-radius:50%;border:3px solid #0c1020;background:#ff8a3a;color:#fff;font-size:22px;padding:0;
+  box-shadow:0 3px 0 #0c1020;pointer-events:auto;display:flex;align-items:center;justify-content:center;}
+body:not(.touch) #btn-act3{right:16px;bottom:96px;}
+/* 3부 목표 줄: 가로 폰에선 한 줄(말줄임) — 오른쪽 줌 단추와 겹치지 않게 */
+@media (max-height:430px){
+  body.touch #a2-goal.a3{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-height:20px;line-height:14px;}
+}

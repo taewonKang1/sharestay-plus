@@ -190,9 +190,21 @@
     var out = [];
     for (var i = 0; i < a.nests.length; i++) {
       var id = a.nests[i], b = w && w.building ? w.building(id) : null;
-      out.push({ id: id, name: b ? b.name || '건물' : id, b: b, dead: !!a.dead[id] || !!(b && b.state === 'ruined'), cx: b ? b.cx : 0, cy: b ? b.cy : 0, district: b ? b.district : null });
+      out.push({ id: id, name: b ? bname(b) : id, b: b, dead: !!a.dead[id] || !!(b && b.state === 'ruined'), cx: b ? b.cx : 0, cy: b ? b.cy : 0, district: b ? b.district : null });
     }
     return out;
+  }
+  // 이름 없는 건물: 「구역 + 종류 + 번호」(예: 상가 거리 상가 3호) — 같은 구역·종류 안에서 id 순서로 번호
+  var STYLE_KO = { apt: '아파트', villa: '빌라', shop: '상가', office: '사무동', house: '주택', mart: '마트', clinic: '의원', school: '학교', shed: '창고', booth: '초소', tower: '탑', factory: '공장' };
+  var nameCache = {};
+  function bname(b) {
+    if (!b) return '건물';
+    if (b.name) return b.name;
+    if (nameCache[b.id]) return nameCache[b.id];
+    var w = W(), all = w && w.buildings ? w.buildings() : [];
+    var same = all.filter(function (q) { return !q.name && q.style === b.style && q.district === b.district; }).map(function (q) { return q.id; }).sort(function (p, q) { return (parseInt(p.replace(/\D/g, ''), 10) || 0) - (parseInt(q.replace(/\D/g, ''), 10) || 0); });
+    var d = b.district && w && w.district ? w.district(b.district) : null, ko = STYLE_KO[b.style] || '건물';
+    return (nameCache[b.id] = (d && d.name ? d.name + ' ' : '') + ko + ' ' + (same.indexOf(b.id) + 1) + (b.style === 'apt' ? '동' : '호'));
   }
   function remaining() { var n = nests(), c = 0; for (var i = 0; i < n.length; i++) if (!n[i].dead) c++; return c; }
   function isNest(id) { var a = st(); return !!(a && a.nests.indexOf(id) >= 0); }
@@ -323,7 +335,13 @@
     if (a.rail < M.rail) return RAIL[M.rail - 1].name + ' 필요';
     if (a.mis[id] <= 0) return '조립된 ' + M.name + '이(가) 없어요';
     if (a.cd > 0) return '재장전 중 (' + Math.ceil(a.cd) + '초)';
-    if (!tgt) return '표적을 고르세요';
+    if (!tgt || typeof tgt !== 'object') return '표적을 고르세요';
+    if (!tgt.factory) {
+      var w = W(), bb = w && w.bounds ? w.bounds() : null;
+      if (!isFinite(tgt.x) || !isFinite(tgt.y)) return '표적 자리가 이상해요';
+      if (bb && (tgt.x < bb.x0 || tgt.y < bb.y0 || tgt.x >= bb.x0 + bb.w || tgt.y >= bb.y0 + bb.h)) return '마을 밖이에요';
+      if (tgt.bid != null) { var tb = w && w.building ? w.building(tgt.bid) : null; if (!tb) return '없는 건물이에요'; if (tb.state === 'ruined') return '이미 무너진 건물이에요'; if (tb.id === FACTORY.id && id !== 'icbm') return '공장은 ICBM 만 닿아요'; }
+    }
     if (tgt.factory) { if (id !== 'icbm') return '공장은 강 건너 숲 속 — ICBM 만 닿아요'; if (a.factory) return '공장은 이미 무너졌어요'; }
     else if (homeNear(tgt.x, tgt.y)) return '우리 집에 너무 가까워요';
     if (id === 'icbm' && a.icbmDay === S().day) return 'ICBM 은 하루 한 발 (내일 다시)';
@@ -332,6 +350,7 @@
   }
   var flying = [], nextFid = 1;
   function fire(id, tgt) {
+    if (tgt && tgt.bid === FACTORY.id) tgt = { factory: true, label: FACTORY.name };
     var why = fireCheck(id, tgt);
     if (why) return { ok: false, reason: why };
     var a = st(), M = misById(id), sp = launcherSpot();
@@ -340,6 +359,7 @@
     if (tgt.factory) { tx = FACTORY.cx; ty = FACTORY.cy; }
     var d = Math.hypot(tx - sx, ty - sy);
     var dur = M.dur || Math.max(2.2, d / M.spd + M.apex / 30);
+    if (!isFinite(dur) || dur <= 0) return { ok: false, reason: '표적 자리가 이상해요' };
     a.mis[id]--; a.stats.fired++;
     a.cd = RAIL[Math.max(0, a.rail - 1)].cd * (id === 'icbm' ? 1.5 : 1);
     if (id === 'icbm') a.icbmDay = S().day;
@@ -422,9 +442,8 @@
     var w = W(); if (!w || !w.damageBuilding) return;
     var b = w.building ? w.building(id) : null;
     if (!b || b.state === 'ruined') return;
-    var left = w.damageBuilding(id, dmg, x, y, { source: 'missile3' });
-    var a = st();
-    if (a) { if (left > 0) a.bhp[id] = Math.round(left); else delete a.bhp[id]; }
+    if (id === FACTORY.id) return;   // 공장은 ICBM 만(icbmImpact). 건물 체력은 world 가 저장
+    w.damageBuilding(id, dmg, x, y, { source: 'missile3' });
   }
   function bldNear(x, y, r) {
     var w = W(); if (!w || !w.buildings) return [];
@@ -496,11 +515,10 @@
     var a = st(); if (!a || !p || !p.id) return;
     var w = W(), b = w && w.building ? w.building(p.id) : null;
     a.ruined++; a.stats.bld++;
-    delete a.bhp[p.id];
     var nest = isNest(p.id) && !a.dead[p.id];
     if (nest) a.dead[p.id] = 1;
     var fl = b ? b.floors : Math.max(1, Math.round((p.height || 3) / 1.5));
-    var nm = b ? b.name || '' : '';
+    var nm = b ? bname(b) : '';
     var pile = { id: 'sv_' + p.id, x: p.x, y: p.y, coins: 60 * fl + (nest ? 500 : 0), parts: {}, name: nm };
     var add = function (k, n) { if (n > 0) pile.parts[k] = (pile.parts[k] || 0) + n; };
     add('frame', 1 + (fl >= 3 ? 1 : 0) + (nest ? 1 : 0));
@@ -630,7 +648,6 @@
     var a = st(); if (!a) return;
     wrapSpawn();
     pickNests();
-    restoreHp();
     dailyCrates();
     if (a.radio !== s.day) {
       a.radio = s.day;
@@ -652,13 +669,6 @@
     else if (Math.random() < 0.015 && S().phase === 'night') { var k2 = ['frame', 'fuel', 'war'][rnd(3)], o2 = {}; o2[k2] = 1; grant(o2, 0, '🔧 부품 하나'); }
   }
   function onRoofGrab() { var a = st(); if (a && Math.random() < 0.6) { var o = {}; o[Math.random() < 0.5 ? 'chip' : 'war'] = 1; grant(o, 0, '🪂 보급 상자 속 부품'); } }
-  // 건물 피해(저장): world 는 무너짐만 저장 → 3부가 남은 체력을 기억했다가 불러온 뒤 다시 깎음
-  var hpRestored = false;
-  function restoreHp() {
-    var a = st(), w = W(); if (hpRestored || !a || !w || !w.building || !w.damageBuilding) return;
-    hpRestored = true;
-    for (var id in a.bhp) { var b = w.building(id); if (b && b.state !== 'ruined' && b.hp > a.bhp[id]) w.damageBuilding(id, b.hp - a.bhp[id], b.cx, b.cy, { silent: true }); }
-  }
   function checkEnd() {
     var a = st(); if (!a || a.ended) return;
     if (remaining() === 0 && a.factory) {
@@ -729,7 +739,7 @@
     B.on('zombie:killed', onKilled);
     B.on('world:ruin', onRuin);
     B.on('roof:grab', onRoofGrab);
-    B.on('game:reset', function () { flying.length = 0; bomblets.length = 0; timers.length = 0; hpRestored = false; });
+    B.on('game:reset', function () { flying.length = 0; bomblets.length = 0; timers.length = 0; });
     B.on('map:loaded', function () { builtKey = mapKey(); });
   }
   init();
@@ -741,7 +751,7 @@
     pathAt: pathAt, skipIcbm: skipIcbm, launcherSpot: launcherSpot, roofOpen: roofOpen, b2For: b2For, reserved: reserved,
     interactTarget: interactTarget, interact: interact, update: update, dayLabel: dayLabel, goal: goal, hud: hud, minimapColor: minimapColor,
     kDay: kDay, ver: function () { return ver; }, uiKey: function () { var a = st(); return ver + ':' + (a ? a.cd > 0 ? Math.ceil(a.cd) : 0 : ''); },
-    grant: grant, showNote: showNote,
+    grant: grant, showNote: showNote, bname: bname,
     _fresh: fresh
   };
 })();

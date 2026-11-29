@@ -136,7 +136,7 @@
     var bid = w.buildingAt ? w.buildingAt(x, y) : null, b = bid ? w.building(bid) : null;
     if (!b) { var best = null, bd = 3; w.buildings().forEach(function (q) { if (q.state === 'ruined') return; var R2 = q.rect, nx = Math.max(R2[0], Math.min(R2[2] + 1, x)), ny = Math.max(R2[1], Math.min(R2[3] + 1, y)), d = Math.hypot(nx - x, ny - y); if (d < bd) { bd = d; best = q; } }); b = best; }
     var d = w.districtAt ? w.districtAt(x, y) : null;
-    if (b) sel = { bid: b.id, x: b.cx, y: b.cy, label: (X().isNest(b.id) ? '🔴 둥지 ' : '') + (b.name || '건물') + ' (' + b.floors + '층 · 체력 ' + fmt(b.hp) + '/' + fmt(b.maxHp) + ')', district: b.district };
+    if (b) sel = { bid: b.id, x: b.cx, y: b.cy, label: (X().isNest(b.id) ? '🔴 둥지 ' : '') + X().bname(b) + ' (' + b.floors + '층 · 체력 ' + fmt(b.hp) + '/' + fmt(b.maxHp) + ')', district: b.district };
     else sel = { x: x, y: y, label: (d ? d.name + ' ' : '') + '빈 땅 (' + Math.round(x) + ', ' + Math.round(y) + ')', district: d ? d.id : null };
   }
   function openTarget(pre) {
@@ -230,16 +230,16 @@
   }
   function ensureHud() {
     if (hudBtn) return hudBtn;
-    hudBtn = mk('button', 'm-top a3-hudbtn', '🚀'); hudBtn.id = 'btn-act3'; hudBtn.title = '미사일 기지 (B)';
+    hudBtn = mk('button', 'a3-hudbtn', '🚀'); hudBtn.id = 'btn-act3'; hudBtn.title = '미사일 기지 (B)';
     tapOn(hudBtn, function () { if (isOpen()) close(); else open(); });
-    var h = document.getElementById('btn-house');
-    if (h && h.parentNode) h.parentNode.insertBefore(hudBtn, h.nextSibling); else document.body.appendChild(hudBtn);
+    document.body.appendChild(hudBtn);   // 위 막대에 넣으면 가로 폰에서 날짜 상자가 ⏸ 뒤로 밀림 → 오른쪽 단추 무리 옆(계단 단추 왼쪽)
     return hudBtn;
   }
   function tick() {
     var on = !!(X() && X().active()), st = S().state, play = st === 'day' || st === 'night';
     var hb = ensureHud();
     hb.style.display = on && (play || st === 'shop' || st === 'house') ? '' : 'none';
+    var gl = document.getElementById('a2-goal'); if (gl && gl.classList.contains('a3') !== on) gl.classList.toggle('a3', on);
     if (!on) { close(); closeTarget(); return; }
     if (!play) { close(); closeTarget(); }
     render();
