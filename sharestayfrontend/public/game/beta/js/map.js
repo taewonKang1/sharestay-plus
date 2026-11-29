@@ -856,7 +856,8 @@
     var stg = DD.Maps && DD.Maps.stages && DD.Maps.stages[si];
     var ms = (stg && stg.mounts) || [];
     var k = ms.map(function (m) { return m.id + ':' + m.x + ',' + m.y + ',' + (m.fl | 0); }).join('|');
-    k += '|R' + (DD.Roof && DD.Roof.mapFor && DD.Roof.mapFor(si) ? 1 : 0);
+    var rf = DD.Roof && DD.Roof.mapFor ? DD.Roof.mapFor(si) : null;
+    k += '|R' + (rf ? 1 + (rf.sig || '') : 0);
     return k;
   }
   function setCh(fl, x, y, ch) {
