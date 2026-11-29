@@ -338,6 +338,7 @@
     if ((s.floor | 0) !== -1) return '지하로 내려가서 골라요';
     if (x < 1 || y < 1 || x > 30 || y > 30 || !walkB(M.cell(x, y, -1))) return '바닥이 아니에요';
     if (Math.floor(s.px) === x && Math.floor(s.py) === y) return '내가 서 있는 칸이에요';
+    if (DD.Act3 && DD.Act3.reserved && DD.Act3.reserved(x, y, -1)) return '화물 승강기 자리예요';
     var sp = stairSpot(DD.Maps.stages[s.expansion || 0]);
     var near = [sp.u, sp.land, sp.e, sp.foot];
     for (var i = 0; i < near.length; i++) if (Math.abs(near[i][0] - x) + Math.abs(near[i][1] - y) <= 1) return '계단 앞은 비워 둬요';
@@ -755,7 +756,7 @@
       var lines = RADIO[k] || null;
       if (typeof lines === 'function') lines = lines(a);
       if (k === FINAL_K && !isFinale(s.day)) lines = null;    // 아직 준비가 안 됐으면 아래 안내
-      if (!lines && k >= FINAL_K && a.ended) lines = dripLine(a);
+      if (!lines && k >= FINAL_K && a.ended) lines = (DD.Act3 && DD.Act3.active && DD.Act3.active()) ? null : dripLine(a);   // 3부가 켜지면 아침 방송은 3부가
       else if (!lines && k >= FINAL_K && !a.res.done.vax) lines = ['📻 백신이 없으면 안개를 뿌릴 수 없어요. 「프로토 백신」 연구를 마치면 그다음 밤이 마지막이에요.'];
       else if (!lines && k >= FINAL_K && !a.tower) lines = ['📻 백신은 있는데 방송탑이 꺼져 있어요. ' + towerWhere() + ' 가서 송신기를 살려 주세요.', '송신기만 살아나면 그다음 밤이 마지막이에요.'];
       else if (!lines && isFinale(s.day)) lines = RADIO[FINAL_K];

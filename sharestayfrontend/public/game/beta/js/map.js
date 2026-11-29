@@ -49,6 +49,8 @@
   var stairRect = [null, null, null, null];  // 층별 Uint8Array: 그 층에서 경사로가 차지한 칸(U, E)
   // 2부 지하층(fl = -1, js/act2.js): 땅속 32×32 격자 한 장. 없으면 null(15일차 전·지하 공사 전 = 예전과 똑같음)
   var bgrid = null;
+  // 3부 지하 2층(fl = -2, js/act3.js): 미사일 연구소 격자 한 장(플레이어만, 좀비 길찾기 없음). 없으면 null
+  var b2grid = null;
   var MINF = 0;                        // 가장 낮은 층(지하가 있으면 -1)
   var BFLOOR = { i: 1, t: 1, a: 1, m: 1, h: 1 };   // 지하 바닥 글자: 연구실·통로·옆집·마트·한빛 연구동
 
@@ -65,7 +67,7 @@
   function cell(x, y, fl) {
     if (!inBounds(x, y)) { var tw = !fl && town(); return tw ? tw.cellOut(x, y) : '#'; }
     if (fl < 0) {
-      var br = bgrid && bgrid[y];
+      var br = fl < -1 ? (b2grid && b2grid[y]) : (bgrid && bgrid[y]);
       if (!br) return '#';
       var bc = br.charAt(x);
       return bc === '' ? '#' : bc;
@@ -163,6 +165,7 @@
     if (fl < 0) {
       // 지하: 바닥 글자만 지나감. 터렛 칸은 사람·좀비가 못 지나감. 무너진 통로(X)·장비(K)·바위(#)는 모두 막힘
       if (BFLOOR[c]) return (who === 'player' || who === 'zombie') && !!turretAt(cx, cy, fl);
+      if (c === 'Y') return who === 'zombie';   // 3부 화물 승강기(지하 1층 ↔ 2층): 플레이어만
       return true;
     }
     // 1층의 지하 계단 구멍(V: 난간, 총알·시야는 통과)과 계단 꼭대기(L)
@@ -801,7 +804,7 @@
     }
     foot = stage.footprint ? stage.footprint.slice(0) : [0, 0, -1, -1];
     // 2부 지하층(js/act2.js): 지하 격자·지하 계단(1층 남서쪽 구석)·지하 설치대를 이 단계에 덧붙인다
-    bgrid = null; MINF = 0;
+    bgrid = null; b2grid = null; MINF = 0;
     var ax = DD.Act2 && DD.Act2.basementFor ? DD.Act2.basementFor(si, stage) : null;
     if (ax && ax.grid) {
       bgrid = ax.grid.slice(0);
@@ -809,6 +812,14 @@
       for (i = 0; i < (ax.stairs || []).length; i++) { var q2 = ax.stairs[i]; stairs.push({ fl: q2.fl, x: q2.x, y: q2.y, to: q2.to, land: q2.land.slice(0), dir: q2.dir || null }); }
       for (i = 0; i < (ax.top || []).length; i++) setCh(0, ax.top[i][0], ax.top[i][1], ax.top[i][2]);
       for (i = 0; i < (ax.mounts || []).length; i++) { var am = ax.mounts[i]; mounts.push({ id: am.id, type: am.type, x: am.x, y: am.y, fl: am.fl, side: null }); }
+      // 3부 지하 2층(js/act3.js): 화물 승강기(경사로 없는 계단 한 쌍, ladder) + 미사일 연구소 격자
+      var a3 = DD.Act3 && DD.Act3.b2For ? DD.Act3.b2For(si, stage) : null;
+      if (a3 && a3.grid) {
+        b2grid = a3.grid.slice(0);
+        MINF = -2;
+        for (i = 0; i < a3.stairs.length; i++) { var q4 = a3.stairs[i]; stairs.push({ fl: q4.fl, x: q4.x, y: q4.y, to: q4.to, land: q4.land.slice(0), ladder: true }); }
+        setCh(-1, a3.lift[0], a3.lift[1], 'Y');
+      }
     }
     buildStairGeo();
     spawns = stage.spawns || [];
@@ -833,6 +844,7 @@
   }
 
   function setCh(fl, x, y, ch) {
+    if (fl < -1) { if (b2grid) { var r2 = b2grid[y] || ''; b2grid[y] = r2.substring(0, x) + ch + r2.substring(x + 1); } return; }
     if (fl < 0) { if (bgrid) { var rb = bgrid[y] || ''; bgrid[y] = rb.substring(0, x) + ch + rb.substring(x + 1); } return; }
     if (fl > 0) { var r = fgrid[fl][y] || ''; fgrid[fl][y] = r.substring(0, x) + ch + r.substring(x + 1); }
     else { var r0 = grid[y] || ''; grid[y] = r0.substring(0, x) + ch + r0.substring(x + 1); }
@@ -842,7 +854,7 @@
   function buildStairGeo() {
     stairGeo = [];
     stairRect = [new Uint8Array(W * H), new Uint8Array(W * H), new Uint8Array(W * H), new Uint8Array(W * H)];
-    stairRect[-1] = new Uint8Array(W * H);
+    stairRect[-1] = new Uint8Array(W * H); stairRect[-2] = new Uint8Array(W * H);
     for (var i = 0; i < stairs.length; i++) {
       var st = stairs[i];
       if (!(st.to > st.fl) || st.ladder) continue;
@@ -1054,7 +1066,8 @@
   Map.minFloor = function () { return MINF; };
   Map.topFloor = function () { return fgrid[3] && fgrid[3].length ? 3 : 2; };
   Map.hasBasement = function () { return !!bgrid; };
-  Map.basementRows = function () { return bgrid; };
+  Map.basementRows = function (fl) { return fl < -1 ? b2grid : bgrid; };
+  Map.hasB2 = function () { return !!b2grid; };
   // 지하 칸 바꾸기(통로 개척: 무너진 칸 X → 바닥). 길찾기를 다시 하고 알린다
   Map.setBasementCell = function (x, y, ch) {
     if (!bgrid || !inBounds(x, y)) return;

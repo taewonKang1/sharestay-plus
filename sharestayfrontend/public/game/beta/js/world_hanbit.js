@@ -149,6 +149,7 @@
     prop('slide', -31, 6, { w: 2, h: 1 }); prop('swing', -29, 10, { w: 2, h: 1 }); prop('jungle', -33, 8, { w: 1, h: 2 });
     prop('bench', -19, 14, { w: 2, h: 1 }); prop('bench', -17, 18, { w: 2, h: 1 }); prop('bench', -30, 17, { w: 2, h: 1 });
     bld(-35, 21, -30, 27, { style: 'house', floors: 1, name: '한빛 경로당', sign: '경로당', color: 0xe8dcc8, roof: 0x3a5a3a });
+    f(-33, 29, -33, 29, 'd');   // 경로당 앞 큰길로 나가는 샛길
     tree(-15, 5); tree(-17, 25); tree(-34, 19); tree(-22, 24); tree(-14, 27); tree(-20, 8); tree(-28, 20); tree(-15, 12); tree(-34, 14); tree(-21, 4);
     f(-39, 30, -12, 33, '_');
     c.barricade('bW2', -39, 30, -39, 33, { district: 'w2', style: 'gate', under: 'd' });
@@ -303,19 +304,19 @@
     // 원경(그림만): 마을 밖 멀리 보이는 것
     // 들어갈 수 있는 1층(world.js buildRooms): rect 는 bld 와 같은 칸. 문은 길 쪽 벽 가운데(face 먼저)
     rooms: [
-      { id: 'neighbor', rect: [2, -20, 8, -16], name: '박 할머니네', face: 's', loot: { coins: 300 },
+      { id: 'neighbor', kind: 'house', rect: [2, -20, 8, -16], name: '박 할머니네', face: 's', loot: { coins: 300 },
         note: { title: '박 할머니의 메모', text: '지하실 보일러실 문은 옆집 하수 통로랑 이어져 있단다. 밤엔 꼭 잠가라. 냄새나는 손님이 올라온다니까.' } },
-      { id: 'laundry', rect: [25, -21, 30, -13], name: '깨끗 세탁소', loot: { coins: 250 }, sleepers: [['z_slow', 1, 1]] },
-      { id: 'shed', rect: [25, -51, 29, -46], name: '관리실', loot: { ammo: { a_rifle: 40 } } },
-      { id: 'conv', rect: [43, -3, 48, 3], name: '잠깨24', face: 'w', loot: { coins: 350 },
+      { id: 'laundry', kind: 'laundry', rect: [25, -21, 30, -13], name: '깨끗 세탁소', loot: { coins: 250 }, sleepers: [['z_slow', 1, 1]] },
+      { id: 'shed', kind: 'shed', rect: [25, -51, 29, -46], name: '관리실', loot: { ammo: { a_rifle: 40 } } },
+      { id: 'conv', kind: 'conv', rect: [43, -3, 48, 3], name: '잠깨24', face: 'w', loot: { coins: 350 },
         note: { title: '편의점 알바 일지', text: '「NIGHT ON」 또 다 팔림. 사장님 말로는 한빛제약 트럭이 새벽마다 채워 준대. 근데 마신 손님들 눈이 왜 다 빨갛지?' } },
-      { id: 'mart', rect: [53, 3, 71, 27], name: '한빛마트', face: 'w', loot: { coins: 600, ammo: { a_shotgun: 16 } }, sleepers: [['z_slow', -3, 4], ['z_runner', 5, -6]] },
-      { id: 'clinic', rect: [61, -25, 71, -17], name: '우리동네 의원', loot: { coins: 500 } },
-      { id: 'hardware', rect: [1, 43, 12, 47], name: '한빛철물', face: 'n', loot: { coins: 400, ammo: { a_rifle: 40 } } },
-      { id: 'logi', rect: [50, 59, 70, 69], name: '한빛제약 물류센터', loot: { coins: 800 }, sleepers: [['z_hazmat', 3, 1], ['z_slow', -4, -2]],
+      { id: 'mart', kind: 'mart', rect: [53, 3, 71, 27], name: '한빛마트', face: 'w', loot: { coins: 600, ammo: { a_shotgun: 16 } }, sleepers: [['z_slow', -3, 4], ['z_runner', 5, -6]] },
+      { id: 'clinic', kind: 'clinic', rect: [61, -25, 71, -17], name: '우리동네 의원', loot: { coins: 500 } },
+      { id: 'hardware', kind: 'hardware', rect: [1, 43, 12, 47], name: '한빛철물', face: 'n', loot: { coins: 400, ammo: { a_rifle: 40 } } },
+      { id: 'logi', kind: 'logi', rect: [50, 59, 70, 69], name: '한빛제약 물류센터', loot: { coins: 800 }, sleepers: [['z_hazmat', 3, 1], ['z_slow', -4, -2]],
         note: { title: '물류센터 화물 승강기 안내', text: '화물 승강기 B3 → 연구동 직통. 「관계자 외 탑승 금지」 아래에 누가 크레용으로 「진짜 금지」라고 써 놨다.' } },
-      { id: 'senior', rect: [-35, 21, -30, 27], name: '한빛 경로당', loot: { coins: 300 } },
-      { id: 'tower', rect: [-57, 67, -53, 71], name: '새벽 방송 탑 송출실', face: 's' }
+      { id: 'senior', kind: 'senior', rect: [-35, 21, -30, 27], name: '한빛 경로당', loot: { coins: 300 } },
+      { id: 'tower', kind: 'tower', rect: [-57, 67, -53, 71], name: '새벽 방송 탑 송출실', face: 's' }
     ],
     // 지하(2부 32×32 지하 격자) 통로 끝 ↔ 지상 건물 안. under = 지하 격자 칸, room = 위 rooms id. 3부는 여기 줄을 더하면 됨
     links: [

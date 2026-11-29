@@ -13,6 +13,7 @@ import { ViewModel } from './view3d.js';
 import { Hud } from './hud2d.js';
 import { underground, restoreAmb } from './act2_3d.js';
 import { Roof3D } from './roof3d.js';
+import { Act3D } from './act3_3d.js';
 
 const DD = window.DD;
 const S = DD.State;
@@ -210,6 +211,7 @@ function onEvents() {
     B.on('day:start', () => { phaseT = lastPhase === 'day' ? 999 : 0; lastPhase = 'day'; phaseLen = Math.max(20, S.timeLeft || 90); });
     B.on('weapon:fired', (p) => { if (p && (p.gid === 'g_rocket' || p.gid === 'g_shotgun')) shakeT = Math.max(shakeT, p.gid === 'g_rocket' ? 0.2 : 0.1); });
     B.on('boss:slam', () => { shakeT = Math.max(shakeT, 0.45); });
+    B.on('act3:shake', (p) => { shakeT = Math.max(shakeT, (p && p.t) || 0.4); });
 }
 
 // ---------------------------------------------------------------- 매 스텝
@@ -412,12 +414,13 @@ function draw() {
     if (C.town) { try { C.town.update(dt, C.nightT, isMenu ? null : C.viewer); } catch (e) { console.warn("town3d", e); C.town.root.visible = false; C.town = null; } }
     C.actors.update(dt, isMenu);
     if (C.roof) { try { C.roof.update(dt, C.nightT); } catch (e) { console.warn('roof3d', e); C.roof.root.visible = false; C.roof = null; } }
+    if (C.act3) { try { C.act3.update(dt, C.nightT, isMenu); } catch (e) { console.warn('act3_3d', e); C.act3.root.visible = false; C.act3 = null; C.camOverride = null; } }
     C.fx.update(dt);
     placeLamps();
     r.info.reset();
     r.autoClear = true;
     r.render(C.scene, C.camera);
-    const showVM = !isMenu && (st === 'day' || st === 'night') && !(C.zoom > 1.01) && downT <= 0 && !(DD.Roof && DD.Roof.manning());
+    const showVM = !isMenu && (st === 'day' || st === 'night') && !(C.zoom > 1.01) && downT <= 0 && !(DD.Roof && DD.Roof.manning()) && !C.camOverride;
     if (showVM && C.view.ready()) {
         r.autoClear = false;
         r.clearDepth();
@@ -441,6 +444,7 @@ function init() {
     try { C.town = new Town(C); } catch (e) { console.warn('town3d', e); C.town = null; }
     C.fx = new Effects(C);
     try { C.roof = new Roof3D(C); } catch (e) { console.warn('roof3d', e); C.roof = null; }
+    try { C.act3 = new Act3D(C); } catch (e) { console.warn('act3_3d', e); C.act3 = null; }
     C.actors = new Actors(C);
     C.view = new ViewModel(C);
     ok = true;

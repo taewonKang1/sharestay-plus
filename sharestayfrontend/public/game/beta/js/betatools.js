@@ -56,6 +56,30 @@
     inner.appendChild(btn('🪂 옥상 보급 상자', function () { if (DD.Roof && DD.Roof.isOpen()) DD.Roof._crate('day'); }));
     inner.appendChild(btn('🧗 벽타기 좀비', function () { if (DD.Roof && DD.Roof.isOpen()) DD.Roof._climber(); }));
     inner.appendChild(btn('🏙️ 옥상으로 이동', function () { var L = DD.Roof && DD.Roof.isOpen() && DD.Roof.layout(); if (!L) return; var S = DD.State; S.floor = 3; S.pz = 3; S.px = L.hatch.lx + 0.5; S.py = L.hatch.ly + 0.5; }));
+    // 3부(js/act3.js): 3부로 · 부품 · ICBM 준비
+    inner.appendChild(btn('☄ 3부로', function () {
+      var S = prep(); S.endless = true;
+      if (S.day < 26) S.day = 26;
+      if (!S.act2 && DD.Act2 && DD.Act2._fresh) S.act2 = DD.Act2._fresh(16);
+      var a = S.act2; a.lab = Math.max(a.lab, 3); a.ended = true; a.res.done.vax = 1; a.tower = 1; a.start = Math.min(a.start, 16);
+      if (!S.act3 && DD.Act3 && DD.Act3._fresh) S.act3 = DD.Act3._fresh(S.day);
+      keepDay(); save();
+      alert('3부(' + S.day + '일차)로 저장했어요. 새로고침 후 「이어하기」를 누르세요.'); location.reload();
+    }));
+    inner.appendChild(btn('+미사일 부품', function () {
+      var a = DD.State.act3; if (!a) { alert('3부가 아니에요'); return; }
+      ['frame', 'fuel', 'war', 'chip'].forEach(function (k) { a.parts[k] += 12; }); a.parts.rv += 1; a.parts.core += 1; save();
+      DD.Bus.emit('toast', { text: '🧰 부품 +12씩 · 재진입체·코어 +1', duration: 1800 });
+    }));
+    inner.appendChild(btn('ICBM 준비', function () {
+      var a = DD.State.act3; if (!a) { alert('3부가 아니에요'); return; }
+      if (DD.Roof && !DD.Roof.isOpen() && DD.Roof._all) DD.Roof._all();
+      var lab0 = a.lab; a.lab = 4; a.rail = 3; a.icbmDay = -1;
+      ['rocket', 'cruise', 'bunker', 'cluster', 'thermo'].forEach(function (k) { a.mis[k] += 2; }); a.mis.icbm += 1;
+      if (lab0 !== 4 && DD.Act2 && DD.Act2.reloadMap) DD.Act2.reloadMap();
+      save(); DD.Bus.emit('toast', { text: '☄ 연구소 4·발사대 3·미사일 2발씩 + ICBM 1발', duration: 2000 });
+    }));
+    inner.appendChild(btn('⬇ 지하 2층으로', function () { var M = DD.Map; if (!M || !M.hasB2 || !M.hasB2()) { alert('지하 2층 굴착이 먼저예요'); return; } var S = DD.State; S.floor = -2; S.pz = -2; S.px = 12.5; S.py = 12.5; }));
     box.appendChild(inner);
     document.body.appendChild(box);
   });

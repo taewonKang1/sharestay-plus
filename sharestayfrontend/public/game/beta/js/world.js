@@ -12,8 +12,8 @@
   var HOME = [0, 0, 31, 31];   // 집 지도(map.js 32×32)
 
   // 칸 글자 규칙
-  var WALK = { '_': 1, '=': 1, 'g': 1, 'd': 1, 'p': 1, 'b': 1, 'i': 1 };   // i = 건물 안 바닥(들어갈 수 있는 1층)
-  var SHOT = { '_': 1, '=': 1, 'g': 1, 'd': 1, 'p': 1, 'b': 1, 'w': 1, 'a': 1, 'i': 1 };
+  var WALK = { '_': 1, '=': 1, 'g': 1, 'd': 1, 'p': 1, 'b': 1, 'i': 1, 'r': 1 };   // r = 무너진 건물 잔해   // i = 건물 안 바닥(들어갈 수 있는 1층)
+  var SHOT = { '_': 1, '=': 1, 'g': 1, 'd': 1, 'p': 1, 'b': 1, 'w': 1, 'a': 1, 'i': 1, 'r': 1 };
 
   var W = { ready: false, defs: {}, def: null, ver: 0, gridVer: 0 };
   var X0 = 0, Y0 = 0, NW = 0, NH = 0;
@@ -112,6 +112,7 @@
       if (door[4]) setC(door[0] + door[2], door[1] + door[3], door[4]);
       var cx = (x0 + x1) >> 1, cy = (y0 + y1) >> 1;
       var rm = { id: R.id, name: R.name || '', x0: x0, y0: y0, x1: x1 + 1, y1: y1 + 1, door: [door[0], door[1]], out: [door[0] + door[2], door[1] + door[3]], cx: cx, cy: cy };
+      rm.kind = R.kind || 'house'; rm.items = []; rm.lootId = R.loot ? 'L_r_' + R.id : null; rm.sleep = R.sleepers || null;
       feats.rooms.push(rm); roomById[R.id] = rm;
       var di0 = distRegion[idx(cx, cy)], d = di0 >= 0 ? districts[di0] : null;
       rm.district = d ? d.id : null;
@@ -119,7 +120,6 @@
       var L = def.loot || (def.loot = []), N = def.notes || (def.notes = []);
       if (R.loot && d && !L.some(function (q) { return q.id === 'L_r_' + R.id; })) L.push(Object.assign({ id: 'L_r_' + R.id, district: d.id, x: x0, y: y0 }, R.loot));
       if (R.note && d && !N.some(function (q) { return q.id === 'w_r_' + R.id; })) N.push({ id: 'w_r_' + R.id, district: d.id, x: x1, y: y0, title: R.note.title, text: R.note.text });
-      if (R.sleepers && d) d.sleepers = (d.sleepers || []).concat(R.sleepers.map(function (q) { return [q[0], cx + q[1], cy + q[2]]; }));
     }
     var ls = def.links || [];
     for (var j = 0; j < ls.length; j++) {
@@ -128,6 +128,83 @@
       var tx = rr.cx, ty = rr.cy;
       if (l.top) { tx = l.top[0]; ty = l.top[1]; }
       links.push({ id: l.id, tun: l.tun, under: l.under.slice(0), top: [tx, ty], room: rr.id, district: rr.district, name: l.name || rr.name });
+    }
+    for (var q = 0; q < feats.rooms.length; q++) furnish(feats.rooms[q], def);
+  }
+  // 방 가구: 벽에 붙은 것(그림만, 걸을 수 있음)과 가운데 줄(막힘 'o'). 상자·기록·맨홀·문 앞 칸은 비워 둔다
+  var FURN = {
+    mart: { wall: { n: 'fridge', e: 'fridge', s: 'shelf' }, rows: 'shelf', gap: 5, rowFrom: 4, counter: true },
+    conv: { wall: { n: 'shelf', e: 'fridge', s: 'shelf' }, rows: 'shelf', gap: 3, counter: true },
+    hardware: { wall: { n: 'rack', e: 'rack', s: 'rack', w: 'rack' }, rows: 'rack', gap: 5 },
+    laundry: { wall: { n: 'washer', e: 'washer', s: 'washer' }, rows: 'bench', gap: 4 },
+    clinic: { wall: { n: 'bed', s: 'bed', e: 'cabinet' }, rows: 'desk', gap: 4 },
+    senior: { wall: { n: 'tv', s: 'sofa', e: 'cabinet' }, rows: 'table', gap: 3, spaced: true },
+    house: { wall: { n: 'sofa', e: 'cabinet', s: 'bed', w: 'tv' }, rows: 'table', gap: 9, spaced: true },
+    tower: { wall: { n: 'console', e: 'console', w: 'console' }, rows: 'desk', gap: 9 },
+    shed: { wall: { n: 'rack', e: 'rack', s: 'cabinet' }, rows: null },
+    logi: { wall: { n: 'rack', e: 'rack', s: 'rack' }, rows: 'pallet', gap: 5, rowFrom: 3 }
+  };
+  function furnish(rm, def) {
+    var F = FURN[rm.kind] || FURN.house, ix0 = rm.x0, iy0 = rm.y0, ix1 = rm.x1 - 1, iy1 = rm.y1 - 1;
+    var res = {}, dx = rm.door[0], dy = rm.door[1];
+    var inX = Math.max(ix0, Math.min(ix1, dx)), inY = Math.max(iy0, Math.min(iy1, dy));   // 문 안쪽 칸
+    function rv(x, y, r) { for (var a = -r; a <= r; a++) for (var b = -r; b <= r; b++) res[(x + a) + ',' + (y + b)] = 1; }
+    rv(inX, inY, 1);
+    (def.loot || []).concat(def.notes || []).forEach(function (L) { if (L.x >= ix0 && L.x <= ix1 && L.y >= iy0 && L.y <= iy1) rv(L.x, L.y, 0); });
+    links.forEach(function (l) { if (l.room === rm.id) rv(l.top[0], l.top[1], 1); });
+    rm.reserved = res;
+    var items = rm.items;
+    // 벽 쪽(그림만)
+    var W0 = F.wall || {};
+    for (var side in W0) {
+      var t = W0[side], horiz = side === 'n' || side === 's';
+      var lo = horiz ? ix0 : iy0, hi = horiz ? ix1 : iy1;
+      for (var v = lo; v <= hi; v++) {
+        var x = horiz ? v : (side === 'w' ? ix0 : ix1), y = horiz ? (side === 'n' ? iy0 : iy1) : v;
+        if (res[x + ',' + y]) continue;
+        if ((t === 'tv' || t === 'sofa' || t === 'bed') && (v - lo) % 3 !== 1) continue;
+        items.push({ t: t, x: x, y: y, side: side });
+      }
+    }
+    // 가운데(막힘)
+    if (F.rows) {
+      var x0 = ix0 + (F.rowFrom || 2), x1 = ix1 - 2;
+      for (var yy = iy0 + 2; yy <= iy1 - 2; yy += F.gap) for (var xx = x0; xx <= x1; xx++) {
+        if (F.spaced && ((xx - x0) % 3) === 2) continue;
+        if (res[xx + ',' + yy] || res[xx + ',' + (yy - 1)] && res[xx + ',' + (yy + 1)]) continue;
+        setC(xx, yy, 'o');
+        items.push({ t: F.rows, x: xx, y: yy, solid: 1 });
+      }
+    }
+    // 계산대: 문 안쪽 두 칸 옆
+    if (F.counter) {
+      var ox = dx < ix0 ? 2 : dx > ix1 ? -2 : 0, oy = dy < iy0 ? 2 : dy > iy1 ? -2 : 0;
+      [[2, 1], [-2, 1]].forEach(function (k) {
+        var cx = inX + ox + (oy ? k[0] : 0), cy = inY + oy + (ox ? k[0] : 0);
+        if (cx < ix0 + 1 || cx > ix1 - 1 || cy < iy0 + 1 || cy > iy1 - 1 || res[cx + ',' + cy] || getC(cx, cy) !== 'i') return;
+        setC(cx, cy, 'o'); items.push({ t: 'counter', x: cx, y: cy, solid: 1, side: ox ? (ox > 0 ? 'w' : 'e') : (oy > 0 ? 'n' : 's') });
+      });
+    }
+  }
+  // 방에 처음 가까이 가면(그날, 상자가 남아 있을 때) 잠든 좀비 1~3마리
+  var roomWoke = {};
+  function roomSleepers(s) {
+    if (s.state !== 'day' || !DD.Zombies || !DD.Zombies.spawnAt) return;
+    var a = st(), day = s.day | 0;
+    for (var i = 0; i < feats.rooms.length; i++) {
+      var rm = feats.rooms[i];
+      if (!rm.lootId || rm.ruined || a.got[rm.lootId] || roomWoke[rm.id] === day) continue;
+      if (rm.district && !isOpen(rm.district)) continue;
+      if (Math.abs(s.px - rm.cx) > 14 || Math.abs(s.py - rm.cy) > 14) continue;
+      roomWoke[rm.id] = day;
+      var n = Math.min(3, 1 + (day >= 10 ? 1 : 0) + (day >= 16 ? 1 : 0)), free = [];
+      for (var y = rm.y0; y < rm.y1; y++) for (var x = rm.x0; x < rm.x1; x++) if (getC(x, y) === 'i' && !rm.reserved[x + ',' + y] && Math.hypot(x - s.px, y - s.py) > 4) free.push([x, y]);
+      for (var k = 0; k < n && free.length; k++) {
+        var p = free.splice((Math.random() * free.length) | 0, 1)[0];
+        var ty = (rm.sleep && rm.sleep[k] && rm.sleep[k][0]) || (day >= 12 && k === 2 ? 'z_runner' : 'z_slow');
+        var z = DD.Zombies.spawnAt(ty, p[0] + 0.5, p[1] + 0.5, { instant: true });
+        if (z) { z.guard = true; z.aggro = 4; z.reward = Math.round(z.reward * 0.5); z.townSleeper = true; }
+      }
     }
   }
   function linkOpen(l) {
@@ -172,7 +249,8 @@
         ctx.fill(x0, y0, x1, y1, 'B');
         o = o || {};
         feats.buildings.push({ x0: x0, y0: y0, x1: x1 + 1, y1: y1 + 1, floors: o.floors || 2, style: o.style || 'villa', name: o.name || '',
-          color: o.color || null, roof: o.roof || null, sign: o.sign || null, face: o.face || null, id: o.id || null });
+          color: o.color || null, roof: o.roof || null, sign: o.sign || null, face: o.face || null, id: o.id || ('b' + feats.buildings.length), ruined: false,
+          hp: o.hp || Math.round(Math.sqrt((x1 - x0 + 1) * (y1 - y0 + 1)) * (o.floors || 2) * 120) });
       },
       car: function (x, y, horiz, color, rot) {
         setC(x, y, 'c'); if (horiz) setC(x + 1, y, 'c'); else setC(x, y + 1, 'c');
@@ -221,7 +299,7 @@
   }
 
   // ---------------------------------------------------------------- 상태(저장)
-  function fresh() { return { v: 1, open: {}, got: {}, notes: [], tools: {}, gates: {}, seen: {}, daily: null }; }
+  function fresh() { return { v: 1, open: {}, got: {}, notes: [], tools: {}, gates: {}, seen: {}, daily: null, ruin: {} }; }
   function sanitize(o) {
     var a = fresh();
     if (!o || typeof o !== 'object') return a;
@@ -232,6 +310,7 @@
     if (o.tools && typeof o.tools === 'object') for (k in o.tools) if (o.tools[k]) a.tools[k] = 1;
     if (o.gates && typeof o.gates === 'object') for (k in o.gates) if (o.gates[k]) a.gates[k] = 1;
     if (o.seen && typeof o.seen === 'object') for (k in o.seen) if (o.seen[k]) a.seen[k] = 1;
+    if (o.ruin && typeof o.ruin === 'object') for (k in o.ruin) if (o.ruin[k]) a.ruin[k] = 1;
     if (o.daily && typeof o.daily === 'object' && typeof o.daily.day === 'number' && Array.isArray(o.daily.spots)) {
       a.daily = { day: o.daily.day, spots: o.daily.spots.filter(function (s) { return s && typeof s.x === 'number' && typeof s.y === 'number'; }).slice(0, 40) };
     }
@@ -256,9 +335,84 @@
         grid[k] = open ? base[k] : (b.kind === 'gate' ? 71 : 120);   // 'G' / 'x'
       }
     }
+    // 무너진 건물(저장됨): 새 판에서 줄었으면 격자를 처음부터 다시
+    var need = a.ruin || (a.ruin = {}), have = false;
+    for (var bi2 = 0; bi2 < feats.buildings.length; bi2++) if (feats.buildings[bi2].ruined && !need[feats.buildings[bi2].id]) have = true;
+    if (have) { build(W.def); return; }
+    for (var id2 in need) { var bb = bldById(id2); if (bb && !bb.ruined) ruinCells(bb); }
     refreshFlow();
     W.ver++;
     spawnCache = null;
+  }
+  // ---------------------------------------------------------------- 건물 부수기(3부: 옥상 미사일이 마을 건물을 무너뜨림)
+  function bldById(id) { for (var i = 0; i < feats.buildings.length; i++) if (feats.buildings[i].id === id) return feats.buildings[i]; return null; }
+  function bldInfo(b) {
+    var cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, d = districtAt(cx, cy);
+    return { id: b.id, name: b.name, style: b.style, district: d ? d.id : null, rect: [b.x0, b.y0, b.x1 - 1, b.y1 - 1], height: b.floors * 1.5,
+      floors: b.floors, hp: Math.max(0, b.hpNow == null ? b.hp : b.hpNow), maxHp: b.hp, state: b.ruined ? 'ruined' : (b.hpNow != null && b.hpNow < b.hp ? 'damaged' : 'intact'),
+      room: roomById[b.id] ? b.id : null, cx: cx, cy: cy };
+  }
+  // 칸: 건물·방 바닥·가구 → 잔해(r, 걸을 수 있음). 3부 문·바리케이드 칸은 그대로
+  function ruinCells(b) {
+    b.ruined = true;
+    for (var y = b.y0; y < b.y1; y++) for (var x = b.x0; x < b.x1; x++) {
+      if (!inTown(x, y)) continue;
+      var c = getC(x, y);
+      if (c === 'B' || c === 'i' || c === 'o') setC(x, y, 'r');
+    }
+    // 그 안 방은 없어짐(맨홀 칸은 잔해 위에 남음)
+    for (var i = feats.rooms.length - 1; i >= 0; i--) {
+      var rm = feats.rooms[i];
+      if (rm.x0 >= b.x0 && rm.x1 <= b.x1 && rm.y0 >= b.y0 && rm.y1 <= b.y1) { rm.ruined = true; }
+    }
+    W.ruinVer = (W.ruinVer || 0) + 1;
+    W.ruinLast = b.id;
+  }
+  function zombiesNear(x, y, r, fl) {
+    var zs = S().zombies || [], out = [];
+    for (var i = 0; i < zs.length; i++) {
+      var z = zs[i];
+      if (z.state === 'dying' || ((z.fl | 0) !== (fl | 0))) continue;
+      if (Math.hypot(z.x - x, z.y - y) <= r) out.push(z);
+    }
+    return out;
+  }
+  function destroyBuilding(id, opt) {
+    var b = bldById(id);
+    if (!b || b.ruined) return false;
+    var a = st();
+    a.ruin[id] = 1;
+    b.hpNow = 0;
+    ruinCells(b);
+    // 안에·바로 옆에 있던 좀비는 깔림
+    var killed = 0, zs = S().zombies || [];
+    for (var i = 0; i < zs.length; i++) {
+      var z = zs[i];
+      if (z.state === 'dying' || (z.fl | 0) !== 0) continue;
+      if (z.x >= b.x0 - 1 && z.x <= b.x1 + 1 && z.y >= b.y0 - 1 && z.y <= b.y1 + 1) {
+        if (DD.Zombies && DD.Zombies.damage) { DD.Zombies.damage(z.id, 1e6, (opt && opt.source) || 'world'); killed++; }
+      }
+    }
+    // 플레이어가 안에 있었다면 문 밖으로
+    var s = S();
+    if ((s.floor | 0) === 0 && s.px >= b.x0 && s.px < b.x1 && s.py >= b.y0 && s.py < b.y1 && DD.Player && DD.Player.takeDamage) { try { DD.Player.takeDamage(20); } catch (e) { } }
+    refreshFlow(); W.ver++; spawnCache = null;
+    if (DD.Bus) DD.Bus.emit('world:ruin', { id: id, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, rect: [b.x0, b.y0, b.x1 - 1, b.y1 - 1], killed: killed, height: b.floors * 1.5 });
+    return { killed: killed };
+  }
+  function damageBuilding(id, dmg, x, y, opt) {
+    var b = bldById(id);
+    if (!b || b.ruined) return 0;
+    if (b.hpNow == null) b.hpNow = b.hp;
+    b.hpNow -= Math.max(0, +dmg || 0);
+    if (DD.Bus) DD.Bus.emit('world:bdmg', { id: id, hp: Math.max(0, b.hpNow), maxHp: b.hp, x: x, y: y });
+    if (b.hpNow <= 0) { destroyBuilding(id, opt); return 0; }
+    return b.hpNow;
+  }
+  function buildingAt(x, y) {
+    var cx = Math.floor(x), cy = Math.floor(y);
+    for (var i = 0; i < feats.buildings.length; i++) { var b = feats.buildings[i]; if (!b.ruined && cx >= b.x0 && cx < b.x1 && cy >= b.y0 && cy < b.y1) return b.id; }
+    return null;
   }
   function sync() { if (W.ready && S().world !== applied) apply(false); }
 
@@ -649,6 +803,7 @@
     if (tickT > 0) return;
     tickT = 0.15;
     pickups();
+    if (feats && feats.rooms.length) roomSleepers(s);
     var outside = (s.floor | 0) === 0 && !inHome(Math.floor(s.px), Math.floor(s.py));
     // 구역 들어감
     var d = outside ? districtAt(s.px, s.py) : null;
@@ -842,7 +997,7 @@
   var mmBase = null, mmKey = '';
   var MMCOL = { '_': '#3a3d44', '=': '#6f6a60', 'g': '#2d5a22', 'd': '#6b5536', 'p': '#55524c', 'b': '#7a746a', 'w': '#1f4a78',
     'B': '#a89a86', 'h': '#3f5a2c', 'c': '#8a4040', 't': '#244a1c', 'o': '#7a6a50', 'v': '#ffd23f', 'x': '#ff7a2a', 'G': '#ff3b3b',
-    'R': '#5a5048', 'a': '#24402a', '~': '#1a2216', 'i': '#8a7458' };
+    'R': '#5a5048', 'a': '#24402a', '~': '#1a2216', 'i': '#8a7458', 'r': '#6a5e50' };
   function minimapBase() {
     if (!W.ready || typeof document === 'undefined') return null;
     var key = W.ver + ':' + W.gridVer;
@@ -1070,6 +1225,13 @@
   W.places = function () { return (W.def && W.def.places) || {}; };
   W.features = function () { return feats; };
   W.links = function () { return links; };
+  // 3부 건물 부수기 API
+  W.buildings = function () { return feats ? feats.buildings.map(bldInfo) : []; };
+  W.building = function (id) { var b = bldById(id); return b ? bldInfo(b) : null; };
+  W.buildingAt = buildingAt;
+  W.damageBuilding = damageBuilding;
+  W.destroyBuilding = destroyBuilding;
+  W.zombiesNear = zombiesNear;
   W.linkOpen = linkOpen;
   W.rooms = function () { return feats ? feats.rooms : []; };
   W.room = function (id) { return roomById[id] || null; };

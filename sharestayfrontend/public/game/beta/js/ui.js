@@ -353,6 +353,7 @@
     var night = State.phase === 'night';
     var dayLbl = State.day > 15 ? '무한 ' + State.day + '일' : State.day + '일차';
     if (State.day > 15 && DD.Act2 && DD.Act2.dayLabel) dayLbl = DD.Act2.dayLabel(State.day) || dayLbl;   // 2부 진행 중: 「2부 16일차」
+    if (State.day > 15 && DD.Act3 && DD.Act3.dayLabel) dayLbl = DD.Act3.dayLabel(State.day) || dayLbl;   // 3부 진행 중: 「3부 27일차」
     var sc = $('status-chip');
     if (sc && sc.classList.contains('night') !== night) sc.classList.toggle('night', night);
     var wv = '';
@@ -476,7 +477,7 @@
     return (st && st.mounts) || [];
   }
   // 층 이름(2부 지하층 = -1)
-  function flLabel(f) { return f < 0 ? '지하' : f >= 3 ? '옥상' : (f + 1) + '층'; }
+  function flLabel(f) { return f < -1 ? '지하2' : f < 0 ? '지하' : f >= 3 ? '옥상' : (f + 1) + '층'; }
   function nearMount() {
     var ms = DD.Map && DD.Map.getMounts ? DD.Map.getMounts() : stageMounts();
     for (var i = 0; i < ms.length; i++) {
@@ -512,7 +513,8 @@
         var ch = DD.Map.cell(cx, cy), col = null;
         if (vfl < 0) {
           // 2부 지하: 지하 격자(연구실·통로·새 구역), 땅 위는 그리지 않음
-          col = DD.Act2 && DD.Act2.minimapColor ? DD.Act2.minimapColor(DD.Map.cell(cx, cy, -1), cx, cy) : null;
+          col = vfl < -1 ? (DD.Act3 && DD.Act3.minimapColor ? DD.Act3.minimapColor(DD.Map.cell(cx, cy, vfl)) : null)
+            : DD.Act2 && DD.Act2.minimapColor ? DD.Act2.minimapColor(DD.Map.cell(cx, cy, -1), cx, cy) : null;
           if (col) { x.fillStyle = col; x.fillRect(cx, cy, 1, 1); }
           continue;
         }

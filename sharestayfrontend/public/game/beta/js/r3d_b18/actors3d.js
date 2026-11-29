@@ -29,6 +29,9 @@ const TYPES = {
     // 2부(js/act2.js): 탈출 실험체(하늘색 환자복) · 회수반(노란 방호복) · 0번 환자 최 부장(낡은 회색 정장·빨간 넥타이)
     z_lab: { src: 'man_shirt', anim: 'human', walk: 'run', pal: ['#a8c094', '#a8d4e4', '#a8d4e4', '#3a3a34', '#d8d8d0', '#ff9a3a', '#d8d8d0', '#f4f4f0'], arms: 0.5 },
     z_hazmat: { src: 'man_long', anim: 'human', walk: 'walk', pal: ['#9aa880', '#f0c418', '#e8b810', '#202020', '#2a2a2a', '#40e0ff', '#2a2a2a', '#1a1a1a'], sx: 1.15, arms: 0.8 },
+    // 3부(js/act3.js): 부품 운반 좀비(주황 작업복·파란 가방 색) · 둥지 여왕(보라 거구, 가시)
+    z_courier: { src: 'man_long', anim: 'human', walk: 'run', pal: ['#94a874', '#e07a28', '#3a4a6a', '#2a2018', '#202020', '#e0e8a0', '#555', '#2b6bd6'], sx: 1.1, arms: 0.6 },
+    z_queen: { src: 'zombie', anim: 'zombie', walk: 'walk', tint: '#8a5aa8', boss: true },
     z_boss_choi: { src: 'man_suit', anim: 'human', walk: 'walk', pal: ['#8a9a6e', '#5a5e68', '#44484f', '#2a2a2a', '#111111', '#ffcc00', '#333', '#c02020'], sx: 1.6, boss: true, arms: 1.0 }
 };
 const FILES = ['man_casual', 'man_suit', 'man_long', 'man_shirt', 'woman', 'zombie'];

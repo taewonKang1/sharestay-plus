@@ -145,7 +145,7 @@
   var stairCellKey = '';
   var stairCd = 0;
   var FLOOR_NAMES = ['1층', '2층', '3층', '옥상'];
-  function floorName(f) { return f < 0 ? '지하' : (FLOOR_NAMES[f] || ((f + 1) + '층')); }
+  function floorName(f) { return f < -1 ? '지하 2층' : f < 0 ? '지하' : (FLOOR_NAMES[f] || ((f + 1) + '층')); }
   // st: Map 계단 {fl,x,y,to,land}
   function useStair(st, how) {
     if (!st || stairCd > 0) return false;
@@ -171,7 +171,7 @@
     unstick();
     DD.Bus.emit('floor:change', { floor: st.to, from: from, how: how || 'walk' });
     var hf = DD.Map && DD.Map.getHeartFloor ? DD.Map.getHeartFloor() : 2;
-    var tip = st.to === hf ? ' — 💰 금고가 있는 층' : st.to === 3 ? ' — 🏙️ 기관총 진지·보급 상자·넓은 미니맵' : (st.to > 0 ? ' — 발코니로 나가 아래 마당 좀비를 쏠 수 있어요' : st.to < 0 ? ' — 🧪 지하 연구소' : '');
+    var tip = st.to === hf ? ' — 💰 금고가 있는 층' : st.to === 3 ? ' — 🏙️ 기관총 진지·보급 상자·넓은 미니맵' : (st.to > 0 ? ' — 발코니로 나가 아래 마당 좀비를 쏠 수 있어요' : st.to < -1 ? ' — 🚀 미사일 연구소' : st.to < 0 ? ' — 🧪 지하 연구소' : '');
     DD.Bus.emit('toast', { text: (st.to > from ? '⬆ ' : '⬇ ') + floorName(st.to) + tip, duration: 1800 });
     if (DD.Audio && DD.Audio.play) { try { DD.Audio.play('ui'); } catch (e) { } }
     return true;
@@ -694,6 +694,9 @@
     // 옥상 기관총 진지(js/roof.js): 잡고 있으면 E 는 늘 내리기
     var rt = DD.Roof && DD.Roof.interactTarget ? DD.Roof.interactTarget(px, py) : null;
     if (rt && (!best || rt.d < bestD || rt.what === 'unman')) best = rt;
+    // 3부(js/act3.js): 지하 2층 조립대 · 옥상 미사일 발사대
+    var a3 = DD.Act3 && DD.Act3.interactTarget ? DD.Act3.interactTarget(px, py) : null;
+    if (a3 && (!best || a3.d < bestD)) best = a3;
     return best;
   }
 
@@ -713,6 +716,8 @@
           useStair(target.st, 'key');
         } else if (target.kind === 'roof') {
           DD.Roof.interact(target);
+        } else if (target.kind === 'act3') {
+          DD.Act3.interact(target);
         } else if (target.kind === 'world') {
           DD.World.interact(target);
         } else if (target.kind === 'mount') {

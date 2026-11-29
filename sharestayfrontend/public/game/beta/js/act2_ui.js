@@ -226,6 +226,7 @@
     if (g.classList.contains('on') !== on) g.classList.toggle('on', on);
     if (!on) return;
     var a = X.state(), t = (a.lab >= 1 ? '🧪 ' + a.samples + ' · ' : '') + (a.vam > 0 && a.vOn ? '💉' + a.vam + ' · ' : '') + X.goal();
+    if (DD.Act3 && DD.Act3.active && DD.Act3.active()) t = (a.vam > 0 && a.vOn ? '💉' + a.vam + ' · ' : '') + DD.Act3.hud();   // 3부: 목표 줄은 3부가
     if (t !== lastGoal) { lastGoal = t; g.textContent = t; }
   }
   function popSample(p) {
@@ -248,8 +249,8 @@
       p.appendChild(mk('div', 'sub a2e-sub', ''));
       p.appendChild(mk('div', 'stats a2e-stats', ''));
       var tz = mk('div', 'a2e-next');
-      tz.appendChild(mk('b', '', '🚚 3부 예고 — 「새벽을 실은 트럭」'));
-      tz.appendChild(mk('span', '', '강 건너 한빛시는 아직 아무도 못 자요. 냉동 트럭에 백신을 싣고, 다리를 건너 한빛제약 본사 공장으로. (준비 중)'));
+      tz.appendChild(mk('b', '', '☄ 3부 — 「새벽별 작전」'));
+      tz.appendChild(mk('span', '', '마을 큰 건물마다 좀비 「둥지」가 생겼어요. 지하 2층 미사일 연구소와 옥상 발사대로 둥지를 하나씩 무너뜨리고, 마지막엔 강 건너 공장에 대륙간 탄도미사일을!'));
       p.appendChild(tz);
       var b = mk('button', 'btn green', '무한 모드 계속');
       b.addEventListener('click', closeEnding);

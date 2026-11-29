@@ -1,0 +1,319 @@
+/* 좀비 하우스 3부 화면: 🚀 미사일 기지 창(공사·조립·부품·발사대), 표적 지도(마을 전체 — 건물을 눌러 쏨), 미사일 카메라 단추(건너뛰기·돌아가기),
+ * ICBM 섬광, 3부 엔딩, 소리(audio.js 합성기). 상태·규칙은 js/act3.js. 휴대폰 가로(844×390 · 667×375)에 맞춤(css/act3.css).
+ */
+(function () {
+  'use strict';
+  var DD = window.DD = window.DD || {};
+  function S() { return DD.State; }
+  function X() { return DD.Act3; }
+  function mk(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function fmt(n) { return Math.floor(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function tapOn(el, fn) {
+    var t0 = 0;
+    el.addEventListener('touchend', function (e) { e.preventDefault(); e.stopPropagation(); t0 = Date.now(); fn(e); });
+    el.addEventListener('click', function (e) { e.stopPropagation(); if (Date.now() - t0 > 400) fn(e); });
+  }
+  function say(r) { if (!r) return; DD.Bus.emit('toast', { text: r.ok ? '✅ ' + (r.msg || '완료') : '⚠ ' + (r.reason || '할 수 없어요'), duration: 2200 }); if (r.ok) snd('ok'); else snd('no'); }
+  function unlock() { if (document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) { } } }
+
+  // ---------------------------------------------------------------- 🚀 미사일 기지 창
+  var panel = null, tab = 'build', key = '';
+  function ensure() {
+    if (panel) return panel;
+    panel = mk('div', ''); panel.id = 'a3-panel';
+    panel.innerHTML = '<div class="a3-card"><div class="a3-hd"><b>🚀 미사일 기지</b><span class="a3-coins"></span><span class="a3-tabs"></span><button class="btn a3-x" type="button">닫기</button></div><div class="a3-goal"></div><div class="a3-body"></div></div>';
+    document.body.appendChild(panel);
+    tapOn(panel.querySelector('.a3-x'), close);
+    panel.addEventListener('click', function (e) { if (e.target === panel) close(); });
+    var tabs = panel.querySelector('.a3-tabs');
+    [['build', '🏗 공사'], ['asm', '🛠 조립'], ['parts', '🧰 부품'], ['fire', '🎯 발사']].forEach(function (t) {
+      var b = mk('button', 'btn a3-tab', t[1]); b.setAttribute('data-t', t[0]);
+      tapOn(b, function () { tab = t[0]; key = ''; render(); });
+      tabs.appendChild(b);
+    });
+    panel.querySelector('.a3-body').addEventListener('click', onBody);
+    return panel;
+  }
+  function onBody(e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-a3]') : null;
+    if (!b || b.disabled) return;
+    var what = b.getAttribute('data-a3'), arg = b.getAttribute('data-arg');
+    if (what === 'map') { openTarget(arg); return; }
+    say(X().act(what, arg)); key = ''; render();
+  }
+  function open(t) {
+    if (!X() || !X().active()) return;
+    var st = S().state; if (st !== 'day' && st !== 'night') return;
+    if (t) tab = t;
+    ensure().classList.add('on'); key = ''; render(); unlock();
+  }
+  function close() { if (panel) panel.classList.remove('on'); }
+  function isOpen() { return !!(panel && panel.classList.contains('on')); }
+  function btn(label, what, arg, ok, cls) { var b = mk('button', 'btn ' + (ok ? (cls || 'yellow') : 'ghost'), label); b.setAttribute('data-a3', what); if (arg != null) b.setAttribute('data-arg', arg); if (!ok) b.disabled = true; return b; }
+  function row(icon, name, desc, extra, btns, cls) {
+    var c = mk('div', 'a3-row' + (cls ? ' ' + cls : ''));
+    c.appendChild(mk('div', 'ic', icon));
+    var t = mk('div', 'tx'); t.appendChild(mk('div', 'nm', name)); if (desc) t.appendChild(mk('div', 'ds', desc)); if (extra) t.appendChild(mk('div', 'pr', extra));
+    c.appendChild(t);
+    var a = mk('div', 'act'); (btns || []).forEach(function (b) { a.appendChild(b); }); c.appendChild(a);
+    return c;
+  }
+  function partsLine(need) { var P = X().PARTS, out = []; for (var k in need) out.push(P[k].icon + need[k]); return out.join(' '); }
+  function render() {
+    if (!isOpen()) return;
+    var A = X(), a = A.state(); if (!a) { close(); return; }
+    var s = S(), night = s.phase === 'night', coins = s.coins || 0;
+    var k = tab + '|' + A.uiKey() + '|' + coins + '|' + s.phase + '|' + (DD.Roof && DD.Roof.uiKey ? DD.Roof.uiKey() : '');
+    if (k === key) return; key = k;
+    panel.querySelector('.a3-coins').textContent = '🪙 ' + fmt(coins);
+    panel.querySelector('.a3-goal').textContent = '🎯 ' + A.goal();
+    [].forEach.call(panel.querySelectorAll('.a3-tab'), function (b) { b.classList.toggle('on', b.getAttribute('data-t') === tab); });
+    var body = panel.querySelector('.a3-body'), sc = body.scrollTop;
+    body.innerHTML = '';
+    var P = A.PARTS, i;
+    // 부품 띠(어느 탭이든 맨 위)
+    var bar = mk('div', 'a3-bar');
+    A.PK.forEach(function (pk) { var sp = mk('span', P[pk].icbm ? 'icbm' : '', P[pk].icon + ' ' + P[pk].name + ' ' + a.parts[pk]); bar.appendChild(sp); });
+    body.appendChild(bar);
+    if (tab === 'build') {
+      body.appendChild(mk('div', 'a3-sec', '⬇ 지하 2층 미사일 연구소 (' + a.lab + '/' + A.LAB.length + ')' + (night ? ' · 🌙 밤엔 공사 못 해요' : '')));
+      for (i = 0; i < A.LAB.length; i++) {
+        var L = A.LAB[i], pr = A.price(L.price), done = a.lab > i, next = a.lab === i;
+        body.appendChild(row(L.icon, L.name + (done ? ' ✅' : ''), L.desc, done ? '' : '🪙 ' + fmt(pr), done ? [] : [btn(next ? '공사' : '잠김', 'lab', null, next && !night && coins >= pr)], done ? 'done' : next ? 'rec' : 'lock'));
+      }
+      body.appendChild(mk('div', 'a3-sec', '🏙️ 옥상 발사대 (' + a.rail + '/' + A.RAIL.length + ')' + (A.roofOpen() ? '' : ' · 먼저 집 관리 › 🏙️ 옥상 뚜껑 공사')));
+      for (i = 0; i < A.RAIL.length; i++) {
+        var R = A.RAIL[i], pr2 = A.price(R.price), dn = a.rail > i, nx = a.rail === i, okR = nx && !night && coins >= pr2 && A.roofOpen() && !(i >= 2 && a.lab < 4);
+        body.appendChild(row(R.icon, R.name + (dn ? ' ✅' : ''), R.desc + (i >= 2 ? ' · ICBM 격납고 필요' : ''), dn ? '' : '🪙 ' + fmt(pr2), dn ? [] : [btn(nx ? '건설' : '잠김', 'rail', null, okR)], dn ? 'done' : nx ? 'rec' : 'lock'));
+      }
+    } else if (tab === 'asm') {
+      body.appendChild(mk('div', 'a3-sec', '🛠 조립대 — 부품 + 조립비 → 미사일 (보관 무제한)'));
+      A.MIS.forEach(function (M) {
+        var why = A.canBuild(M), have = a.mis[M.id];
+        body.appendChild(row(M.icon, M.name + (have ? ' · 보유 ' + have : ''), M.desc, partsLine(M.need) + ' + 🪙' + fmt(A.price(M.fee)) + (why ? ' — ' + why : ''), [btn('조립', 'asm', M.id, !why)], a.lab < M.lab ? 'lock' : ''));
+      });
+    } else if (tab === 'parts') {
+      body.appendChild(mk('div', 'a3-sec', '🧰 부품은 밖에서 모으면 공짜 — 무너진 건물 잔해 더미 · 마을 길가 보급 상자(아침마다 3개) · 부품 운반 좀비 · 옥상 보급 상자 · 둥지 여왕'));
+      A.PK.forEach(function (pk) {
+        var p = P[pk], c1 = A.price(p.buy);
+        body.appendChild(row(p.icon, p.name + ' · 보유 ' + a.parts[pk], p.desc, '고물상 무전: 🪙' + fmt(c1) + ' / 개', [btn('+1', 'buy', pk + ':1', coins >= c1, 'ghost coin'), btn('+5', 'buy', pk + ':5', coins >= c1 * 5, 'ghost coin')]));
+      });
+    } else {
+      body.appendChild(mk('div', 'a3-sec', a.rail ? '🎯 마을 지도에서 건물(둥지 = 빨강)을 누르고 발사 — 옥상 발사대 앞에서 E 로도 열려요' : '🎯 옥상 발사대가 먼저 필요해요 (🏗 공사 탭)'));
+      var tot = 0; A.MIS.forEach(function (M) { tot += a.mis[M.id]; });
+      body.appendChild(row('🗺', '표적 지도 열기', '남은 둥지 ' + A.remaining() + '/' + a.nests.length + (a.factory ? '' : ' · 강 건너 공장(ICBM 만)'), a.cd > 0 ? '재장전 ' + Math.ceil(a.cd) + '초' : '', [btn('지도', 'map', null, !!a.rail && tot > 0)], 'rec'));
+      body.appendChild(row('🎥', '미사일 따라가기 ' + (a.follow ? '켬' : '끔'), '쏘면 카메라가 미사일을 따라가요(화면을 누르면 돌아옴) · ICBM 은 늘 연출', '', [btn(a.follow ? '끄기' : '켜기', 'follow', null, true, 'ghost')]));
+      body.appendChild(mk('div', 'a3-sec', '📊 쏜 미사일 ' + a.stats.fired + ' · 무너뜨린 건물 ' + a.stats.bld + ' · 미사일로 잡은 좀비 ' + a.stats.kills));
+    }
+    body.scrollTop = sc;
+  }
+
+  // ---------------------------------------------------------------- 표적 지도
+  var tp = null, sel = null, pickM = null, K = 3;
+  function ensureT() {
+    if (tp) return tp;
+    tp = mk('div', ''); tp.id = 'a3-target';
+    tp.innerHTML = '<div class="a3t-card"><div class="a3t-hd"><b>🎯 표적 지도</b><span class="a3t-cd"></span><button class="btn a3t-x" type="button">닫기</button></div>' +
+      '<div class="a3t-body"><div class="a3t-cvw"><canvas class="a3t-cv"></canvas></div><div class="a3t-side"><div class="a3t-sel">건물을 누르세요</div><div class="a3t-mis"></div><button class="btn red a3t-go" type="button">🚀 발사</button></div></div></div>';
+    document.body.appendChild(tp);
+    tapOn(tp.querySelector('.a3t-x'), closeTarget);
+    tapOn(tp.querySelector('.a3t-go'), fireSel);
+    var cv = tp.querySelector('.a3t-cv');
+    var pick = function (cx, cy) {
+      var r = cv.getBoundingClientRect(), b = bounds(); if (!b) return;
+      var x = b.x0 + (cx - r.left) / r.width * b.w, y = b.y0 + (cy - r.top) / r.height * b.h;
+      choose(x, y); draw();
+    };
+    cv.addEventListener('click', function (e) { pick(e.clientX, e.clientY); });
+    cv.addEventListener('touchend', function (e) { if (e.changedTouches && e.changedTouches.length === 1) { e.preventDefault(); pick(e.changedTouches[0].clientX, e.changedTouches[0].clientY); } }, { passive: false });
+    tp.querySelector('.a3t-mis').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-m]') : null; if (b) { pickM = b.getAttribute('data-m'); sideUI(); draw(); } });
+    return tp;
+  }
+  function bounds() { var w = DD.World; return w && w.ready && w.bounds ? w.bounds() : null; }
+  function choose(x, y) {
+    var w = DD.World, F = X().FACTORY, R = F.rect;
+    if (x >= R[0] - 2 && x <= R[2] + 2 && y >= R[1] - 2 && y <= R[3] + 2) { sel = { factory: true, x: F.cx, y: F.cy, label: F.name }; if (X().state().mis.icbm) pickM = 'icbm'; return; }
+    var bid = w.buildingAt ? w.buildingAt(x, y) : null, b = bid ? w.building(bid) : null;
+    if (!b) { var best = null, bd = 3; w.buildings().forEach(function (q) { if (q.state === 'ruined') return; var R2 = q.rect, nx = Math.max(R2[0], Math.min(R2[2] + 1, x)), ny = Math.max(R2[1], Math.min(R2[3] + 1, y)), d = Math.hypot(nx - x, ny - y); if (d < bd) { bd = d; best = q; } }); b = best; }
+    var d = w.districtAt ? w.districtAt(x, y) : null;
+    if (b) sel = { bid: b.id, x: b.cx, y: b.cy, label: (X().isNest(b.id) ? '🔴 둥지 ' : '') + (b.name || '건물') + ' (' + b.floors + '층 · 체력 ' + fmt(b.hp) + '/' + fmt(b.maxHp) + ')', district: b.district };
+    else sel = { x: x, y: y, label: (d ? d.name + ' ' : '') + '빈 땅 (' + Math.round(x) + ', ' + Math.round(y) + ')', district: d ? d.id : null };
+  }
+  function openTarget(pre) {
+    if (!X() || !X().active()) return;
+    if (!bounds()) { DD.Bus.emit('toast', { text: '⚠ 마을 지도가 아직 없어요', duration: 1800 }); return; }
+    ensureT().classList.add('on'); close(); unlock();
+    var a = X().state();
+    if (!pickM || !a.mis[pickM]) { pickM = null; X().MIS.forEach(function (M) { if (!pickM && a.mis[M.id] > 0 && a.rail >= M.rail) pickM = M.id; }); }
+    sideUI(); draw();
+  }
+  function closeTarget() { if (tp) tp.classList.remove('on'); }
+  function sideUI() {
+    var A = X(), a = A.state(), box = tp.querySelector('.a3t-mis');
+    box.innerHTML = '';
+    A.MIS.forEach(function (M) {
+      if (!a.mis[M.id]) return;
+      var b = mk('button', 'btn a3t-m' + (pickM === M.id ? ' on' : '') + (a.rail < M.rail ? ' lock' : ''), M.icon + ' ' + M.name.replace(/ 「.*/, '') + ' ×' + a.mis[M.id]);
+      b.setAttribute('data-m', M.id); box.appendChild(b);
+    });
+    if (!box.children.length) box.appendChild(mk('div', 'a3t-empty', '조립된 미사일이 없어요 — 지하 2층 조립대'));
+    var why = pickM ? A.fireCheck(pickM, sel) : '미사일을 고르세요';
+    tp.querySelector('.a3t-sel').textContent = sel ? '🎯 ' + sel.label + (pickM === 'icbm' && !sel.factory && sel.district && DD.World.district ? ' → 구역 「' + (DD.World.district(sel.district) || {}).name + '」 통째로' : '') : '건물을 누르세요 (빨강 = 둥지)';
+    var go = tp.querySelector('.a3t-go');
+    go.disabled = !!why; go.textContent = why ? '⚠ ' + why : '🚀 발사!';
+    tp.querySelector('.a3t-cd').textContent = a.cd > 0 ? ' · 재장전 ' + Math.ceil(a.cd) + '초' : '';
+  }
+  function fireSel() {
+    if (!pickM || !sel) return;
+    var r = X().fire(pickM, sel);
+    say(r);
+    if (r && r.ok) { closeTarget(); snd('launch', pickM); }
+    else sideUI();
+  }
+  function draw() {
+    if (!tp || !tp.classList.contains('on')) return;
+    var b = bounds(), cv = tp.querySelector('.a3t-cv'), w = DD.World; if (!b) return;
+    cv.width = b.w * K; cv.height = b.h * K;
+    var g = cv.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = '#0d120c'; g.fillRect(0, 0, cv.width, cv.height);
+    var mb = w.minimapBase && w.minimapBase(); if (mb) g.drawImage(mb, 0, 0, b.w * K, b.h * K);
+    var P = function (x, y) { return [(x - b.x0) * K, (y - b.y0) * K]; };
+    // 집
+    var h = P(0, 0); g.fillStyle = '#e8d9b8'; g.fillRect(h[0] + 12 * K, h[1] + 12 * K, 8 * K, 8 * K);
+    g.strokeStyle = 'rgba(124,255,154,.6)'; g.lineWidth = 2; g.strokeRect(h[0] - 10 * K, h[1] - 10 * K, 52 * K, 52 * K);
+    // 건물
+    var A = X(), a = A.state();
+    w.buildings().forEach(function (q) {
+      var R = q.rect, p = P(R[0], R[1]), ww = (R[2] - R[0] + 1) * K, hh = (R[3] - R[1] + 1) * K, nest = A.isNest(q.id);
+      if (q.state === 'ruined') { g.fillStyle = 'rgba(90,80,70,.85)'; g.fillRect(p[0], p[1], ww, hh); return; }
+      g.fillStyle = nest ? 'rgba(255,60,60,.55)' : 'rgba(200,190,170,.35)'; g.fillRect(p[0], p[1], ww, hh);
+      g.strokeStyle = nest ? '#ff4040' : '#c8bca8'; g.lineWidth = nest ? 3 : 1; g.strokeRect(p[0] + 0.5, p[1] + 0.5, ww - 1, hh - 1);
+      if (q.state === 'damaged') { g.fillStyle = '#ffd23f'; g.fillRect(p[0], p[1] + hh - 4, ww * q.hp / q.maxHp, 4); }
+    });
+    // 공장
+    var F = A.FACTORY, fp = P(F.rect[0], F.rect[1]);
+    g.fillStyle = a.factory ? 'rgba(90,80,70,.85)' : 'rgba(180,90,255,.55)'; g.fillRect(fp[0], fp[1], (F.rect[2] - F.rect[0] + 1) * K, (F.rect[3] - F.rect[1] + 1) * K);
+    g.font = 'bold ' + (5 * K) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+    g.fillText(a.factory ? '공장 잔해' : '🏭 한빛제약 공장', fp[0] + (F.rect[2] - F.rect[0]) * K / 2, fp[1] + (F.rect[3] - F.rect[1]) * K / 2);
+    // 잔해 더미·상자
+    a.salv.concat(a.crates).forEach(function (q) { var p = P(q.x, q.y); g.fillStyle = '#ff9a1a'; g.fillRect(p[0] - 4, p[1] - 4, 8, 8); });
+    // 선택 + 반경
+    if (sel) {
+      var M = pickM ? A.MIS.filter(function (m) { return m.id === pickM; })[0] : null, sp = P(sel.x, sel.y);
+      g.strokeStyle = '#ffffff'; g.lineWidth = 3;
+      g.beginPath(); g.arc(sp[0], sp[1], Math.max(6, (M ? Math.max(M.r, M.br) : 4) * K), 0, 6.283); g.stroke();
+      g.beginPath(); g.moveTo(sp[0] - 12, sp[1]); g.lineTo(sp[0] + 12, sp[1]); g.moveTo(sp[0], sp[1] - 12); g.lineTo(sp[0], sp[1] + 12); g.stroke();
+      if (M && M.id === 'icbm' && sel.district && w.district) { var d = w.district(sel.district); if (d) (d.rects || []).forEach(function (r) { var q0 = P(r[0], r[1]); g.strokeStyle = '#ffd23f'; g.lineWidth = 3; g.strokeRect(q0[0], q0[1], (r[2] - r[0] + 1) * K, (r[3] - r[1] + 1) * K); }); }
+    }
+    sideUI();
+  }
+
+  // ---------------------------------------------------------------- 미사일 카메라 단추 · 섬광 · 무전
+  var camBtn = null, flashEl = null, hudBtn = null;
+  function ensureCam() {
+    if (camBtn) return camBtn;
+    camBtn = mk('button', 'btn a3-cam', '⏭ 돌아가기'); camBtn.id = 'a3-cam';
+    tapOn(camBtn, function () { if (X().skipIcbm()) return; DD.Bus.emit('act3:camoff'); });
+    document.body.appendChild(camBtn);
+    return camBtn;
+  }
+  function onCam(p) {
+    var b = ensureCam();
+    b.classList.toggle('on', !!(p && p.on));
+    b.textContent = p && p.icbm ? '⏭ 건너뛰기' : '⏭ 돌아가기';
+  }
+  function flash(p) {
+    if (!flashEl) { flashEl = mk('div', ''); flashEl.id = 'a3-flash'; document.body.appendChild(flashEl); }
+    flashEl.classList.remove('on'); void flashEl.offsetWidth; flashEl.classList.add('on');
+    snd('icbm');
+  }
+  function ensureHud() {
+    if (hudBtn) return hudBtn;
+    hudBtn = mk('button', 'm-top a3-hudbtn', '🚀'); hudBtn.id = 'btn-act3'; hudBtn.title = '미사일 기지 (B)';
+    tapOn(hudBtn, function () { if (isOpen()) close(); else open(); });
+    var h = document.getElementById('btn-house');
+    if (h && h.parentNode) h.parentNode.insertBefore(hudBtn, h.nextSibling); else document.body.appendChild(hudBtn);
+    return hudBtn;
+  }
+  function tick() {
+    var on = !!(X() && X().active()), st = S().state, play = st === 'day' || st === 'night';
+    var hb = ensureHud();
+    hb.style.display = on && (play || st === 'shop' || st === 'house') ? '' : 'none';
+    if (!on) { close(); closeTarget(); return; }
+    if (!play) { close(); closeTarget(); }
+    render();
+    if (tp && tp.classList.contains('on')) sideUI();
+  }
+
+  // ---------------------------------------------------------------- 3부 엔딩
+  var endEl = null, prevState = 'day';
+  function showEnding() {
+    var s = S(), a = X().state();
+    if (!endEl) {
+      endEl = mk('div', 'screen dim'); endEl.id = 'a3-ending';
+      var p = mk('div', 'panel2');
+      p.appendChild(mk('div', 'logo', '☄ 새벽별이 떴어요'));
+      p.appendChild(mk('div', 'sub a3e-sub', '마을의 둥지가 모두 무너지고, 강 건너 한빛제약 공장 굴뚝이 멈췄어요. 「새벽별」의 불꽃이 하늘을 덮고, 백신 안개가 한빛시까지 내려앉았어요. 사흘 만에, 한기선 회장도 회의 도중 곯아떨어졌대요.'));
+      p.appendChild(mk('div', 'stats a3e-stats', ''));
+      p.appendChild(mk('div', 'a2e-next', '♾ 무한 모드: 둥지 없는 떠돌이 무리가 계속 와요. 남은 미사일로 마을을 지켜요!'));
+      var b = mk('button', 'btn green', '무한 모드 계속');
+      tapOn(b, function () { endEl.classList.remove('show'); S().state = prevState === 'ending' ? 'day' : (prevState || 'day'); DD.Bus.emit('chapter:end', { act: 3, day: S().day }); });
+      p.appendChild(b); endEl.appendChild(p); document.body.appendChild(endEl);
+    }
+    var stt = endEl.querySelector('.a3e-stats'); stt.innerHTML = '';
+    [['📅 버틴 날', s.day + '일'], ['🚀 쏜 미사일', a.stats.fired + '발'], ['🏚 무너뜨린 건물', a.stats.bld + '채'], ['💀 미사일로 잡은 좀비', fmt(a.stats.kills)], ['👑 둥지 여왕', a.queen + '번']].forEach(function (r) {
+      var d = mk('div', ''); d.appendChild(mk('b', '', r[1])); d.appendChild(mk('span', '', ' ' + r[0])); stt.appendChild(d);
+    });
+    close(); closeTarget();
+    endEl.classList.add('show'); prevState = s.state; s.state = 'ending'; unlock();
+    snd('end');
+  }
+
+  // ---------------------------------------------------------------- 소리(합성기, 파일 없음)
+  function Y() { return DD.Audio && DD.Audio.synth; }
+  function snd(kind, id) {
+    var y = Y(); if (!y || !y.running || !y.running()) return;
+    var t = y.now();
+    try {
+      if (kind === 'ok') { if (y.canPlay('a3ok', 0.15)) y.chime([660, 880], 0.06, 0.06, 'triangle'); }
+      else if (kind === 'no') { if (y.canPlay('a3no', 0.2)) y.tone({ t: t, type: 'square', freq: 220, freqEnd: 180, dur: 0.12, peak: 0.04 }); }
+      else if (kind === 'launch') {
+        if (!y.canPlay('a3launch', 0.3)) return;
+        var big = id === 'icbm' ? 2.2 : id === 'bunker' || id === 'thermo' ? 1.4 : 1;
+        y.noise({ t: t, dur: 0.9 * big, peak: 0.16, type: 'lowpass', freq: 900, freqEnd: 300 });
+        y.tone({ t: t, type: 'sawtooth', freq: 120, freqEnd: 420 * big, dur: 0.8 * big, peak: 0.05, filter: { type: 'lowpass', freq: 1400, q: 0.8 } });
+        if (id === 'cruise') y.tone({ t: t + 0.4, type: 'triangle', freq: 900, freqEnd: 700, dur: 1.2, peak: 0.03 });
+      } else if (kind === 'boom') {
+        var s = id && id.s ? id.s : { gain: 1, pan: 0 }, k = id && id.k || 1;
+        y.noise({ t: t, dur: 0.6 + k * 0.5, peak: Math.min(0.3, 0.12 * k) * (0.4 + s.gain * 0.6), type: 'lowpass', freq: 700 + 300 * k, freqEnd: 120, pan: s.pan });
+        y.tone({ t: t, type: 'sine', freq: 90, freqEnd: 32, dur: 0.5 + k * 0.4, peak: 0.12 * (0.4 + s.gain * 0.6), pan: s.pan });
+      } else if (kind === 'icbm') {
+        y.noise({ t: t, dur: 3.2, peak: 0.32, type: 'lowpass', freq: 1200, freqEnd: 80 });
+        y.tone({ t: t, type: 'sine', freq: 70, freqEnd: 24, dur: 3, peak: 0.22 });
+        y.chime([523, 659, 784, 1047, 1319], 0.18, 0.05, 'triangle');   // 불꽃놀이 반짝
+      } else if (kind === 'pick') { if (y.canPlay('a3pick', 0.15)) y.chime([784, 988, 1319], 0.05, 0.07, 'square'); }
+      else if (kind === 'collapse') { var s2 = id || { gain: 1, pan: 0 }; y.noise({ t: t, dur: 1.6, peak: 0.12 * (0.3 + s2.gain), type: 'lowpass', freq: 500, freqEnd: 90, pan: s2.pan }); for (var i = 0; i < 5; i++) y.noise({ t: t + 0.15 + i * 0.2, dur: 0.12, peak: 0.05 * (0.3 + s2.gain), type: 'bandpass', freq: 300 + i * 90, q: 1.4, pan: s2.pan }); }
+      else if (kind === 'end') y.chime([392, 523, 659, 784, 1047], 0.22, 0.08, 'triangle');
+    } catch (e) { }
+  }
+  function sp(x, y2) { var y = Y(); return y && y.spatial && typeof x === 'number' ? y.spatial(x, y2, 90) : { gain: 1, pan: 0 }; }
+
+  function init() {
+    setInterval(tick, 400);
+    var B = DD.Bus; if (!B) return;
+    B.on('act3:cam', onCam);
+    B.on('act3:flash', flash);
+    B.on('act3:boom', function (p) { if (p && p.id !== 'icbm') snd('boom', { s: sp(p.x, p.y), k: p.small ? 0.5 : p.id === 'thermo' ? 2.2 : p.id === 'bunker' ? 1.5 : 1 }); });
+    B.on('world:ruin', function (p) { if (p) snd('collapse', sp(p.x, p.y)); setTimeout(draw, 50); });
+    B.on('act3:pick', function () { snd('pick'); });
+    B.on('game:reset', function () { close(); closeTarget(); onCam({ on: false }); });
+    window.addEventListener('keydown', function (e) {
+      if (e.code === 'KeyB' && !e.repeat && X() && X().active()) { var st = S().state; if (st === 'day' || st === 'night') { if (isOpen()) close(); else open(); } }
+      if (e.code === 'Escape') { close(); closeTarget(); }
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+
+  DD.Act3UI = { open: open, close: close, isOpen: isOpen, openTarget: openTarget, closeTarget: closeTarget, showEnding: showEnding, render: render };
+})();
