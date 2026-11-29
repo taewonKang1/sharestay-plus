@@ -300,7 +300,8 @@ export class Fort {
         return null;
     }
     // ---- World 가 부르는 고리
-    upMat() { return this.tier <= 1 ? null : this.tier === 2 ? this.w.extMat() : this.M.conc; }
+    // 2·3층 바깥벽: 1층과 같은 강화 외벽(벽돌·강철·티타늄) — 예전엔 강철부터 콘크리트로 바뀌어 1층만 강화돼 보였다
+    upMat() { const r = (DD.State && DD.State.reinforce) || 'r_wood'; return (r !== 'r_wood' || this.tier >= 2) ? this.w.extMat() : null; }
     beamMat() { return this.tier >= 3 ? this.M.steelD : null; }
     winKeys(keys) { if (this.tier >= 3) { keys.glass = 'noglass'; keys.noMull = true; } return keys; }
     doorMat() {
