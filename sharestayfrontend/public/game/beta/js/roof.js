@@ -559,7 +559,7 @@
     if (r.pads && DD.Place) padsNow().forEach(function (m, i) {
       var t = (S().turrets || []).filter(function (q) { return q.mountId === m.id; })[0];
       var td = t && DD.Data.turrets && DD.Data.turrets[t.tid];
-      grid.appendChild(card('📍', '옥상 받침 ' + (i + 1), (td ? td.name + ' Lv' + t.level : '비어 있음') + ' · 옥상에 올라가 바라보는 칸으로 옮겨요(터렛도 같이)', '', h.actBtn('📍 옮기기', night ? 'ghost' : 'yellow', 'place', 'roof', m.id, night)));
+      grid.appendChild(card('📍', '옥상 받침 ' + (i + 1), (td ? td.name + ' Lv' + t.level : '비어 있음') + ' · 옥상에 올라가 바라보는 칸으로 옮겨요(터렛도 같이)', '', h.actBtn('📍 옮기기', night ? 'ghost' : 'yellow', 'pick', 'roof', m.id, night)));
     });
     var nd = P.nest[r.nest];
     grid.appendChild(card('🔫', r.nest ? '기관총 진지 Lv' + r.nest + (nd ? '' : ' ✅') : '기관총 진지 + 서치라이트', '옥상 앞쪽. E(🔧)로 잡고 사격 — 피해 ' + (nd || P.nest[r.nest - 1]).dmg + ' × 초당 ' + P.nestRof + '발, 헬기 ×' + P.heliMul + ', 쏘면 달아올라요(과열)' + (r.nest && nd ? ' → 개량: 피해 ' + nd.dmg + ', 덜 달아오름' : ''),

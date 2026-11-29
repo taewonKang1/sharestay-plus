@@ -1252,8 +1252,8 @@
         var mc = mountCard(im.mount, false, 0);
         if (DD.Place) {
           var row = mk('div', 'a2mrow');
-          row.appendChild(actBtn('📍 옮기기', 'ghost', 'place', 'in', im.id, night));
-          if (/^ix\d+$/.test(im.id)) row.appendChild(actBtn('치우기', 'ghost', 'place', 'in', 'del:' + im.id, night));
+          row.appendChild(actBtn('📍 옮기기', 'ghost', 'pick', 'in', im.id, night));
+          if (/^ix\d+$/.test(im.id)) row.appendChild(actBtn('치우기', 'ghost', 'pick', 'in', 'del:' + im.id, night));
           var mact = mc.querySelector('.act'); (mact || mc).appendChild(row);
         }
         grid.appendChild(mc);
@@ -1268,7 +1268,7 @@
         if (fi.why) atx.appendChild(mk('div', 'why', fi.why));
         ac.appendChild(atx);
         var aa = mk('div', 'act');
-        aa.appendChild(actBtn('자리 고르기', fi.canAdd ? 'yellow' : 'ghost', 'place', 'in', 'new:' + fl, !fi.canAdd));
+        aa.appendChild(actBtn('자리 고르기', fi.canAdd ? 'yellow' : 'ghost', 'pick', 'in', 'new:' + fl, !fi.canAdd));
         ac.appendChild(aa);
         grid.appendChild(ac);
       }
@@ -1543,7 +1543,7 @@
         var rg = DD.Indoor ? DD.Indoor.repairGate(parseInt(id, 10) || 0) : { ok: false };
         ok = !!(rg && rg.ok); msg = ok ? '🔧 ' + rg.msg : '⚠ ' + ((rg && rg.reason) || '할 수 없어요');
         id = 'in_gate' + id;
-      } else if (act === 'place' && DD.Place) {
+      } else if (act === 'pick' && DD.Place) {
         var rpl = DD.Place.act(id, arg);
         ok = !!(rpl && rpl.ok); msg = ok ? '✅ ' + (rpl.msg || '완료') : '⚠ ' + ((rpl && rpl.reason) || '할 수 없어요');
         invVer++;

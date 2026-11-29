@@ -10,7 +10,7 @@
  * })
  * 세션: DD.Place.cur() → { kind, id(옮길 설치대 또는 null = 새로), fl, x, y, ok, why } · 3D 유령 상자는 r3d/act2_3d.js placeGhost
  * 이벤트: 'place:mode' { on, kind, done }
- * 단추: 막대의 ✅ 설치 / ✖ 취소 · Enter / Esc(Backspace) · 집 관리 단추는 ui.js 'place' 행동(id = kind, arg = 'new:층' | 'del:설치대' | 설치대 id)
+ * 단추: 막대의 ✅ 설치 / ✖ 취소 · Enter / Esc(Backspace) · 집 관리 단추는 ui.js 'pick' 행동(id = kind, arg = 'new:층' | 'del:설치대' | 설치대 id)
  */
 (function () {
   'use strict';
