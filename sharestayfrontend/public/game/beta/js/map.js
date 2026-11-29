@@ -19,8 +19,8 @@
   var flow = new Int16Array(W * H);
   // 층: 0 = 1층(grid), 1 = 2층, 2 = 3층 (floors). 위층은 부서지지 않는 벽(W)·창(O)·계단(U/L)·금고(H, 3층)
   var NFL = 3;
-  var fgrid = [null, [], []];          // 위층 격자(문자열 행)
-  var flows = [flow, new Int16Array(W * H), new Int16Array(W * H)];
+  var fgrid = [null, [], [], []];      // 위층 격자(문자열 행) · [3] = 옥상(js/roof.js, 열렸을 때만)
+  var flows = [flow, new Int16Array(W * H), new Int16Array(W * H), new Int16Array(W * H)];
   flows[-1] = new Int16Array(W * H);
   // 방향별 1층 흐름장(2026-11): 좀비는 자기가 나온 쪽(n/e/s/w)의 흐름장을 따른다 → 그 쪽에서 곧장 금고로 가며 길을 막는 벽·창·문을 부순다.
   // 예전엔 흐름장이 하나뿐이라 모든 좀비가 HP 가 가장 낮은 창문 한 곳(또는 처음 뚫린 구멍)으로 몰려 늘 한쪽 벽만 맞았다.
@@ -46,7 +46,7 @@
   // U 칸 안쪽 절반(꼭대기 평지)에서 위층 도착 칸(land)으로 나간다. 위층의 E 자리는 구멍(V, 난간).
   var STAIR_RUN = 1.5;                 // 경사로 길이(칸): 발치 가장자리에서 U 칸 가운데까지 → 한 층(높이 1)
   var stairGeo = [];                   // {fl,to,x,y,ex,ey,fx,fy,dx,dy,x0,y0,x1,y1,st}
-  var stairRect = [null, null, null];  // 층별 Uint8Array: 그 층에서 경사로가 차지한 칸(U, E)
+  var stairRect = [null, null, null, null];  // 층별 Uint8Array: 그 층에서 경사로가 차지한 칸(U, E)
   // 2부 지하층(fl = -1, js/act2.js): 땅속 32×32 격자 한 장. 없으면 null(15일차 전·지하 공사 전 = 예전과 똑같음)
   var bgrid = null;
   var MINF = 0;                        // 가장 낮은 층(지하가 있으면 -1)
@@ -172,7 +172,8 @@
       // 위층 바닥·발코니: 터렛이 놓인 칸은 사람·좀비가 못 지나감(3D 에서 터렛 속을 걸어 들어가 화면이 터렛으로 가득 찼다)
       if (c === 'i' || c === 'B' || c === 'G') return (who === 'player' || who === 'zombie') && !!turretAt(cx, cy, fl);
       if (c === ' ' || c === 'O' || c === 'V') return who === 'player' || who === 'zombie';
-      if (c === 'U') return who === 'zombie';
+      if (c === 'U' || c === 'Y') return who === 'zombie';   // Y: 3층 옥상 사다리 칸(좀비는 못 들어감)
+      if (c === 'R' || c === 'K') return who === 'player' || who === 'zombie';   // 옥상 난간·물탱크(총알·시야는 통과)
       if (c === 'L') return who !== 'player' && who !== 'ray' && who !== 'projectile';
       return true;
     }
@@ -566,6 +567,7 @@
   function isInside(x, y, fl) {
     var cx = Math.floor(x), cy = Math.floor(y);
     if (fl < 0) return true;   // 지하는 모두 '안'
+    if (fl > 2) return false;  // 옥상은 바깥
     if (fl > 0) return inFoot(cx, cy) || isBooth(cx, cy);
     // 바깥벽 칸(얇은 벽) 안쪽 절반에 선 경우
     if (isEdgeCell(cx, cy)) return inThinRect(x, y);
@@ -776,6 +778,7 @@
 
     mounts = [];
     if (DD.Act2 && DD.Act2.syncMounts) DD.Act2.syncMounts();   // 2부 지하 설치대를 단계 자료에 넣고 빼기
+    if (DD.Roof && DD.Roof.syncMounts) DD.Roof.syncMounts();   // 옥상 터렛 받침
     if (DD.Indoor && DD.Indoor.syncMounts) DD.Indoor.syncMounts();   // 실내 설치대 자유 배치(옮긴 자리·더 놓은 곳)
     var mts = stage.mounts || [];
     for (i = 0; i < mts.length; i++) {
@@ -785,10 +788,17 @@
 
     heart = stage.heart || [16, 16];
     heartFl = stage.heartFloor == null ? 0 : stage.heartFloor;
-    fgrid = [null, [], []];
+    fgrid = [null, [], [], []];
     var fls = stage.floors || [];
     for (i = 0; i < fls.length && i < NFL - 1; i++) fgrid[i + 1] = fls[i].slice(0);
     stairs = (stage.stairs || []).map(function (q) { return { fl: q.fl, x: q.x, y: q.y, to: q.to, land: q.land.slice(0) }; });
+    // 옥상(js/roof.js): 열렸으면 옥상 격자 + 3층 구석 사다리(경사로 없는 계단 한 쌍, ladder)
+    var rf = DD.Roof && DD.Roof.mapFor ? DD.Roof.mapFor(si) : null;
+    if (rf) {
+      fgrid[3] = rf.grid.slice(0);
+      for (i = 0; i < rf.stairs.length; i++) { var q3 = rf.stairs[i]; stairs.push({ fl: q3.fl, x: q3.x, y: q3.y, to: q3.to, land: q3.land.slice(0), ladder: true }); }
+      setCh(2, rf.ladder[0], rf.ladder[1], 'Y');
+    }
     foot = stage.footprint ? stage.footprint.slice(0) : [0, 0, -1, -1];
     // 2부 지하층(js/act2.js): 지하 격자·지하 계단(1층 남서쪽 구석)·지하 설치대를 이 단계에 덧붙인다
     bgrid = null; MINF = 0;
@@ -831,11 +841,11 @@
   // 오름 계단마다 경사로를 만든다: 도착 칸 방향과 직각인 쪽으로 '앞 칸(E)'과 '발치(foot)'가 아래층 바닥이어야 한다.
   function buildStairGeo() {
     stairGeo = [];
-    stairRect = [new Uint8Array(W * H), new Uint8Array(W * H), new Uint8Array(W * H)];
+    stairRect = [new Uint8Array(W * H), new Uint8Array(W * H), new Uint8Array(W * H), new Uint8Array(W * H)];
     stairRect[-1] = new Uint8Array(W * H);
     for (var i = 0; i < stairs.length; i++) {
       var st = stairs[i];
-      if (!(st.to > st.fl)) continue;
+      if (!(st.to > st.fl) || st.ladder) continue;
       var lx = Math.sign(st.land[0] - st.x), ly = Math.sign(st.land[1] - st.y);
       var cands = st.dir ? [st.dir] : lx ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
       var pick = null;
@@ -1042,6 +1052,7 @@
   Map.floors = function () { return NFL; };
   // 2부 지하층
   Map.minFloor = function () { return MINF; };
+  Map.topFloor = function () { return fgrid[3] && fgrid[3].length ? 3 : 2; };
   Map.hasBasement = function () { return !!bgrid; };
   Map.basementRows = function () { return bgrid; };
   // 지하 칸 바꾸기(통로 개척: 무너진 칸 X → 바닥). 길찾기를 다시 하고 알린다

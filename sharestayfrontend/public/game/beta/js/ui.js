@@ -476,7 +476,7 @@
     return (st && st.mounts) || [];
   }
   // 층 이름(2부 지하층 = -1)
-  function flLabel(f) { return f < 0 ? '지하' : (f + 1) + '층'; }
+  function flLabel(f) { return f < 0 ? '지하' : f >= 3 ? '옥상' : (f + 1) + '층'; }
   function nearMount() {
     var ms = DD.Map && DD.Map.getMounts ? DD.Map.getMounts() : stageMounts();
     for (var i = 0; i < ms.length; i++) {
@@ -491,7 +491,7 @@
   var mmCtx = null, mmBase = null, mmBaseKey = '', mmTimer = 0;
   var MAPN = 32;
   function mapBaseKey() {
-    var segs = State.segments || [], k = (State.expansion || 0) + ':' + (State.floor | 0) + ':' + (DD.Act2 && DD.Act2.mapVer ? DD.Act2.mapVer() : '') + ':';
+    var segs = State.segments || [], k = (State.expansion || 0) + ':' + (State.floor | 0) + ':' + (DD.Act2 && DD.Act2.mapVer ? DD.Act2.mapVer() : '') + ':' + (DD.Roof ? DD.Roof.uiKey() : '') + ':';
     for (var i = 0; i < segs.length; i++) k += segs[i].broken ? 'b' : (segs[i].hp < segs[i].maxHp * 0.5 ? 'h' : 'o');
     return k;
   }
@@ -520,7 +520,7 @@
           // 위층: 집 밖은 마당을 어둡게, 집 안은 위층 칸
           var uc = DD.Map.cell(cx, cy, vfl);
           if (uc !== ' ') {
-            col = uc === 'W' ? '#e8d9b8' : uc === 'O' ? '#7cc6ff' : uc === 'H' ? '#ffd23f' : (uc === 'U' || uc === 'L') ? '#ffffff' : uc === 'B' ? '#c98a44' : '#6b4a2b';
+            col = (uc === 'W' || uc === 'R') ? '#e8d9b8' : uc === 'O' ? '#7cc6ff' : uc === 'H' ? '#ffd23f' : (uc === 'U' || uc === 'L' || uc === 'Y') ? '#ffffff' : uc === 'K' ? '#4aa3c8' : uc === 'B' ? '#c98a44' : '#6b4a2b';
             x.fillStyle = col; x.fillRect(cx, cy, 1, 1);
             continue;
           }
@@ -557,6 +557,8 @@
     // 보기 범위: 집 지도 안이면 예전처럼 32칸, 지상 마을(js/world.js)에 나가 있으면 플레이어 중심 64칸
     var TW = DD.World && DD.World.ready ? DD.World : null;
     var vw = TW ? TW.minimapView(State.px, State.py, State.floor | 0) : { x0: 0, y0: 0, n: MAPN, town: false };
+    // 옥상(정찰): 집 둘레를 두 배로 넓게(마을이 있으면 마을 거리까지)
+    if ((State.floor | 0) === 3 && TW && TW.bounds) vw = { x0: -16, y0: -16, n: 64, town: true };
     var sc = W / vw.n, ox = vw.x0, oy = vw.y0;
     var x = mmCtx;
     x.clearRect(0, 0, W, W);
@@ -751,6 +753,11 @@
     var hfl = MP && MP.getHeartFloor ? MP.getHeartFloor() : 2;
     var fl = kind === 'enter' ? 0 : (p.fl | 0);
     var ax = p.x, ay = p.y;
+    if (fl === 3) {   // 옥상(js/roof.js 가 따로 알림): 미니맵 고리·화살표만
+      floorAlerts.push({ x: ax, y: ay, fl: 3, t: now() });
+      if ((State.floor | 0) === 3) threats.c3 = { x: ax, y: ay, label: '🧗 옥상 침입', t: now(), prio: 2 };
+      return;
+    }
     floorAlerts.push({ x: ax, y: ay, fl: fl, t: now() });
     if (floorAlerts.length > 8) floorAlerts.shift();
     var key = kind === 'enter' ? 'enter' : (fl >= hfl ? 'f2' : 'f1');
@@ -1068,6 +1075,7 @@
     { id: 'wall', label: '🧱 수리' },
     { id: 'mounts', label: '🎯 터렛 배치' },
     { id: 'indoor', label: '🏠 실내 방어' },
+    { id: 'roof', label: '🏙️ 옥상' },
     { id: 'reinforce', label: '🛡️ 벽 강화' },
     { id: 'expand', label: '🏠 증축' }
   ];
@@ -1097,7 +1105,7 @@
     var box = $('house-content');
     if (!box) return;
     setText('house-coins', fmt(State.coins));
-    var key = houseTab + '|' + State.coins + '|' + State.expansion + '|' + State.reinforce + '|' + Math.round(State.heartHp) + '|' + segSig() + '|' + JSON.stringify((State.turrets || []).map(function (t) { return t.mountId + t.tid + t.level; })) + '|' + State.day + '|' + JSON.stringify(State.indoor || null) + '|' + (DD.Act2 && DD.Act2.uiKey ? DD.Act2.uiKey() : '');
+    var key = houseTab + '|' + State.coins + '|' + State.expansion + '|' + State.reinforce + '|' + Math.round(State.heartHp) + '|' + segSig() + '|' + JSON.stringify((State.turrets || []).map(function (t) { return t.mountId + t.tid + t.level; })) + '|' + State.day + '|' + JSON.stringify(State.indoor || null) + '|' + (DD.Act2 && DD.Act2.uiKey ? DD.Act2.uiKey() : '') + '|' + (DD.Roof ? DD.Roof.uiKey() : '');
     if (key === houseKey) return;
     houseKey = key;
     var st = box.scrollTop;
@@ -1157,6 +1165,8 @@
       box.appendChild(mk('div', 'sec', '설치대 ' + ms.length + '곳 — 바깥 ' + (ms.length - nIn) + ' · 2층 발코니 ' + nIn + ' (발코니 터렛은 마당과 계단으로 올라온 2층 좀비를 함께 쏴요)'));
       for (var m = 0; m < ms.length; m++) grid.appendChild(mountCard(ms[m], false, m + 1));
       box.appendChild(mk('div', 'sec', '집 안 설치대·계단 철문·금고 방어 장치는 🏠 실내 방어 탭에 있어요'));
+    } else if (houseTab === 'roof' && DD.Roof) {
+      DD.Roof.renderTab(box, grid, { mk: mk, actBtn: actBtn, fmt: fmt });
     } else if (houseTab === 'indoor') {
       renderIndoor(box, grid);
     } else if (houseTab === 'lab' && DD.Act2UI && DD.Act2UI.renderLab) {
@@ -1536,6 +1546,10 @@
       } else if (act === 'place' && DD.Place) {
         var rpl = DD.Place.act(id, arg);
         ok = !!(rpl && rpl.ok); msg = ok ? '✅ ' + (rpl.msg || '완료') : '⚠ ' + ((rpl && rpl.reason) || '할 수 없어요');
+        invVer++;
+      } else if (act === 'roof' && DD.Roof) {
+        var rr = DD.Roof.act(id);
+        ok = !!(rr && rr.ok); msg = ok ? '✅ ' + (rr.msg || '완료') : '⚠ ' + ((rr && rr.reason) || '할 수 없어요');
         invVer++;
       } else if (act === 'act2' && DD.Act2) {
         var r3 = DD.Act2.act(id, arg);

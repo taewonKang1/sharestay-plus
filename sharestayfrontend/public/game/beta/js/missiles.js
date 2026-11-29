@@ -48,7 +48,7 @@
   function zFeet(z) { return (z.fl | 0) + (z.climbZ || 0); }
   function zRad(z) { return BODY_R * Math.min(1.4, z.size || 1); }
   function valid(z) { return z && z.state !== 'dying' && z.state !== 'spawn' && z.hp > 0; }
-  function floorOf(zz) { return clamp(Math.floor(zz), DD.Map && DD.Map.minFloor ? DD.Map.minFloor() : 0, 2); }
+  function floorOf(zz) { return clamp(Math.floor(zz), DD.Map && DD.Map.minFloor ? DD.Map.minFloor() : 0, DD.Map && DD.Map.topFloor ? DD.Map.topFloor() : 2); }
 
   function findZ(id) {
     var zs = S().zombies || [];

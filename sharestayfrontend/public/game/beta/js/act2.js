@@ -1118,7 +1118,10 @@
     h.drop -= dt;
     if (h.drop <= 0) {
       h.drop = F.drop * (low ? 0.65 : 1);
-      if (h.troops < F.troops && (s.zombies || []).length < 38 && DD.Map && !DD.Map.isSolid(z.x, z.y, 'zombie', 0) && !(DD.Map.isInside && DD.Map.isInside(z.x, z.y, 0))) {
+      // 옥상이 열려 있으면 가끔 옥상에 내림(js/roof.js)
+      var onRoofN = h.troops < F.troops && (s.zombies || []).length < 38 && DD.Roof && DD.Roof.rappel ? DD.Roof.rappel(z) : 0;
+      if (onRoofN) { h.troops += onRoofN; emit('act2:rappel', { x: z.x, y: z.y, z0: z.climbZ }); }
+      else if (h.troops < F.troops && (s.zombies || []).length < 38 && DD.Map && !DD.Map.isSolid(z.x, z.y, 'zombie', 0) && !(DD.Map.isInside && DD.Map.isInside(z.x, z.y, 0))) {
         for (var i = 0; i < 2; i++) {
           var q = DD.Zombies.spawnAt('z_hazmat', z.x + (i ? 0.35 : -0.35), z.y, { fl: 0, instant: true });
           if (q) h.troops++;

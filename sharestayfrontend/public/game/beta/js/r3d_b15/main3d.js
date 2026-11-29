@@ -12,6 +12,7 @@ import { Effects } from './fx3d.js';
 import { ViewModel } from './view3d.js';
 import { Hud } from './hud2d.js';
 import { underground, restoreAmb } from './act2_3d.js';
+import { Roof3D } from './roof3d.js';
 
 const DD = window.DD;
 const S = DD.State;
@@ -330,8 +331,8 @@ function placeCamera(isMenu, vm) {
         return;
     }
     const fz = feetZ();
-    v.x = S.px; v.y = S.py; v.z = fz; v.fl = clamp(S.floor | 0, -1, 2); v.dir = S.dir || 0;
-    v.inside = !!(DD.Map && DD.Map.inFoot && DD.Map.inFoot(S.px, S.py)) && C.world && C.world.insideRect(S.px, S.py);
+    v.x = S.px; v.y = S.py; v.z = fz; v.fl = clamp(S.floor | 0, -1, 3); v.dir = S.dir || 0;
+    v.inside = (S.floor | 0) < 3 && !!(DD.Map && DD.Map.inFoot && DD.Map.inFoot(S.px, S.py)) && C.world && C.world.insideRect(S.px, S.py);
     const st = S.state;
     const zm = (st !== 'day' && st !== 'night') ? 1 : Math.max(1, +S.zoom || 1);
     setZoom(zm);
@@ -410,12 +411,13 @@ function draw() {
     C.world.update(dt, C.nightT, isMenu ? null : C.viewer);
     if (C.town) { try { C.town.update(dt, C.nightT, isMenu ? null : C.viewer); } catch (e) { console.warn("town3d", e); C.town.root.visible = false; C.town = null; } }
     C.actors.update(dt, isMenu);
+    if (C.roof) { try { C.roof.update(dt, C.nightT); } catch (e) { console.warn('roof3d', e); C.roof.root.visible = false; C.roof = null; } }
     C.fx.update(dt);
     placeLamps();
     r.info.reset();
     r.autoClear = true;
     r.render(C.scene, C.camera);
-    const showVM = !isMenu && (st === 'day' || st === 'night') && !(C.zoom > 1.01) && downT <= 0;
+    const showVM = !isMenu && (st === 'day' || st === 'night') && !(C.zoom > 1.01) && downT <= 0 && !(DD.Roof && DD.Roof.manning());
     if (showVM && C.view.ready()) {
         r.autoClear = false;
         r.clearDepth();
@@ -438,6 +440,7 @@ function init() {
     C.world = new World(C);
     try { C.town = new Town(C); } catch (e) { console.warn('town3d', e); C.town = null; }
     C.fx = new Effects(C);
+    try { C.roof = new Roof3D(C); } catch (e) { console.warn('roof3d', e); C.roof = null; }
     C.actors = new Actors(C);
     C.view = new ViewModel(C);
     ok = true;

@@ -536,6 +536,14 @@
       desc: '사거리 +5, 피해 +20%, 1000코인',
       icon: 'icon_mount'
     },
+    // 옥상 터렛 받침(type m_rooftop, id rp0..rp3, fl 3 — js/roof.js 가 옥상을 열고 받침을 지으면 단계 자료에 넣음)
+    m_rooftop: {
+      name: '옥상 받침', slots: 4,
+      bonus: { range: 3, dmgMul: 0, rofMul: 0, rotMul: 0.1 },
+      price: 0,
+      desc: '지붕 위: 마당·헬기·옥상에 올라온 좀비를 쏨, 사거리 +3',
+      icon: 'icon_mount'
+    },
     // 2층 발코니 설치대(type m_indoor, id in0..in3): 4면 사격 발코니 끝 난간 위. 마당 + 2층(계단으로 올라온 좀비)을 함께 쏜다
     m_indoor: {
       name: '발코니', slots: 4, indoor: true,

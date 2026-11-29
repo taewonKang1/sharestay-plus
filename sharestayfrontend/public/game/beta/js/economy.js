@@ -478,6 +478,7 @@
   function mountDir(m) {
     var S = DD().State;
     if (isInner(m)) return '';   // 실내 설치대 이름에 층이 들어 있음('2층 계단참 설치대')
+    if (m && m.fl === 3) return '';   // 옥상 받침: 이름에 '옥상'
     if (m && m.fl) {
       // 발코니 설치대: '2층 북쪽 ' + '발코니'
       var SN = { n: '북쪽', e: '동쪽', s: '남쪽', w: '서쪽' };

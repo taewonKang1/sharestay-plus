@@ -879,6 +879,7 @@
           var dmg = st.dmg * cfgv('playerDamage') * fall * (h === 0 ? 1 : keep);
           if (hits[h].head) dmg *= headMul(z, pellets > 1);
           if (st.bossMul && z.boss) dmg *= st.bossMul;
+          if (DD.Roof && isScopeGun(curGid())) dmg *= DD.Roof.sniperMul();   // 옥상 저격 +25%
           if (!acc[z.id]) { acc[z.id] = { z: z, dmg: 0, head: false }; order.push(z.id); }
           acc[z.id].dmg += dmg;
           if (hits[h].head) acc[z.id].head = true;
@@ -1221,7 +1222,7 @@
     var busy = W.reloading || W.switchT > 0 || !gameplay || (S.hp <= 0);
     var want = isScopeGun(gid) && !!(I && I.zoomWanted && I.zoomWanted());
     if (busy && I && I.clearZoom && (want || (S.zoom || 1) > 1)) I.clearZoom();
-    S.zoom = (want && !busy) ? SCOPE_ZOOM : 1;
+    S.zoom = (want && !busy) ? SCOPE_ZOOM * (DD.Roof ? DD.Roof.zoomMul() : 1) : 1;   // 옥상: 배율 +30%
   }
 
   function update(dt) {
@@ -1277,7 +1278,7 @@
       return;
     }
 
-    var down = DD.State.hp <= 0;
+    var down = DD.State.hp <= 0 || !!(DD.Roof && DD.Roof.manning && DD.Roof.manning());   // 옥상 기관총을 잡은 동안은 내 총을 안 쏨
     var firing = !down && DD.Input && typeof DD.Input.isFiring === 'function' && DD.Input.isFiring();
 
     if (W.reloading && W.spinOn) { W.spinOn = false; W.spin = 0; emit('weapon:spin', { gid: gid, on: false }); }

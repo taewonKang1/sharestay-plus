@@ -51,6 +51,11 @@
     inner.appendChild(btn('2부 다 갖춤', a2(function (S, a) {
       a.lab = 3; a.captive = true; a.tun = { n: 1, e: 1, s: 1, w: 1 }; a.items.card = 1; a.items.badge = 1; a.boss = Math.max(1, a.boss); a.samples += 40;
     }, '연구소 3단계·통로 4개·출입카드·사원증을 갖췄어요.')));
+    // 옥상(js/roof.js)
+    inner.appendChild(btn('🏙️ 옥상 열기(다 갖춤)', function () { prep(); if (DD.Roof) { DD.Roof._all(); alert('옥상 뚜껑·받침 4·기관총 Lv2·텃밭·조명탄 3을 갖췄어요. 3층 구석 사다리로 올라가요.'); } }));
+    inner.appendChild(btn('🪂 옥상 보급 상자', function () { if (DD.Roof && DD.Roof.isOpen()) DD.Roof._crate('day'); }));
+    inner.appendChild(btn('🧗 벽타기 좀비', function () { if (DD.Roof && DD.Roof.isOpen()) DD.Roof._climber(); }));
+    inner.appendChild(btn('🏙️ 옥상으로 이동', function () { var L = DD.Roof && DD.Roof.isOpen() && DD.Roof.layout(); if (!L) return; var S = DD.State; S.floor = 3; S.pz = 3; S.px = L.hatch.lx + 0.5; S.py = L.hatch.ly + 0.5; }));
     box.appendChild(inner);
     document.body.appendChild(box);
   });

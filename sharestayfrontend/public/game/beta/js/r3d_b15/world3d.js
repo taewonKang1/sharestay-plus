@@ -356,7 +356,7 @@ export class World {
             for (let y = fp[1]; y <= fp[3]; y++) for (let x = fp[0]; x <= fp[2]; x++) {
                 const qx0 = Math.max(x, rx0), qx1 = Math.min(x + 1, rx1), qz0 = Math.max(y, rz0), qz1 = Math.min(y + 1, rz1);
                 if (qx1 <= qx0 || qz1 <= qz0) continue;
-                const hole = fl <= 2 && (M.cell(x, y, fl) === 'V' || M.cell(x, y, fl) === 'L');   // fl 0: 2부 지하 계단 구멍
+                const hole = fl <= 2 ? (M.cell(x, y, fl) === 'V' || M.cell(x, y, fl) === 'L') : M.cell(x, y, 3) === 'U';   // fl 0: 2부 지하 계단 구멍 · fl 3: 옥상 뚜껑
                 if (fl <= 2 && !hole) {
                     const key = fl === 0 ? (x >= kx0 ? 'tile' : 'floor0') : 'floor' + fl;
                     set.get(key).quad([qx0, ytop, qz1], [qx1, ytop, qz1], [qx1, ytop, qz0], [qx0, ytop, qz0], key === 'floor2' ? 1 : 1.5);
@@ -367,7 +367,7 @@ export class World {
                 if (hole) {
                     // 구멍 테두리 면
                     const tr = set.get('trim');
-                    const nb = (dx, dy) => { const c = M.cell(x + dx, y + dy, fl); return c === 'V' || c === 'L'; };
+                    const nb = (dx, dy) => { const c = M.cell(x + dx, y + dy, fl); return c === 'V' || c === 'L' || (fl === 3 && c === 'U'); };
                     if (!nb(0, -1)) tr.quad([qx1, ybot, qz0], [qx0, ybot, qz0], [qx0, ytop, qz0], [qx1, ytop, qz0], 1);
                     if (!nb(0, 1)) tr.quad([qx0, ybot, qz1], [qx1, ybot, qz1], [qx1, ytop, qz1], [qx0, ytop, qz1], 1);
                     if (!nb(-1, 0)) tr.quad([qx0, ybot, qz0], [qx0, ybot, qz1], [qx0, ytop, qz1], [qx0, ytop, qz0], 1);
@@ -717,6 +717,7 @@ export class World {
     // ---------------------------------------------------------------- 지붕(모임지붕) + 처마·굴뚝
     buildRoof() {
         if (this.fort.tier >= 3) { this.add(this.fort.roof()); return; }   // 벙커·요새: 평지붕
+        if (DD.Map.topFloor && DD.Map.topFloor() >= 3) return;   // 옥상이 열림: 평평한 옥상 바닥·난간은 roof3d.js
         const set = new GBSet();
         const o = 0.32, y0 = 3 * FH;
         const x0 = this.rx0 - THIN / 2 - o, x1 = this.rx1 + THIN / 2 + o, z0 = this.rz0 - THIN / 2 - o, z1 = this.rz1 + THIN / 2 + o;
