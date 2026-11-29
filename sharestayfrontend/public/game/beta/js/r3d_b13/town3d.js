@@ -18,7 +18,7 @@ const TW = 128, ACOLS = 8, AW = 1024, AH = 512;   // 아틀라스: 128px 타일 
 const TILE = { villaA: 0, villaB: 1, brickA: 2, brickB: 3, aptA: 4, aptB: 5, shop: 6, schoolA: 7, schoolB: 8, mart: 9, officeA: 10, officeB: 11,
     houseA: 12, houseB: 13, plain: 14, brickwall: 15, roof: 16, hedge: 17, white: 18, posters: 19, rock: 20, shutter: 21, factory: 22 };
 const CAR_COLS = [0xd8d8d8, 0x2a2e36, 0x8a1c1c, 0x2a4a8a, 0xe8e4d8, 0x6a6e74, 0x3a5a3a, 0xc8a040];
-const WALK = { '_': 1, '=': 1, 'g': 1, 'd': 1, 'p': 1, 'b': 1 };
+const WALK = { '_': 1, '=': 1, 'g': 1, 'd': 1, 'p': 1, 'b': 1, 'i': 1 };
 
 function tileUV(t, inset) {
     const c = t % ACOLS, r = (t / ACOLS) | 0, e = inset == null ? 3 : inset;
@@ -272,7 +272,8 @@ export class Town {
             grass: T.photo('grass', { color: 0x9fb37a, rough: 1, ns: 0.8 }),
             dirt: T.photo('dirt', { color: 0xa08a70, rough: 1 }),
             plaza: T.photo('concrete', { color: 0x9c988e, rough: 0.95 }),
-            bridge: T.photo('concrete', { color: 0xb0aaa0, rough: 0.9 })
+            bridge: T.photo('concrete', { color: 0xb0aaa0, rough: 0.9 }),
+            floor: T.photo('concrete', { color: 0xa88e70, rough: 0.8 })
         };
         this.cell = (x, y) => Wd.cell(x, y);
         this.hill = this.hillHeights();
@@ -284,8 +285,28 @@ export class Town {
         this.buildInstanced(R);
         this.buildFar(R);
         this.buildBeacon();
+        this.buildUnder();
         this.dynKey = ''; this.lootKey = '';
         this.syncDyn(true);
+    }
+    // 지하 통로 끝 사다리(지하에서만 보임; 마을 root 밖)
+    buildUnder() {
+        if (this.under) { this.under.geometry.dispose(); this.C.scene.remove(this.under); this.under = null; }
+        const L = DD.World.links ? DD.World.links() : [];
+        if (!L.length) return;
+        const parts = [];
+        for (const l of L) {
+            const [x, z] = l.under, cx = x + 0.5, cz = z + 0.5, y0 = -FH;
+            for (const sx of [-0.25, 0.25]) parts.push(boxGeo(0.06, FH, 0.06, cx + sx, y0 + FH / 2, cz, 0xc8a030));
+            for (let k = 1; k < 6; k++) parts.push(boxGeo(0.5, 0.04, 0.04, cx, y0 + k * FH / 6, cz, 0xc8a030));
+            parts.push(boxGeo(0.9, 0.04, 0.9, cx, -0.03, cz, 0x5a5a5e));
+            parts.push(boxGeo(0.5, 0.02, 0.5, cx, -0.06, cz, 0xfff0b0));
+        }
+        this.underMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: 0x3a2a00, emissiveIntensity: 0.8 });
+        this.owned.push(this.underMat);
+        this.under = new THREE.Mesh(mergeVcol(parts), this.underMat); this.under.name = 'town-under-ladders'; this.under.visible = false;
+        this.under.matrixAutoUpdate = false; this.under.updateMatrix();
+        this.C.scene.add(this.under);
     }
 
     // ---------------------------------------------------------------- 칸 도우미
@@ -297,6 +318,7 @@ export class Town {
             case 'd': case 'R': return 'dirt';
             case 'p': case 'B': return 'plaza';
             case 'b': return 'bridge';
+            case 'i': return 'floor';
             case 'w': return null;
             case 'o': case 'v': case 'c': case 'x': case 'G': {
                 for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) { const n = this.cell(x + dx, y + dy); if (WALK[n] && n !== 'g') return this.ground(x + dx, y + dy); }
@@ -391,6 +413,11 @@ export class Town {
                 g.quad([x + o, Y, y + 0.9], [x + o + 0.16, Y, y + 0.9], [x + o + 0.16, Y, y + 0.1], [x + o, Y, y + 0.1], u, wht);
             }
         }
+        for (const [gx, gz] of (DD.World.grates ? DD.World.grates() : [])) {
+            const dk = hex(0x2a2a2c);
+            g.quad([gx + 0.2, Y, gz + 0.8], [gx + 0.8, Y, gz + 0.8], [gx + 0.8, Y, gz + 0.2], [gx + 0.2, Y, gz + 0.2], u, dk);
+            for (let k = 0; k < 4; k++) { const o = 0.28 + k * 0.14; g.quad([gx + o, Y + 0.002, gz + 0.74], [gx + o + 0.05, Y + 0.002, gz + 0.74], [gx + o + 0.05, Y + 0.002, gz + 0.26], [gx + o, Y + 0.002, gz + 0.26], u, hex(0x6a6a6e)); }
+        }
         if (g.empty) return;
         const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
         this.owned.push(mat);
@@ -477,6 +504,13 @@ export class Town {
         }
         // 소품
         for (const p of F.props) { const ci = this.chunkOf(p.x + p.w / 2, p.y + p.h / 2); this.prop(hi[ci], p, whiteUV, signs); }
+        // 들어갈 수 있는 1층: 안쪽을 보는 벽·천장·선반, 지하로 가는 맨홀
+        const linkTop = {};
+        for (const l of (Wd.links ? Wd.links() : [])) linkTop[l.room] = l;
+        for (const rm of (F.rooms || [])) {
+            const ci = this.chunkOf(rm.cx + 0.5, rm.cy + 0.5);
+            this.room(hi[ci], rm, linkTop[rm.id]);
+        }
         // 간판
         const SG = signs.length ? drawSigns(signs) : null;
         if (SG) {
@@ -536,6 +570,7 @@ export class Town {
                 const y0 = f * floorH, y1 = (f + 1) * floorH;
                 for (let i = 0; i < F.L; i++) {
                     const ax = F.s[0] + F.d[0] * i, az = F.s[1] + F.d[1] * i, bx = ax + F.d[0], bz = az + F.d[1];
+                    if (f === 0 && this.cell(Math.floor(ax + F.d[0] * 0.5 - F.out[0] * 0.5), Math.floor(az + F.d[1] * 0.5 - F.out[1] * 0.5)) === 'i') continue;   // 문
                     const t = pick(f, i, walkAt[i], seed + (F.out[0] + 2) * 3 + F.out[1]);
                     g.quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], tileUV(t), col);
                 }
@@ -600,6 +635,47 @@ export class Town {
             const bx = ax + F.d[0] * (big ? Math.min(len, 3) : len), bz = az + F.d[1] * (big ? Math.min(len, 3) : len);
             signs.push({ text: b.sign, aspect: (big ? Math.min(len, 3) : len) / (y1 - y0), pal: st === 'mart' ? 0 : st === 'clinic' ? 2 : st === 'school' ? 1 : st === 'apt' ? 3 : null,
                 q: [[ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az]] });
+        }
+    }
+    room(g, rm, link) {
+        const x0 = rm.x0, z0 = rm.y0, x1 = rm.x1, z1 = rm.y1, h = FH * 0.98;
+        const wu = tileUV(TILE.plain), wc = hex(0xe8dcc8), whiteUV = tileUV(TILE.white);
+        const door = (x, z) => this.cell(x, z) === 'i';
+        // 벽(안쪽을 봄): 북(z0)·남(z1)·서(x0)·동(x1)
+        for (let x = x0; x < x1; x++) {
+            if (!door(x, z0 - 1)) g.quad([x, 0, z0], [x + 1, 0, z0], [x + 1, h, z0], [x, h, z0], wu, wc);
+            if (!door(x, z1)) g.quad([x + 1, 0, z1], [x, 0, z1], [x, h, z1], [x + 1, h, z1], wu, wc);
+        }
+        for (let z = z0; z < z1; z++) {
+            if (!door(x0 - 1, z)) g.quad([x0, 0, z + 1], [x0, 0, z], [x0, h, z], [x0, h, z + 1], wu, wc);
+            if (!door(x1, z)) g.quad([x1, 0, z], [x1, 0, z + 1], [x1, h, z + 1], [x1, h, z], wu, wc);
+        }
+        // 천장(아래를 봄)
+        g.quad([x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1], whiteUV, hex(0xc8c4bc));
+        // 문틀 안쪽 면(두께 1칸 벽 속)
+        const [dx, dz] = rm.door, lc = hex(0x6a5a48);
+        const alongZ = rm.out[0] === dx;   // 문을 지나는 방향이 남북이면 옆면은 서·동
+        if (alongZ) {
+            g.quad([dx, 0, dz + 1], [dx, 0, dz], [dx, h, dz], [dx, h, dz + 1], whiteUV, lc);
+            g.quad([dx + 1, 0, dz], [dx + 1, 0, dz + 1], [dx + 1, h, dz + 1], [dx + 1, h, dz], whiteUV, lc);
+        } else {
+            g.quad([dx + 1, 0, dz + 1], [dx, 0, dz + 1], [dx, h, dz + 1], [dx + 1, h, dz + 1], whiteUV, lc);
+            g.quad([dx, 0, dz], [dx + 1, 0, dz], [dx + 1, h, dz], [dx, h, dz], whiteUV, lc);
+        }
+        g.quad([dx, h * 0.99, dz], [dx + 1, h * 0.99, dz], [dx + 1, h * 0.99, dz + 1], [dx, h * 0.99, dz + 1], whiteUV, lc);
+        // 선반·상자 몇 개(벽에 붙여, 걷는 칸은 막지 않게 얇게)
+        const W2 = x1 - x0, D2 = z1 - z0;
+        if (W2 >= 3) {
+            g.geo(boxGeo(Math.min(W2 - 1, 4), 0.9, 0.22, x0 + Math.min(W2 - 1, 4) / 2 + 0.5, 0.45, z0 + 0.12, 0x8a6a4a), whiteUV);
+            g.geo(boxGeo(0.4, 0.3, 0.3, x0 + 1, 1.05, z0 + 0.15, 0xd04040), whiteUV);
+        }
+        if (D2 >= 3) g.geo(boxGeo(0.22, 0.9, Math.min(D2 - 1, 3), x1 - 0.12, 0.45, z0 + Math.min(D2 - 1, 3) / 2 + 0.5, 0x7a7e84), whiteUV);
+        // 지하로 가는 맨홀(뚜껑 + 노란 테)
+        if (link) {
+            const [tx, tz] = link.top;
+            g.geo(cylGeo(0.42, 0.42, 0.03, 12, tx + 0.5, 0.015, tz + 0.5, 0xffc020), whiteUV);
+            g.geo(cylGeo(0.34, 0.34, 0.04, 12, tx + 0.5, 0.03, tz + 0.5, 0x2a2a2a), whiteUV);
+            for (const sx of [-0.3, 0.3]) g.geo(boxGeo(0.05, 0.9, 0.05, tx + 0.5 + sx, 0.45, tz + 0.08, 0xc8a030), whiteUV);
         }
     }
     prop(g, p, wuv, signs) {
@@ -947,6 +1023,7 @@ export class Town {
         const v = viewer || this.C.viewer;
         // 땅속(2부 지하)에서는 안 보임
         this.root.visible = !(v && v.fl < 0);
+        if (this.under) this.under.visible = !!(v && v.fl < 0);
         if (!this.root.visible) return;
         const cam = this.C.camera.position, fog = this.C.scene.fog;
         const far = (fog ? fog.far : 120) + 14, HI = 30;

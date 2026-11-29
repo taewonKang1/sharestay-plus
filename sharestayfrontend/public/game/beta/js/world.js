@@ -12,8 +12,8 @@
   var HOME = [0, 0, 31, 31];   // 집 지도(map.js 32×32)
 
   // 칸 글자 규칙
-  var WALK = { '_': 1, '=': 1, 'g': 1, 'd': 1, 'p': 1, 'b': 1 };
-  var SHOT = { '_': 1, '=': 1, 'g': 1, 'd': 1, 'p': 1, 'b': 1, 'w': 1, 'a': 1 };
+  var WALK = { '_': 1, '=': 1, 'g': 1, 'd': 1, 'p': 1, 'b': 1, 'i': 1 };   // i = 건물 안 바닥(들어갈 수 있는 1층)
+  var SHOT = { '_': 1, '=': 1, 'g': 1, 'd': 1, 'p': 1, 'b': 1, 'w': 1, 'a': 1, 'i': 1 };
 
   var W = { ready: false, defs: {}, def: null, ver: 0, gridVer: 0 };
   var X0 = 0, Y0 = 0, NW = 0, NH = 0;
@@ -52,7 +52,8 @@
     flow = new Int16Array(n);
     distRegion = new Int8Array(n); distRegion.fill(-1);
     barriers = [];
-    feats = { buildings: [], props: [], cars: [], trees: [], lamps: [], vends: [], woods: [], signs: [], posters: [] };
+    feats = { buildings: [], props: [], cars: [], trees: [], lamps: [], vends: [], woods: [], signs: [], posters: [], rooms: [] };
+    links = []; spawnPts = null; grateList = null;
     districts = def.districts.map(function (d, i) { var o = Object.assign({}, d); o.i = i; return o; });
     dById = {}; districts.forEach(function (d) { dById[d.id] = d; });
     var ctx = makeCtx();
@@ -67,12 +68,99 @@
       }
     }
     if (ctx.autoLamps) autoLamps();
+    buildRooms(def);
     W.ready = true;
     applied = null;
     W.gridVer++;
     apply(true);
   }
 
+  // ---------------------------------------------------------------- 들어갈 수 있는 1층(방)·지하 통로 연결
+  // def.rooms: [{id, rect:[x0,y0,x1,y1](건물 bld 와 같은 칸), name, face?, loot?:{coins,ammo}, note?:{title,text}, sleepers?:[[type,dx,dy]]}]
+  // 바깥 한 줄은 벽(B), 안쪽은 바닥(i), 길 쪽 벽 가운데 한 칸이 문(i)
+  // def.links: [{id, tun:'n'|'e'|'s'|'w', under:[x,y](지하 32×32 격자), room:id, name}] — 지하 통로 끝 사다리 ↔ 그 방 안 맨홀
+  var links = [], spawnPts = null, roomById = {};
+  function buildRooms(def) {
+    roomById = {};
+    var rooms = def.rooms || [];
+    for (var i = 0; i < rooms.length; i++) {
+      var R = rooms[i], r = R.rect;
+      if (r[2] - r[0] < 2 || r[3] - r[1] < 2) continue;
+      var x0 = r[0] + 1, y0 = r[1] + 1, x1 = r[2] - 1, y1 = r[3] - 1, mx = (r[0] + r[2]) >> 1, my = (r[1] + r[3]) >> 1;
+      // 각 벽에서 가운데부터 바깥으로 훑어 길과 맞닿은 첫 칸
+      var sideOf = function (f, t) {
+        var horiz = f === 's' || f === 'n', lo = horiz ? r[0] + 1 : r[1] + 1, hi = horiz ? r[2] - 1 : r[3] - 1, mid = horiz ? mx : my;
+        for (var o = 0; o <= hi - lo; o++) for (var sg = -1; sg <= 1; sg += 2) {
+          var v = mid + sg * o; if (v < lo || v > hi) continue;
+          var c = f === 's' ? [v, r[3], 0, 1] : f === 'n' ? [v, r[1], 0, -1] : f === 'w' ? [r[0], v, -1, 0] : [r[2], v, 1, 0];
+          if (WALK[getC(c[0] + c[2], c[1] + c[3])]) return c;
+        }
+        // 담 한 칸 너머가 길이면 그 담에 쪽문을 낸다
+        for (var o2 = 0; o2 <= hi - lo; o2++) for (var sg2 = -1; sg2 <= 1; sg2 += 2) {
+          var v2 = mid + sg2 * o2; if (v2 < lo || v2 > hi) continue;
+          var c2 = f === 's' ? [v2, r[3], 0, 1] : f === 'n' ? [v2, r[1], 0, -1] : f === 'w' ? [r[0], v2, -1, 0] : [r[2], v2, 1, 0];
+          var n2 = getC(c2[0] + c2[2] * 2, c2[1] + c2[3] * 2);
+          if (getC(c2[0] + c2[2], c2[1] + c2[3]) === '~' && WALK[n2] && n2 !== 'i') { c2.push(n2); return c2; }
+        }
+        return null;
+      };
+      var order = [R.face, 's', 'n', 'w', 'e'], door = null;
+      for (var k = 0; k < order.length && !door; k++) if (order[k]) door = sideOf(order[k]);
+      if (!door) continue;
+      for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) setC(x, y, 'i');
+      setC(door[0], door[1], 'i');
+      if (door[4]) setC(door[0] + door[2], door[1] + door[3], door[4]);
+      var cx = (x0 + x1) >> 1, cy = (y0 + y1) >> 1;
+      var rm = { id: R.id, name: R.name || '', x0: x0, y0: y0, x1: x1 + 1, y1: y1 + 1, door: [door[0], door[1]], out: [door[0] + door[2], door[1] + door[3]], cx: cx, cy: cy };
+      feats.rooms.push(rm); roomById[R.id] = rm;
+      var di0 = distRegion[idx(cx, cy)], d = di0 >= 0 ? districts[di0] : null;
+      rm.district = d ? d.id : null;
+      // 방 안 상자·기록·잠든 좀비(정의 표에 한 번만 더함)
+      var L = def.loot || (def.loot = []), N = def.notes || (def.notes = []);
+      if (R.loot && d && !L.some(function (q) { return q.id === 'L_r_' + R.id; })) L.push(Object.assign({ id: 'L_r_' + R.id, district: d.id, x: x0, y: y0 }, R.loot));
+      if (R.note && d && !N.some(function (q) { return q.id === 'w_r_' + R.id; })) N.push({ id: 'w_r_' + R.id, district: d.id, x: x1, y: y0, title: R.note.title, text: R.note.text });
+      if (R.sleepers && d) d.sleepers = (d.sleepers || []).concat(R.sleepers.map(function (q) { return [q[0], cx + q[1], cy + q[2]]; }));
+    }
+    var ls = def.links || [];
+    for (var j = 0; j < ls.length; j++) {
+      var l = ls[j], rr = roomById[l.room];
+      if (!rr) continue;
+      var tx = rr.cx, ty = rr.cy;
+      if (l.top) { tx = l.top[0]; ty = l.top[1]; }
+      links.push({ id: l.id, tun: l.tun, under: l.under.slice(0), top: [tx, ty], room: rr.id, district: rr.district, name: l.name || rr.name });
+    }
+  }
+  function linkOpen(l) {
+    var a = DD.State && DD.State.act2;
+    return !!(a && a.tun && a.tun[l.tun] && (a.lab | 0) >= 1);
+  }
+  function linkNear(px, py, fl) {
+    for (var i = 0; i < links.length; i++) {
+      var l = links[i], p = fl < 0 ? l.under : l.top;
+      if ((fl < 0 ? -1 : 0) !== fl) continue;
+      var d = Math.hypot(p[0] + 0.5 - px, p[1] + 0.5 - py);
+      if (d < 1.3) return { l: l, d: d };
+    }
+    return null;
+  }
+  function useLink(l, fl) {
+    if (!linkOpen(l)) { toast('🔒 지하 통로가 아직 막혀 있어요 — 2부 지하실에서 「' + l.name + '」 쪽 통로를 개척하세요', 2600); play('deny'); return false; }
+    var up = fl < 0;
+    var from = up ? l.under : l.top, to = up ? l.top : l.under;
+    if (up && l.district && !isOpen(l.district)) { openDistrict(l.district, false); banner('🪜 지하 통로로 올라왔어요 — 「' + (dById[l.district] ? dById[l.district].name : '') + '」 구역이 열렸어요!', 'info', 3200); }
+    var land = null;
+    for (var k = 0; k < 4 && !land; k++) {
+      var nx = to[0] + DIRS[k][0], ny = to[1] + DIRS[k][1];
+      if (up ? walkable(nx, ny) : !(DD.Map && DD.Map.isSolid && DD.Map.isSolid(nx, ny, 'player', -1))) land = [nx, ny];
+    }
+    land = land || to;
+    var st = { fl: up ? -1 : 0, x: to[0], y: to[1], to: up ? 0 : -1, land: land, link: l.id };
+    if (DD.Player && DD.Player.useStair) DD.Player.useStair(st);
+    else { var s = S(); s.floor = st.to; s.px = land[0] + 0.5; s.py = land[1] + 0.5; s.pz = st.to; }
+    toast(up ? '🪜 ' + l.name + ' — 지상으로 올라왔어요' : '🪜 지하 통로로 내려왔어요', 1600);
+    if (DD.Bus) DD.Bus.emit('world:link', { id: l.id, up: up });
+    return true;
+  }
   function setC(x, y, ch) { if (!inTown(x, y)) return; var k = idx(x, y); grid[k] = ch.charCodeAt(0); }
   function getC(x, y) { if (!inTown(x, y)) return inHome(x, y) ? ',' : '~'; return CH[grid[idx(x, y)]] || '~'; }
   function makeCtx() {
@@ -186,6 +274,7 @@
     sync();
     var c = CH[grid[idx(x, y)]];
     if (who === 'ray' || who === 'projectile') return !SHOT[c];
+    if (c === 'x' && who === 'zombie') return false;   // 좀비는 바리케이드를 타고 넘는다(사람은 못 지나감)
     return !WALK[c];
   }
   function bulletPass(x, y) {
@@ -229,8 +318,9 @@
       var cx = (k % NW) + X0, cy = ((k / NW) | 0) + Y0;
       for (var j = 0; j < 4; j++) {
         var nx = cx + DIRS[j][0], ny = cy + DIRS[j][1];
-        if (!walkable(nx, ny)) continue;
-        var nk = idx(nx, ny), nd = kd + 1;
+        if (!inTown(nx, ny)) continue;
+        var nk = idx(nx, ny), nc = CH[grid[nk]], nd = kd + 1;
+        if (!WALK[nc]) { if (nc !== 'x') continue; nd = kd + 6; }
         if (nd < flow[nk]) { flow[nk] = nd; hpush(nk, nd); }
       }
     }
@@ -290,23 +380,53 @@
     return di >= 0 ? districts[di] : null;
   }
   function isOpen(id) { return !!st().open[id]; }
-  var spawnCache = null, spawnSrc = null;
+  var spawnCache = null, spawnSrc = null, spawnKey = '';
+  // 마을의 밤 출몰 지점: 구역 거리(열렸든 아니든 — 닫힌 곳은 바리케이드를 넘어옴)·건물 문 앞·맨홀·3부 문 앞
+  function spawnPoints(maxD) {
+    sync();
+    var out = [], seen = {};
+    function add(x, y, kind) {
+      if (!walkable(x, y)) return;
+      var f = flow[idx(x, y)];
+      if (f >= INF || f < 9 || f > maxD) return;
+      var sd = sideAt(x, y); if (!sd) return;
+      var k = x + ',' + y; if (seen[k]) return; seen[k] = 1;
+      out.push({ x: x, y: y, side: sd, kind: kind, f: f });
+    }
+    function near(x, y, kind) {
+      for (var r = 1; r <= 2; r++) for (var dy = -r; dy <= r; dy++) for (var dx = -r; dx <= r; dx++) if (walkable(x + dx, y + dy)) { add(x + dx, y + dy, kind); return; }
+    }
+    for (var i = 0; i < districts.length; i++) { var d = districts[i]; (d.spawns || []).forEach(function (p) { add(p[0], p[1], 'street'); }); }
+    for (var j = 0; j < barriers.length; j++) { var b = barriers[j]; if (b.kind === 'gate') near((b.rect[0] + b.rect[2]) >> 1, (b.rect[1] + b.rect[3]) >> 1, 'gate'); }
+    for (var r2 = 0; r2 < feats.rooms.length; r2++) add(feats.rooms[r2].out[0], feats.rooms[r2].out[1], 'door');
+    var gr = grates();
+    for (var g = 0; g < gr.length; g++) add(gr[g][0], gr[g][1], 'grate');
+    return out;
+  }
+  // 맨홀(그림·출몰 공용): 찻길 칸 중 일정 간격
+  var grateList = null;
+  function grates() {
+    if (grateList) return grateList;
+    grateList = [];
+    for (var y = Y0 + 2; y < Y0 + NH - 2; y++) for (var x = X0 + 2; x < X0 + NW - 2; x++) {
+      if (getC(x, y) !== '_' || ((x * 7 + y * 13) % 41) !== 0) continue;
+      var ok = true;
+      for (var q = 0; q < grateList.length && ok; q++) if (Math.abs(grateList[q][0] - x) + Math.abs(grateList[q][1] - y) < 14) ok = false;
+      if (ok) grateList.push([x, y]);
+    }
+    return grateList;
+  }
   // map.js getSpawns: 열린 방향은 그 구역 거리의 지점들([x,y,side]), 아닌 방향은 원래 마당 가장자리 S 칸
   function spawnList(orig) {
     if (!W.ready) return orig;
     sync();
-    if (spawnCache && spawnSrc === orig) return spawnCache;
-    var bySide = {};
-    for (var i = 0; i < districts.length; i++) {
-      var d = districts[i];
-      if (!isOpen(d.id) || !d.spawns) continue;
-      // 먼 구역은 가까운 구역이 열렸을 때만(같은 방향)
-      for (var j = 0; j < d.spawns.length; j++) {
-        var p = d.spawns[j];
-        if (!walkable(p[0], p[1]) || flow[idx(p[0], p[1])] >= INF) continue;
-        (bySide[d.side] || (bySide[d.side] = [])).push([p[0], p[1], d.side]);
-      }
-    }
+    var day = S().day | 0;
+    if (day <= 3) return orig;          // 1~3일차는 예전 그대로(마당 가장자리)
+    var key = W.ver + ':' + (day >= 8 ? 2 : 1);
+    if (spawnCache && spawnSrc === orig && spawnKey === key) return spawnCache;
+    spawnKey = key;
+    var bySide = {}, pts = spawnPoints(day >= 8 ? 56 : 44);
+    for (var i = 0; i < pts.length; i++) (bySide[pts[i].side] || (bySide[pts[i].side] = [])).push([pts[i].x, pts[i].y, pts[i].side]);
     var out = [];
     for (var k = 0; k < (orig || []).length; k++) {
       var s = orig[k], sd = DD.Map && DD.Map.spawnSide ? DD.Map.spawnSide(s) : null;
@@ -341,7 +461,11 @@
     return best ? { b: best, d: bd } : null;
   }
   function interactTarget(px, py) {
-    if (!W.ready || (S().floor | 0) !== 0) return null;
+    if (!W.ready) return null;
+    var fl = S().floor | 0;
+    var ln = (fl === 0 || fl === -1) ? linkNear(px, py, fl) : null;
+    if (ln) return { kind: 'world', link: ln.l.id, d: ln.d * 0.5 };
+    if (fl !== 0) return null;
     var n = barrierNear(px, py, 1.4);
     return n ? { kind: 'world', id: n.b.id, d: n.d } : null;
   }
@@ -370,6 +494,7 @@
   function banner(t, type, ms) { if (DD.UI && DD.UI.showBanner) DD.UI.showBanner(t, type || 'info', ms || 2800); else toast(t, ms); }
   function play(n) { if (DD.Audio && DD.Audio.play) { try { DD.Audio.play(n); } catch (e) { } } }
   function interact(t) {
+    if (t && t.link) { for (var li = 0; li < links.length; li++) if (links[li].id === t.link) return useLink(links[li], S().floor | 0); return false; }
     var b = barrierById(t && t.id);
     if (!b) return false;
     var c = canOpen(b);
@@ -512,6 +637,8 @@
     runTimers(dt);
     var s = S();
     if (s.state !== 'day' && s.state !== 'night') { showHint(null); return; }
+    var fl0 = s.floor | 0;
+    if (fl0 === -1) { tickT -= dt; if (tickT <= 0) { tickT = 0.15; var lu = linkNear(s.px, s.py, -1); showHint(lu ? { link: lu.l } : null); } return; }
     // 낮에 잠든 좀비가 있으면 좀비도 움직인다(2부가 켜져 있으면 act2.js 가 이미 돌림)
     if (s.state === 'day') {
       var nz = townZombies();
@@ -542,15 +669,22 @@
       if (g) s.guideTarget = { x: g.x, y: g.y, world: true };
     } else if (s.guideTarget && s.guideTarget.world) s.guideTarget = null;
     // 바리케이드 안내 문구
+    var lk = fl0 === 0 ? linkNear(s.px, s.py, 0) : null;
     var near = outside ? barrierNear(s.px, s.py, 2.2) : null;
-    showHint(near ? near.b : null);
+    showHint(lk ? { link: lk.l } : near ? near.b : null);
   }
   function showHint(b) {
     var el = hintEl();
     if (!el) return;
     var key = '';
     var html = '';
-    if (b) {
+    if (b && b.link) {
+      var pre0 = (document.body && document.body.classList.contains('touch')) ? '🔧 버튼' : '<b>E</b>';
+      var up = (S().floor | 0) < 0;
+      html = linkOpen(b.link) ? '🪜 ' + esc(b.link.name) + ' — ' + pre0 + (up ? ' 로 지상(마을)으로 올라가기' : ' 로 지하 통로로 내려가기')
+        : '🪜 ' + esc(b.link.name) + ' — 지하 통로가 아직 막혀 있어요';
+      key = 'L' + b.link.id + html;
+    } else if (b) {
       var c = canOpen(b), d = dById[b.district];
       var pre = (document.body && document.body.classList.contains('touch')) ? '🔧 버튼' : '<b>E</b>';
       if (b.kind === 'gate') html = '🔒 ' + esc(b.label || '잠긴 문');
@@ -708,7 +842,7 @@
   var mmBase = null, mmKey = '';
   var MMCOL = { '_': '#3a3d44', '=': '#6f6a60', 'g': '#2d5a22', 'd': '#6b5536', 'p': '#55524c', 'b': '#7a746a', 'w': '#1f4a78',
     'B': '#a89a86', 'h': '#3f5a2c', 'c': '#8a4040', 't': '#244a1c', 'o': '#7a6a50', 'v': '#ffd23f', 'x': '#ff7a2a', 'G': '#ff3b3b',
-    'R': '#5a5048', 'a': '#24402a', '~': '#1a2216' };
+    'R': '#5a5048', 'a': '#24402a', '~': '#1a2216', 'i': '#8a7458' };
   function minimapBase() {
     if (!W.ready || typeof document === 'undefined') return null;
     var key = W.ver + ':' + W.gridVer;
@@ -935,6 +1069,12 @@
   };
   W.places = function () { return (W.def && W.def.places) || {}; };
   W.features = function () { return feats; };
+  W.links = function () { return links; };
+  W.linkOpen = linkOpen;
+  W.rooms = function () { return feats ? feats.rooms : []; };
+  W.room = function (id) { return roomById[id] || null; };
+  W.grates = grates;
+  W.spawnPoints = function (maxD) { return W.ready ? spawnPoints(maxD || 56) : []; };
   W.bounds = function () { return regionCells(); };
   W.loot = lootList;
   W.notes = noteList;
