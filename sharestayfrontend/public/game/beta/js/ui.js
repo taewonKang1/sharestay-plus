@@ -835,6 +835,8 @@
   // ---------------------------------------------------------------- 패널 공통
   var openPanel = null; // 'shop' | 'house' | 'mount'
   function overlayOpen() { return !!openPanel; }
+  // 게임 위에 뜨는 창(3부 미사일 기지·표적 지도·엔딩, 마을 지도): 열 때 마우스 고정이 풀려도 일시정지로 보지 않음
+  function floatOpen() { return !!document.querySelector('#a3-panel.on,#a3-target.on,#a3-ending.show,#world-map.on'); }
   function setFoot(text, kind) {
     var id = openPanel === 'shop' ? 'shop-foot' : openPanel === 'house' ? 'house-foot' : 'mount-foot';
     var f = $(id);
@@ -1753,7 +1755,7 @@
     var held = lockedAt ? now() - lockedAt : 0;
     lockedAt = 0;
     if (held < 500) return;
-    if ((State.state === 'day' || State.state === 'night') && !overlayOpen()) {
+    if ((State.state === 'day' || State.state === 'night') && !overlayOpen() && !floatOpen()) {
       togglePause();
       autoPausedAt = now();
     }
@@ -2076,6 +2078,8 @@
   UI.openMount = openMount;
   UI.closeOverlay = closeOverlay;
   UI.togglePause = togglePause;
+  UI.floatOpen = floatOpen;
+  UI.pointerLock = pointerLock;
   UI.refreshPowerNote = refreshPowerNote;
   UI.showToast = showToast;
   UI.showBanner = showBanner;

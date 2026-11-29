@@ -53,7 +53,14 @@
     if (t) tab = t;
     ensure().classList.add('on'); key = ''; render(); unlock();
   }
-  function close() { if (panel) panel.classList.remove('on'); }
+  // 창을 닫고 게임으로 돌아오면 PC 는 마우스를 다시 고정(시점 조작) — 다른 창이 남아 있으면 그대로
+  function relock() {
+    setTimeout(function () {
+      var st = S().state;
+      if ((st === 'day' || st === 'night') && !isOpen() && !(tp && tp.classList.contains('on')) && DD.UI && DD.UI.pointerLock && !(DD.UI.floatOpen && DD.UI.floatOpen())) DD.UI.pointerLock(true);
+    }, 30);
+  }
+  function close() { if (panel && panel.classList.contains('on')) { panel.classList.remove('on'); relock(); } }
   function isOpen() { return !!(panel && panel.classList.contains('on')); }
   function btn(label, what, arg, ok, cls) { var b = mk('button', 'btn ' + (ok ? (cls || 'yellow') : 'ghost'), label); b.setAttribute('data-a3', what); if (arg != null) b.setAttribute('data-arg', arg); if (!ok) b.disabled = true; return b; }
   function row(icon, name, desc, extra, btns, cls) {
@@ -159,7 +166,7 @@
     if (!pickM || !a.mis[pickM]) { pickM = null; X().MIS.forEach(function (M) { if (!pickM && a.mis[M.id] > 0 && a.rail >= M.rail) pickM = M.id; }); }
     sideUI(); draw();
   }
-  function closeTarget() { if (tp) tp.classList.remove('on'); }
+  function closeTarget() { if (tp && tp.classList.contains('on')) { tp.classList.remove('on'); relock(); } }
   var misKey = '';
   function sideUI(force) {
     var A = X(), a = A.state(), box = tp.querySelector('.a3t-mis');

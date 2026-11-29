@@ -698,6 +698,7 @@
     }
 
     function handlePauseKey() {
+        if (DD.UI && DD.UI.floatOpen && DD.UI.floatOpen()) return;   // Esc 는 떠 있는 창만 닫음(act3_ui·world 가 처리) — 일시정지 아님
         if (isPaused()) {
             if (DD.UI && typeof DD.UI.togglePause === 'function') {
                 DD.UI.togglePause();
