@@ -1232,12 +1232,35 @@
     var ID = (D().indoor || {}), IM = ID.mounts || {};
     var ims = I.innerMounts();
     for (var fl = 0; fl < 3; fl++) {
-      // 이 층: 실내 설치대
+      // 이 층: 실내 설치대(자유 배치 — 📍 옮기기 · 더 놓은 곳은 치우기 · ➕ 더 놓기, 층마다 n/최대)
+      var fi = I.floorInfo ? I.floorInfo(fl) : null;
+      if (fi) grid.appendChild(mk('div', 'sec', '🏠 ' + (fl + 1) + '층 설치대 ' + fi.n + '/' + fi.max + ' — 집 안 바닥 아무 칸(계단·문·창 앞·금고 옆·길 막는 칸 빼고)'));
       for (var i = 0; i < ims.length; i++) {
         if (ims[i].fl !== fl) continue;
         var im = ims[i], d = IM[im.id] || {};
-        if (im.unlocked) { grid.appendChild(mountCard(im.mount, false, 0)); continue; }
-        grid.appendChild(lockedInnerCard(im.mount));
+        if (!im.unlocked) { grid.appendChild(lockedInnerCard(im.mount)); continue; }
+        var mc = mountCard(im.mount, false, 0);
+        if (DD.Place) {
+          var row = mk('div', 'a2mrow');
+          row.appendChild(actBtn('📍 옮기기', 'ghost', 'place', 'in', im.id, night));
+          if (/^ix\d+$/.test(im.id)) row.appendChild(actBtn('치우기', 'ghost', 'place', 'in', 'del:' + im.id, night));
+          var mact = mc.querySelector('.act'); (mact || mc).appendChild(row);
+        }
+        grid.appendChild(mc);
+      }
+      if (fi && DD.Place && fi.baseOk && fi.n < fi.max) {
+        var ac = mk('div', 'card'); ac.setAttribute('data-card', 'in_add' + fl);
+        ac.appendChild(iconBox('icon_mount', 't_'));
+        var atx = mk('div', 'tx');
+        atx.appendChild(mk('div', 'nm', '➕ ' + (fl + 1) + '층 설치대 더 놓기 (' + fi.n + '/' + fi.max + ')'));
+        atx.appendChild(mk('div', 'ds', (fl + 1) + '층에서 바라보는 칸에 초록 상자가 뜨면 「설치」 · 놓을수록 값이 올라요'));
+        atx.appendChild(mk('div', 'pr', '🪙 ' + fmt(fi.price) + '코인'));
+        if (fi.why) atx.appendChild(mk('div', 'why', fi.why));
+        ac.appendChild(atx);
+        var aa = mk('div', 'act');
+        aa.appendChild(actBtn('자리 고르기', fi.canAdd ? 'yellow' : 'ghost', 'place', 'in', 'new:' + fl, !fi.canAdd));
+        ac.appendChild(aa);
+        grid.appendChild(ac);
       }
       // 이 층에서 올라가는 계단의 철문
       if (fl < 2 && I.gateStair(fl)) grid.appendChild(gateCard(fl));
@@ -1510,6 +1533,10 @@
         var rg = DD.Indoor ? DD.Indoor.repairGate(parseInt(id, 10) || 0) : { ok: false };
         ok = !!(rg && rg.ok); msg = ok ? '🔧 ' + rg.msg : '⚠ ' + ((rg && rg.reason) || '할 수 없어요');
         id = 'in_gate' + id;
+      } else if (act === 'place' && DD.Place) {
+        var rpl = DD.Place.act(id, arg);
+        ok = !!(rpl && rpl.ok); msg = ok ? '✅ ' + (rpl.msg || '완료') : '⚠ ' + ((rpl && rpl.reason) || '할 수 없어요');
+        invVer++;
       } else if (act === 'act2' && DD.Act2) {
         var r3 = DD.Act2.act(id, arg);
         ok = !!(r3 && r3.ok); msg = ok ? '✅ ' + (r3.msg || '완료') : '⚠ ' + ((r3 && r3.reason) || '할 수 없어요');

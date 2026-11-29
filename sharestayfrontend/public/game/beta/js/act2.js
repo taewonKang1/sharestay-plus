@@ -326,8 +326,7 @@
       if (o && Array.isArray(o.mounts) && o.mounts.indexOf(id) < 0) o.mounts.push(id);
     }
   }
-  // ---- 배치 모드: 플레이어 앞 칸에 유령 상자(초록 = 놓을 수 있음, 빨강 = 안 됨) → 「설치」/「취소」
-  var placing = null;     // { id: 옮길 설치대 id 또는 null(새 자리), x, y, ok, why }
+  // ---- 배치 모드(공용 DD.Place, kind 'bm'): 플레이어 앞 칸에 유령 상자(초록 = 놓을 수 있음, 빨강 = 안 됨) → 「설치」/「취소」
   function walkB(c) { return c === 'i' || c === 't' || c === 'a' || c === 'm' || c === 'h'; }
   function blockedSet(skipId) {
     var out = {}, list = bmList();
@@ -367,47 +366,36 @@
     if (n - 1 < total - 1) return '길을 막아요';   // U 칸 하나 차이 허용
     return '';
   }
-  function placeUpdate() {
-    if (!placing) return;
-    var s = S();
-    if (s.state !== 'day') { placeCancel(); return; }
-    var tx = Math.floor(s.px + Math.cos(s.dir) * 1.3), ty = Math.floor(s.py + Math.sin(s.dir) * 1.3);
-    if (tx === placing.x && ty === placing.y && placing._f === (s.floor | 0) && placing._v === ver) return;
-    placing.x = tx; placing.y = ty; placing._f = s.floor | 0; placing._v = ver;
-    placing.why = placeCheck(tx, ty, placing.id);
-    placing.ok = !placing.why;
-  }
-  function placeStart(id) {
-    var n = nightNo(); if (n) return n;
-    var a = st(); if (!a || a.lab < 2) return { ok: false, reason: LAB[1].name + ' 먼저' };
-    if (!id && bmList().length >= BM_MAX) return { ok: false, reason: '지하 설치대는 ' + BM_MAX + '곳까지예요' };
-    if (!id && !canPay(BM_PRICE)) return { ok: false, reason: '코인이 부족해요' };
-    placing = { id: id || null, x: -1, y: -1, ok: false, why: '' };
-    if (DD.UI && DD.UI.closeOverlay) DD.UI.closeOverlay();
-    emit('act2:place', { on: true });
-    return { ok: true, msg: (S().floor | 0) === -1 ? '바라보는 칸에 놓아요 — 초록이면 「설치」' : '지하로 내려가 바라보는 칸에 놓아요' };
-  }
-  function placeCancel() { if (!placing) return; placing = null; emit('act2:place', { on: false }); }
-  function placeConfirm() {
-    if (!placing) return { ok: false };
-    placing._v = -1; placeUpdate();
-    if (!placing || !placing.ok) return { ok: false, reason: placing ? placing.why : '' };
-    var list = bmList(), id = placing.id, msg;
-    if (id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) { list[i].x = placing.x; list[i].y = placing.y; } msg = '설치대를 옮겼어요'; }
+  function placeCommit(P) {
+    var list = bmList(), id = P.id, msg;
+    if (id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) { list[i].x = P.x; list[i].y = P.y; } msg = '설치대를 옮겼어요'; }
     else {
-      if (!canPay(BM_PRICE)) { placeCancel(); return { ok: false, reason: '코인이 부족해요' }; }
+      if (!canPay(BM_PRICE)) return { ok: false, reason: '코인이 부족해요' };
       pay(BM_PRICE);
       var used = {}; for (var j = 0; j < list.length; j++) used[list[j].id] = 1;
       var nid = 0; while (used['ib' + nid]) nid++;
-      list.push({ id: 'ib' + nid, x: placing.x, y: placing.y });
+      list.push({ id: 'ib' + nid, x: P.x, y: P.y });
       msg = '지하 설치대 완성! 집 관리 › 지하 연구소에서 터렛을 올려요';
     }
-    placing = null;
     syncStageMounts(); reloadMap(); saveSoon();
     emit('act2:place', { on: false, done: true });
     emit('purchase', { id: 'ibmount', type: 'indoor', price: id ? 0 : BM_PRICE });
     return { ok: true, msg: msg };
   }
+  if (DD.Place) DD.Place.register('bm', {
+    check: function (x, y, P) { return placeCheck(x, y, P.id); },
+    commit: placeCommit,
+    canStart: function (o) {
+      var a = st(); if (!a || a.lab < 2) return LAB[1].name + ' 먼저';
+      if (!o.id && bmList().length >= BM_MAX) return '지하 설치대는 ' + BM_MAX + '곳까지예요';
+      if (!o.id && !canPay(BM_PRICE)) return '코인이 부족해요';
+      return '';
+    },
+    title: function (P) { return P.id ? '📍 지하 설치대 옮기기' : '📍 지하 설치대 놓기 (🪙' + fmt(BM_PRICE) + ')'; },
+    flOf: function () { return -1; },
+    act: function (what, id) { return what === 'del' ? removeMount(id) : { ok: false }; }
+  });
+  function placing() { var P = DD.Place && DD.Place.cur(); return P && P.kind === 'bm' ? P : null; }
   function removeMount(id) {
     var n = nightNo(); if (n) return n;
     var list = bmList(), ts = S().turrets || [];
@@ -599,9 +587,9 @@
     if (what === 'gateB') return gateB();
     if (what === 'captive') return toggleCaptive();
     if (what === 'vam') return makeVam(arg);
-    if (what === 'place') return placeStart(arg || null);
-    if (what === 'placeOk') return placeConfirm();
-    if (what === 'placeNo') { placeCancel(); return { ok: true, msg: '배치를 그만뒀어요' }; }
+    if (what === 'place') return DD.Place ? DD.Place.start('bm', { id: arg || null, fl: -1 }) : { ok: false };
+    if (what === 'placeOk') return DD.Place ? DD.Place.confirm() : { ok: false };
+    if (what === 'placeNo') { if (DD.Place) DD.Place.cancel(); return { ok: true, msg: '배치를 그만뒀어요' }; }
     if (what === 'unmount') return removeMount(arg);
     if (what === 'buySmp') return buySamples(arg);
     if (what === 'rush') return rush(arg);
@@ -865,7 +853,6 @@
     if ((s.floor | 0) < 0 && (s.state === 'day' || s.state === 'night') && !a.seen.B1) {
       a.seen.B1 = 1; bump(); if (a.lab >= 1) later(0.3, function () { toast('🧪 지하 연구소 — 할아버지가 봉인한 옛 한빛제약 연구실이에요', 3200); });
     }
-    if (placing) placeUpdate();
     if (s.state === 'day' || s.state === 'night') {
       pickT -= dt;
       if (pickT <= 0) { pickT = 0.15; pickups(); if ((s.floor | 0) < 0 || TOWER_SITE.fl >= 0) areaCheck(); towerCheck(); }
@@ -1177,7 +1164,7 @@
     reloadMap: reloadMap, needsReload: needsReload, syncMounts: syncStageMounts,
     // 2부 확장: 방송탑 원정 자리(지상 마을이 생기면 옮김) · 헬기 · 백신탄
     TOWER_SITE: TOWER_SITE, PARTS: PARTS, DROP: DROP, VAM: VAM, setTowerSite: setTowerSite, partsHave: function () { var a = st(); return a ? partsHave(a) : 0; },
-    dayLabel: dayLabel, carry: carry, CHAPTER: { no: 2, key: 'act2', next: 'act3' }, benchFree: function () { var a = st(); return !!(a && benchFree(a)); }, placing: function () { return placing; }, bmList: bmList, BM_MAX: BM_MAX, BM_PRICE: BM_PRICE, BUY: BUY, rushPrice: rushPrice, hasKey: function (k) { var a = st(); return !!(a && hasKey(a, k)); },
+    dayLabel: dayLabel, carry: carry, CHAPTER: { no: 2, key: 'act2', next: 'act3' }, benchFree: function () { var a = st(); return !!(a && benchFree(a)); }, placing: placing, bStairFor: function (stage) { var a = st(); return a && a.lab >= 1 && stage && stage.footprint ? stairSpot(stage) : null; }, bmList: bmList, BM_MAX: BM_MAX, BM_PRICE: BM_PRICE, BUY: BUY, rushPrice: rushPrice, hasKey: function (k) { var a = st(); return !!(a && hasKey(a, k)); },
     isDark: isDark, DARK: DARK,
     areaOpen: function (k) { var a = st(); return !!(a && areaOpen(a, k)); }, flyStep: flyStep, shopItem: shopItem, vamActive: vamActive, GATE_PRICE: GATE_PRICE,
     // 시험용

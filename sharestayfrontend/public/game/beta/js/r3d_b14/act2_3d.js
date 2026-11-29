@@ -292,21 +292,6 @@ export class Basement {
             this.dyn.add(bm); b.mesh = bm;
         }
     }
-    // 지하 설치대 배치 유령(초록 = 됨, 빨강 = 안 됨)
-    syncGhost() {
-        const P = DD.Act2 && DD.Act2.placing ? DD.Act2.placing() : null;
-        if (!this.ghost) {
-            this.ghostMat = new THREE.MeshBasicMaterial({ color: 0x40ff60, transparent: true, opacity: 0.38, depthWrite: false });
-            this.ghost = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), this.ghostMat);
-            this.ghost.renderOrder = 4; this.group.add(this.ghost); this.owned.push(this.ghost.geometry, this.ghostMat);
-        }
-        const on = !!(P && P.x >= 0 && (S.floor | 0) === -1);
-        this.ghost.visible = on;
-        if (!on) return;
-        this.ghost.position.set(P.x + 0.5, Y0 + 0.45, P.y + 0.5);
-        this.ghostMat.color.setHex(P.ok ? 0x40ff60 : 0xff4040);
-        this.ghostMat.opacity = 0.3 + 0.12 * Math.sin(this.t * 6);
-    }
     update(dt, viewer) {
         this.t += dt;
         let vis = false;
@@ -317,7 +302,6 @@ export class Basement {
         this.group.visible = vis;
         if (!vis) return;
         this.syncPickups();
-        this.syncGhost();
         mats().beacon.opacity = 0.28 + 0.18 * Math.sin(this.t * 3);
     }
     dispose() {
@@ -487,4 +471,25 @@ export class SkyFx {
             }
         }
     }
+}
+
+// 자유 배치 유령 상자(js/place.js 세션, 어느 층이든: 지하 -1 · 실내 0~2 · 옥상) — 초록 = 됨, 빨강 = 안 됨
+let ghost = null, ghostT = 0;
+export function placeGhost(world, dt) {
+    const P = DD.Place && DD.Place.cur ? DD.Place.cur() : null;
+    const on = !!(P && P.x >= 0 && (S.floor | 0) === P.fl);
+    if (!on && !ghost) return;
+    if (!ghost || ghost.parent !== world.root) {
+        if (ghost) { ghost.geometry.dispose(); ghost.material.dispose(); }
+        const mat = new THREE.MeshBasicMaterial({ color: 0x40ff60, transparent: true, opacity: 0.38, depthWrite: false });
+        ghost = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), mat);
+        ghost.renderOrder = 4; ghost.name = 'placeGhost';
+        world.root.add(ghost);
+    }
+    ghost.visible = on;
+    if (!on) return;
+    ghostT += dt || 0;
+    ghost.position.set(P.x + 0.5, P.fl * FH + 0.45, P.y + 0.5);
+    ghost.material.color.setHex(P.ok ? 0x40ff60 : 0xff4040);
+    ghost.material.opacity = 0.3 + 0.12 * Math.sin(ghostT * 6);
 }

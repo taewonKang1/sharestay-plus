@@ -5,7 +5,7 @@ import * as THREE from '../vendor/three/three.module.min.js';
 import { mergeGeometries } from '../vendor/three/BufferGeometryUtils.js';
 import { FH, THIN, RAIL, GB, GBSet, rng, boxGeo, cylGeo, sphGeo, paint } from './geo3d.js';
 import * as T from './tex3d.js';
-import { Basement } from './act2_3d.js';
+import { Basement, placeGhost } from './act2_3d.js';
 import { Fort, fortTier } from './fort3d.js';
 
 const DD = window.DD;
@@ -919,6 +919,7 @@ export class World {
         this.mats.glassUp.emissiveIntensity = 0.8 * e * inn;
         this.mats.lamp.emissiveIntensity = 0.3 + 2.2 * e;
         if (this.basement) this.basement.update(dt, viewer);
+        placeGhost(this, dt);   // 자유 배치 유령 상자(js/place.js)
         this.fort.update(dt, e);
     }
 }

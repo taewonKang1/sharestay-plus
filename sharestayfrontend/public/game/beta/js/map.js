@@ -776,6 +776,7 @@
 
     mounts = [];
     if (DD.Act2 && DD.Act2.syncMounts) DD.Act2.syncMounts();   // 2부 지하 설치대를 단계 자료에 넣고 빼기
+    if (DD.Indoor && DD.Indoor.syncMounts) DD.Indoor.syncMounts();   // 실내 설치대 자유 배치(옮긴 자리·더 놓은 곳)
     var mts = stage.mounts || [];
     for (i = 0; i < mts.length; i++) {
       var m = mts[i];
